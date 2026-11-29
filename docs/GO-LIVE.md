@@ -164,7 +164,7 @@ wrangler secret put --env staging CLOUDFLARE_STREAM_WEBHOOK_SECRET
 
 Signed URL generation fails closed if Stream signing keys are not configured.
 
-Admin previews and Stream thumbnails use short-lived URLs with the signed JWT in place of the video ID. A thumbnail URL is a playback bearer token, so only admins with `content.read` receive one. Q&A pages load linked video stills through the authenticated same-origin `/api/qa-video-thumbnail` image route; that route returns image bytes without exposing the Stream URL or token to support admins.
+Admin previews and Stream thumbnails use short-lived URLs with the signed JWT in place of the video ID. A thumbnail URL is a playback bearer token, so only admins with `content.read` receive one. Q&A pages load linked video stills through the authenticated same-origin `/api/qa-video-thumbnail` image route; that route returns image bytes without exposing the Stream URL or token to support admins. The member app's cards use the public `/api/thumbnails/<video id>` image route the same way: the Worker fetches a fixed-size still with a short-lived token and returns only the bytes, for published, ready videos only (README, Video thumbnails). After the release that adds it, one Sync Status press fills `thumbnail_url` on the existing published rows.
 
 - [ ] Before cutover, inventory every production Stream video and set `requireSignedURLs` to `true` for each one. Verify that an unsigned playback URL is denied for every video; changing the Worker alone does not make previously public videos private.
 

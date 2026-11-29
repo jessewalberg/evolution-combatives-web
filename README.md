@@ -240,7 +240,17 @@ User administration is available in the dashboard under `/users`.
 - Both endpoints return a Stream playback URL with the signed token in place of the video ID.
 - `GET /api/video-processing/get-processing` - Check processing status
 - `POST /api/video-processing/update-status` - Update a video's processing status; values outside `VIDEO_PROCESSING_FLOW` in `src/lib/shared/types/database.ts` return HTTP 400
-- `POST /api/video-processing/sync-all` - Sync with Cloudflare
+- `POST /api/video-processing/sync-all` - Sync with Cloudflare. Besides statuses and missing lengths, it sets `thumbnail_url` to `<APP_URL>/api/thumbnails/<video id>` on every published, ready row with a Stream id whose `thumbnail_url` is empty. A set `thumbnail_url` is never overwritten, so a second press changes nothing.
+
+### Video thumbnails
+- `GET /api/thumbnails/<video id>` - Public JPEG still of a video, for the member app's cards. No login, no cookie, GET only. `<video id>` is the `videos` row UUID, not the Stream id.
+- It answers only for a row that is published, `processing_status = 'ready'` and has a valid Stream id. Anything else (unknown, unpublished, not ready, malformed id) is an empty 404 and makes no Stream call.
+- The Worker asks Stream for a short-lived token server-side, fetches one fixed size (640×360, `fit=crop`, at the video's own thumbnail time) and returns only the image bytes. Videos require signed URLs, and a Stream token is also a playback token, so the token and the Stream URL never reach the client, a header or a log line.
+- Responses carry `Cache-Control: public, max-age=86400, s-maxage=604800`. On the production custom domains the Worker stores the image with the Workers Cache API under the request's own URL (query string ignored), so Stream is asked once per video per data center per week. The Cache API does not run behind Cloudflare Access, so staging and preview fetch from Stream on every request. A still that changes (new thumbnail time, unpublished video) can be served from that cache for up to 7 days unless the URL is purged.
+- It shares the `api` rate limit (100 requests per 60 s per IP) with the other API routes.
+- The path that marks a new upload ready (the Stream webhook, Sync Status and single-video sync, `update-status`) sets the same `thumbnail_url` when it is empty. The member app reads `thumbnail_url`, so stills appear without an app release.
+- Product fact: a still frame of every published video, paid ones included, is visible to anyone who has the address, as its title already is.
+- Sources: [Secure your Stream](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/) (a signed video's thumbnails need the token in place of the video id; `exp` at most 24 hours), [Display thumbnails](https://developers.cloudflare.com/stream/viewing-videos/displaying-thumbnails/) (`width`, `height`, `fit`, `time`; default time from `thumbnailTimestampPct`), [Stream pricing](https://developers.cloudflare.com/stream/pricing/) (Stream bills minutes stored and minutes delivered; delivery counts playback, manifests, MP4 downloads and live outputs, not thumbnails), [Workers Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) (works on custom domains, per data center, not behind Access; `Cache-Control` on `put` sets the edge lifetime). Read 2026-11-29.
 
 ### Development Guidelines
 - Follow TypeScript best practices
