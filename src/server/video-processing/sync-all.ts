@@ -210,6 +210,11 @@ export async function POST({ request }: { request: Request }) {
                     .select('id')
                     .abortSignal(deadline)
 
+                if (updateError && deadline.aborted) {
+                    // The write may not have committed: stop and retry this row next press.
+                    stoppedEarly = true
+                    break
+                }
                 if (updateError) {
                     results.errors++
                     results.details.push({ videoId: video.id, title: video.title, error: `Failed to save duration: ${updateError.message}` })
