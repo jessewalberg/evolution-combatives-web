@@ -1,7 +1,7 @@
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
-import { tryFillEmptyThumbnailUrl } from '@/src/lib/video-thumbnail'
+import { tryStoreVideoThumbnail } from '@/src/lib/video-thumbnail'
 import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
 export async function POST({ request }: { request: Request }) {
@@ -97,7 +97,7 @@ export async function POST({ request }: { request: Request }) {
                 )
             } else {
                 result.updated = true
-                if (updateData.processing_status === 'ready') await tryFillEmptyThumbnailUrl(supabase, video.id)
+                if (updateData.processing_status === 'ready') await tryStoreVideoThumbnail(supabase, video.id)
                 console.info(`Video sync: ${video.title} updated ${video.processing_status} → ${updateData.processing_status}`)
             }
         }

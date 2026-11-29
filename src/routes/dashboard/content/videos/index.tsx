@@ -197,13 +197,16 @@ function VideoLibraryPage() {
             // Status changes and duration fills are reported apart; durations still missing are never a success.
             const parts = [`${r.updated} status ${r.updated === 1 ? 'change' : 'changes'}`]
             if (r.durationsFilled) parts.push(`${r.durationsFilled} ${r.durationsFilled === 1 ? 'duration' : 'durations'} filled`)
+            if (r.thumbnailsFilled) parts.push(`${r.thumbnailsFilled} ${r.thumbnailsFilled === 1 ? 'thumbnail' : 'thumbnails'} made`)
             const summary = parts.join(', ')
             const left: string[] = []
             if (r.durationsUnknown) left.push(`${r.durationsUnknown} not known to Stream yet.`)
             if (r.durationsRemaining === null || r.durationsRemaining === undefined) left.push('Videos still missing a duration: unknown.')
             else if (r.durationsRemaining > 0) left.push(`${r.durationsRemaining} still without a duration.`)
             if (r.durationsPaused) left.push('The duration scan paused before the end.')
-            if (r.durationCursor || r.durationsPaused) left.push('Press Sync again to continue with the rest.')
+            if (r.thumbnailsFailed) left.push(`${r.thumbnailsFailed} ${r.thumbnailsFailed === 1 ? 'thumbnail' : 'thumbnails'} could not be made.`)
+            if (r.thumbnailsRemaining > 0) left.push(`${r.thumbnailsRemaining} published ${r.thumbnailsRemaining === 1 ? 'video' : 'videos'} still without a thumbnail.`)
+            if (r.durationCursor || r.durationsPaused || r.thumbnailsRemaining > 0) left.push('Press Sync again to continue with the rest.')
             if (r.errors > 0) {
                 console.log('Sync errors:', r.details.filter((d: { error?: string }) => d.error))
                 toast.warning(`Sync ${r.durationsPaused ? 'paused' : 'completed'} with errors: ${summary}`, {

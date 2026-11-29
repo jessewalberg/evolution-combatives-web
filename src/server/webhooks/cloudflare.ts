@@ -5,7 +5,7 @@
 
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
-import { tryFillEmptyThumbnailUrl } from '@/src/lib/video-thumbnail'
+import { tryStoreVideoThumbnail } from '@/src/lib/video-thumbnail'
 import { isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
 // Cloudflare Stream webhook payload is the video object itself
@@ -263,7 +263,7 @@ async function updateVideoStatus(
         throw new Error(`Failed to update video ${video.id}: ${updateError.message}`)
     }
 
-    if (derived.processingStatus === 'ready') await tryFillEmptyThumbnailUrl(supabase, video.id)
+    if (derived.processingStatus === 'ready') await tryStoreVideoThumbnail(supabase, video.id)
 
     return true
 }
