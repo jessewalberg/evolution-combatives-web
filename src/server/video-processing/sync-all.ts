@@ -2,13 +2,13 @@ import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 
-// Whole-request budget for the duration fill below: it starts lookups and database calls only inside it,
-// and every one of them is aborted when it runs out.
-const REQUEST_BUDGET_MS = 25_000
+// Budget of the duration fill below. It starts when the fill starts, after the (unchanged, unbounded) status loop,
+// so a slow status pass can never leave the fill without time. The fill starts lookups and database calls only
+// inside it, and every one of them is aborted when it runs out.
+const FILL_BUDGET_MS = 20_000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function POST({ request }: { request: Request }) {
-    const deadline = AbortSignal.timeout(REQUEST_BUDGET_MS)
     const authResult = await validateApiAuthWithSession('content.write')
     if ('error' in authResult) {
         return authResult.error
@@ -146,9 +146,10 @@ export async function POST({ request }: { request: Request }) {
         // use other Stream accounts), not through a binding.
         //
         // Bounded: at most DURATION_BATCH rows per press, in id order after the client's `durationCursor`, and
-        // nothing starts once the request budget is spent; every lookup and write carries the deadline signal.
+        // nothing starts once the fill's budget is spent; every lookup and write carries the deadline signal.
         // The response's `durationCursor` is where the next press continues, or null once the end was reached
         // (the next press then starts over, retrying durations Stream did not know yet).
+        const deadline = AbortSignal.timeout(FILL_BUDGET_MS)
         const DURATION_BATCH = 20
         const LOOKUP_TIMEOUT_MS = 8_000
         const missingFilter = 'duration_seconds.is.null,duration_seconds.eq.0'
