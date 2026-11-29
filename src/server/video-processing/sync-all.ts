@@ -1,11 +1,24 @@
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
+import {
+    EMPTY_THUMBNAIL_FILTER,
+    ensureThumbnailBucket,
+    storeVideoThumbnail,
+    tryStoreVideoThumbnail,
+} from '@/src/lib/video-thumbnail'
+import { isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
 // Budget of the duration fill below. It starts when the fill starts, after the (unchanged, unbounded) status loop,
 // so a slow status pass can never leave the fill without time. The fill starts lookups and database calls only
 // inside it, and every one of them is aborted when it runs out.
 const FILL_BUDGET_MS = 20_000
+// Budget of the still fill, which runs before the duration fill. Each still spends 2 Cloudflare API calls on the
+// token that signs playback (1,200 per 5 minutes per user), so a press makes at most STILLS_PER_PRESS of them,
+// counting the ones the status loop makes for uploads it marks ready.
+const THUMBNAIL_BUDGET_MS = 10_000
+const STILLS_PER_PRESS = 25
+const THUMBNAIL_CONCURRENCY = 5
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function POST({ request }: { request: Request }) {
@@ -59,8 +72,15 @@ export async function POST({ request }: { request: Request }) {
             durationCursor: null as string | null,
             // true when the duration scan stopped before its end (deadline, or the page query failed)
             durationsPaused: false,
+            thumbnailsFilled: 0,
+            // rows whose still could not be made this press; they keep the placeholder and are retried next press
+            thumbnailsFailed: 0,
+            // null: not known (the query failed)
+            thumbnailsRemaining: null as number | null,
             details: [] as VideoDetail[]
         }
+
+        let stillsLeft = STILLS_PER_PRESS
 
         // Check each video with Cloudflare
         for (const video of processingVideos || []) {
@@ -119,6 +139,10 @@ export async function POST({ request }: { request: Request }) {
                         })
                     } else {
                         results.updated++
+                        if (updateData.processing_status === 'ready' && stillsLeft > 0) {
+                            stillsLeft--
+                            await tryStoreVideoThumbnail(supabase, video.id)
+                        }
                         results.details.push({
                             videoId: video.id,
                             title: video.title,
@@ -138,6 +162,49 @@ export async function POST({ request }: { request: Request }) {
                     error: error instanceof Error ? error.message : 'Unknown error'
                 })
             }
+        }
+
+        // Published, ready rows with a valid Stream id and an empty thumbnail_url get their still, made once and
+        // stored in Supabase Storage (README, Video thumbnails). A set thumbnail_url is never overwritten, so a
+        // second press writes nothing new. At most stillsLeft rows, inside the budget; a failed row writes nothing.
+        const thumbnailDeadline = AbortSignal.timeout(THUMBNAIL_BUDGET_MS)
+        try {
+            const { data: rows, count, error: thumbnailError } = await supabase
+                .from('videos')
+                .select('id, cloudflare_video_id, title', { count: 'exact' })
+                .eq('is_published', true)
+                .eq('processing_status', 'ready')
+                .filter('cloudflare_video_id', 'match', '^[a-f0-9]{32}$')
+                .or(EMPTY_THUMBNAIL_FILTER)
+                .order('id', { ascending: true })
+                .limit(stillsLeft)
+                .abortSignal(thumbnailDeadline)
+            if (thumbnailError) throw thumbnailError
+            const queue = (rows || []).filter((row) => row.cloudflare_video_id && isValidStreamVideoId(row.cloudflare_video_id))
+            if (queue.length > 0) await ensureThumbnailBucket(supabase)
+            const fillNext = async () => {
+                while (queue.length > 0 && !thumbnailDeadline.aborted) {
+                    const row = queue.shift()!
+                    try {
+                        if (await storeVideoThumbnail(supabase, row, thumbnailDeadline)) results.thumbnailsFilled++
+                    } catch (error) {
+                        if (thumbnailDeadline.aborted) return
+                        results.thumbnailsFailed++
+                        results.errors++
+                        results.details.push({
+                            videoId: row.id,
+                            title: row.title,
+                            error: error instanceof Error ? error.message : 'Still could not be made',
+                        })
+                    }
+                }
+            }
+            await Promise.all(Array.from({ length: THUMBNAIL_CONCURRENCY }, fillNext))
+            if (typeof count === 'number') results.thumbnailsRemaining = Math.max(0, count - results.thumbnailsFilled)
+        } catch {
+            console.error('Failed to fill video stills')
+            results.errors++
+            results.details.push({ videoId: '', title: '', error: 'Video stills were not made' })
         }
 
         // Ready videos uploaded before the Stream webhook was set up kept duration 0, and the loop above only

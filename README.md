@@ -240,7 +240,29 @@ User administration is available in the dashboard under `/users`.
 - Both endpoints return a Stream playback URL with the signed token in place of the video ID.
 - `GET /api/video-processing/get-processing` - Check processing status
 - `POST /api/video-processing/update-status` - Update a video's processing status; values outside `VIDEO_PROCESSING_FLOW` in `src/lib/shared/types/database.ts` return HTTP 400
-- `POST /api/video-processing/sync-all` - Sync with Cloudflare
+- `POST /api/video-processing/sync-all` - Sync with Cloudflare. Besides statuses and missing lengths, it makes and stores the still of up to 25 published, ready videos whose `thumbnail_url` is empty (Video thumbnails, below), and reports `thumbnailsFilled`, `thumbnailsFailed` and `thumbnailsRemaining`. A set `thumbnail_url` is never overwritten, so a second press writes nothing new.
+
+### Video thumbnails
+- Each video's still is made **once** and stored in the public Supabase Storage bucket `video-thumbnails` as `<video row id>.jpg`. `thumbnail_url` holds that object's public URL (`<SUPABASE_URL>/storage/v1/object/public/video-thumbnails/<id>.jpg`). Members' cards load it straight from Supabase Storage. No public request reaches this Worker or causes a Cloudflare API call.
+- Stills are made only where an admin or Stream starts it:
+  - **Sync Status:** published, ready rows with a Stream id and an empty `thumbnail_url`, at most 25 a press, inside a 10 s budget.
+  - **Ready paths:** the Stream webhook, single-video sync, `update-status` and Sync Status's status loop make the still of the one row they mark ready, published or not. The object path is the row's UUID, so publishing later needs no extra step.
+- Making one still: `generateThumbnailUrl` (one settings write and one token request on the Stream API token) gives a signed URL. The Worker fetches one fixed size (640×360, `fit=crop`, at the video's own thumbnail time) with an 8 s timeout, accepts only `image/jpeg` up to 1 MiB, uploads it (`contentType: image/jpeg`, `upsert: true`, cached for 7 days), and only then sets `thumbnail_url` where it is still null or empty.
+  - If any step fails, nothing is written for that row, so the member keeps the placeholder rather than a broken image.
+  - The token and the signed URL never reach a response, a log line, the stored object or its metadata.
+- **API budget:** a press spends at most about 50 Cloudflare API calls (25 rows × 2), and a ready path spends 2. Cloudflare allows 1,200 per 5 minutes per user and blocks every API call, playback signing included, for 5 minutes after that. That's why no public path may spend these calls.
+- **The bucket:** created on first use if missing (public, `image/jpeg` only, 1 MiB limit) through the service-role client. It is not created by a migration, because `supabase/migrations` is applied by hand (`deploy.yml` does not run it).
+- **Product fact:** a still frame of every video with a still, paid ones included, can be fetched by anyone at an address made of the video's id, as its title already is.
+- **Sources:**
+  - [Secure your Stream](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/): a signed video's thumbnails need the token in place of the video id.
+  - [Display thumbnails](https://developers.cloudflare.com/stream/viewing-videos/displaying-thumbnails/): `width`, `height`, `fit`, `time`.
+  - [Stream pricing](https://developers.cloudflare.com/stream/pricing/): thumbnails are not billed delivery.
+  - [Cloudflare API limits](https://developers.cloudflare.com/fundamentals/api/reference/limits/): 1,200 per 5 minutes, then every call blocked for 5 minutes.
+  - Supabase [Storage buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals): a public bucket serves anyone with the URL; uploads still need access.
+  - Supabase [Creating buckets](https://supabase.com/docs/guides/storage/buckets/creating-buckets) and [`createBucket`](https://supabase.com/docs/reference/javascript/storage-createbucket): `public`, `allowedMimeTypes`, `fileSizeLimit`.
+  - Supabase [Standard uploads](https://supabase.com/docs/guides/storage/uploads/standard-uploads): `upsert` overwrites, `contentType`.
+  - Supabase [Serving assets](https://supabase.com/docs/guides/storage/serving/downloads): the public URL and `getPublicUrl`.
+  - All read 2026-11-29.
 
 ### Development Guidelines
 - Follow TypeScript best practices
