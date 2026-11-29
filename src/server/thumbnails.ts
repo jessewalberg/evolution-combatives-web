@@ -41,11 +41,11 @@ function getWaitUntil() {
 }
 
 export async function GET({ request, params }: { request: Request; params: { videoId: string } }): Promise<Response> {
-    const videoId = params.videoId
-    if (!videoId || !VIDEO_ROW_ID_RE.test(videoId)) return emptyResponse(404)
+    if (!params.videoId || !VIDEO_ROW_ID_RE.test(params.videoId)) return emptyResponse(404)
+    const videoId = params.videoId.toLowerCase()
 
     // The key ignores the query string and case, so neither can force a new Stream call.
-    const cacheKey = new URL(`/api/thumbnails/${videoId.toLowerCase()}`, request.url).toString()
+    const cacheKey = new URL(`/api/thumbnails/${videoId}`, request.url).toString()
     const cache = edgeCache()
     if (cache) {
         const hit = await cache.match(cacheKey)
