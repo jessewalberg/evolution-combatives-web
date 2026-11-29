@@ -5,6 +5,7 @@ import { json } from '@/src/lib/http'
 // Whole-request budget for the duration fill below: it starts lookups and database calls only inside it,
 // and every one of them is aborted when it runs out.
 const REQUEST_BUDGET_MS = 25_000
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function POST({ request }: { request: Request }) {
     const deadline = AbortSignal.timeout(REQUEST_BUDGET_MS)
@@ -12,6 +13,11 @@ export async function POST({ request }: { request: Request }) {
     if ('error' in authResult) {
         return authResult.error
     }
+
+    // Parse the duration-fill cursor before anything is written. An empty or non-object body means "from the start".
+    const rawBody: unknown = await request.json().catch(() => null)
+    const rawCursor = rawBody && typeof rawBody === 'object' ? (rawBody as { durationCursor?: unknown }).durationCursor : null
+    const cursor = typeof rawCursor === 'string' && UUID_RE.test(rawCursor) ? rawCursor.toLowerCase() : null
 
     try {
         const supabase = createAdminClient()
@@ -144,11 +150,6 @@ export async function POST({ request }: { request: Request }) {
         const DURATION_BATCH = 20
         const LOOKUP_TIMEOUT_MS = 8_000
         const missingFilter = 'duration_seconds.is.null,duration_seconds.eq.0'
-        const body = (await request.json().catch(() => ({}))) as { durationCursor?: unknown }
-        const cursor = typeof body.durationCursor === 'string' && /^[0-9a-f-]{36}$/i.test(body.durationCursor)
-            ? body.durationCursor
-            : null
-
         const eligible = () =>
             supabase
                 .from('videos')
@@ -158,12 +159,17 @@ export async function POST({ request }: { request: Request }) {
                 .not('cloudflare_video_id', 'is', null)
 
         let batch: Array<{ id: string; cloudflare_video_id: string | null; title: string }> = []
+        let hasMore = false
+        let pageLoaded = false
         try {
-            let query = eligible().order('id', { ascending: true }).limit(DURATION_BATCH).abortSignal(deadline)
+            // One row of lookahead tells a full last page from a page with more after it.
+            let query = eligible().order('id', { ascending: true }).limit(DURATION_BATCH + 1).abortSignal(deadline)
             if (cursor) query = query.gt('id', cursor)
             const { data, error: missingError } = await query
             if (missingError) throw missingError
-            batch = data || []
+            hasMore = (data || []).length > DURATION_BATCH
+            batch = (data || []).slice(0, DURATION_BATCH)
+            pageLoaded = true
         } catch (error) {
             console.error('Failed to fetch videos missing a duration:', error)
             results.errors++
@@ -171,14 +177,14 @@ export async function POST({ request }: { request: Request }) {
         }
 
         const { videoManagement } = await import('@/src/services/cloudflare-stream')
-        let lastAttempted: string | null = null
+        // The cursor only moves past a row that reached an outcome; a row cut off by the deadline is retried.
+        let lastDone: string | null = null
         let stoppedEarly = false
         for (const video of batch) {
             if (deadline.aborted) {
                 stoppedEarly = true
                 break
             }
-            lastAttempted = video.id
             const streamId = video.cloudflare_video_id as string
             try {
                 const details = await videoManagement.getVideoDetails(streamId, {
@@ -189,6 +195,7 @@ export async function POST({ request }: { request: Request }) {
                 if (duration <= 0) {
                     results.durationsUnknown++
                     results.details.push({ videoId: video.id, title: video.title, note: 'Stream has no duration yet' })
+                    lastDone = video.id
                     continue
                 }
 
@@ -210,7 +217,13 @@ export async function POST({ request }: { request: Request }) {
                     results.durationsFilled++
                     results.details.push({ videoId: video.id, title: video.title, durationSeconds: duration })
                 }
+                lastDone = video.id
             } catch (error) {
+                if (deadline.aborted) {
+                    stoppedEarly = true
+                    break
+                }
+                lastDone = video.id
                 console.error(`Error reading duration for ${video.title} (${video.id}):`, error)
                 results.errors++
                 results.details.push({
@@ -220,11 +233,11 @@ export async function POST({ request }: { request: Request }) {
                 })
             }
         }
-        // A full batch may have more rows after it; a deadline stop leaves the rest of this batch.
-        if (stoppedEarly) {
-            results.durationCursor = lastAttempted ?? cursor
-        } else if (batch.length === DURATION_BATCH) {
-            results.durationCursor = lastAttempted
+        if (!pageLoaded || stoppedEarly) {
+            // Nothing proves the scan reached the end: continue after the last finished row (or where it began).
+            results.durationCursor = lastDone ?? cursor
+        } else if (hasMore) {
+            results.durationCursor = lastDone
         }
 
         // Recount rather than infer, so a row a webhook filled meanwhile is not reported as missing.
@@ -237,7 +250,10 @@ export async function POST({ request }: { request: Request }) {
                     .or(missingFilter)
                     .not('cloudflare_video_id', 'is', null)
                     .abortSignal(deadline)
-                if (!countError && typeof count === 'number') results.durationsRemaining = count
+                if (!countError && typeof count === 'number') {
+                    results.durationsRemaining = count
+                    if (count === 0) results.durationCursor = null
+                }
             } catch (error) {
                 console.error('Failed to recount videos missing a duration:', error)
             }
