@@ -125,7 +125,7 @@ interface BulkAction {
     requiresConfirmation?: boolean
 }
 
-export function QAManagementPage() {
+function QAManagementPage() {
     const navigate = useNavigate()
     const { user, profile, hasPermission, isLoading: authLoading } = useAuth()
     const queryClient = useQueryClient()

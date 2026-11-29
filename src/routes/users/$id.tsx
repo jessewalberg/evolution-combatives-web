@@ -149,7 +149,7 @@ interface UserEditForm {
     admin_role: 'super_admin' | 'content_admin' | 'support_admin' | null
 }
 
-export function UserProfilePage() {
+function UserProfilePage() {
     const navigate = useNavigate()
     const { id: userId } = useParams({ strict: false }) as { id?: string }
     const { user: currentUser, profile: rawCurrentProfile, hasPermission, isLoading: authLoading } = useAuth()

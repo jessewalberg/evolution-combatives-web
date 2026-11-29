@@ -70,7 +70,7 @@ interface QuickAction {
     permissions?: string[]
 }
 
-export function DashboardPage() {
+function DashboardPage() {
     const navigate = useNavigate()
     const { user, profile, hasPermission, isLoading: authLoading } = useAuth()
 

@@ -70,7 +70,7 @@ interface BulkAction {
     requiresConfirmation?: boolean
 }
 
-export function VideoLibraryPage() {
+function VideoLibraryPage() {
     const navigate = useNavigate()
     const { user, profile, hasPermission, isLoading: authLoading } = useAuth()
     const queryClient = useQueryClient()
