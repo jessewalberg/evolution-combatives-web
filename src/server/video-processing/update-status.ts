@@ -1,6 +1,7 @@
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
+import { tryFillEmptyThumbnailUrl } from '@/src/lib/video-thumbnail'
 import {
     VIDEO_ALLOWED_WEBHOOK_STATUS_FIELDS,
     filterAllowedFields,
@@ -107,6 +108,8 @@ export async function POST({ request }: { request: Request }) {
                 { status: 500 }
             )
         }
+
+        if (filteredUpdateData.processing_status === 'ready') await tryFillEmptyThumbnailUrl(supabase, video.id)
 
         console.log(`Successfully updated video ${video.title} status to ${updateData.processing_status}`)
 
