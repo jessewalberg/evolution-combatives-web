@@ -57,6 +57,8 @@ export async function POST({ request }: { request: Request }) {
             // null: not known (the recount failed or the budget ran out)
             durationsRemaining: null as number | null,
             durationCursor: null as string | null,
+            // true when the duration scan stopped before its end (deadline, or the page query failed)
+            durationsPaused: false,
             details: [] as VideoDetail[]
         }
 
@@ -238,6 +240,7 @@ export async function POST({ request }: { request: Request }) {
                 })
             }
         }
+        results.durationsPaused = !pageLoaded || stoppedEarly
         if (!pageLoaded || stoppedEarly) {
             // Nothing proves the scan reached the end: continue after the last finished row (or where it began).
             results.durationCursor = lastDone ?? cursor

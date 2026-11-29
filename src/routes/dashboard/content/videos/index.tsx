@@ -202,14 +202,15 @@ export function VideoLibraryPage() {
             if (r.durationsUnknown) left.push(`${r.durationsUnknown} not known to Stream yet.`)
             if (r.durationsRemaining === null || r.durationsRemaining === undefined) left.push('Videos still missing a duration: unknown.')
             else if (r.durationsRemaining > 0) left.push(`${r.durationsRemaining} still without a duration.`)
-            if (r.durationCursor) left.push('Press Sync again to continue with the rest.')
+            if (r.durationsPaused) left.push('The duration scan paused before the end.')
+            if (r.durationCursor || r.durationsPaused) left.push('Press Sync again to continue with the rest.')
             if (r.errors > 0) {
                 console.log('Sync errors:', r.details.filter((d: { error?: string }) => d.error))
-                toast.warning(`Sync completed with errors: ${summary}`, {
+                toast.warning(`Sync ${r.durationsPaused ? 'paused' : 'completed'} with errors: ${summary}`, {
                     description: [`Checked ${r.checked} processing videos, ${r.errors} errors. Check console for details.`, ...left].join(' ')
                 })
             } else if (left.length > 0) {
-                toast.warning(`Sync completed: ${summary}`, { description: left.join(' ') })
+                toast.warning(`Sync ${r.durationsPaused ? 'paused' : 'completed'}: ${summary}`, { description: left.join(' ') })
             } else {
                 toast.success(`Sync completed: ${summary}`, {
                     description: `Checked ${r.checked} processing videos successfully`
