@@ -1,4 +1,4 @@
-import { test, expect } from '../test'
+import { test, expect, waitForHydration } from '../test'
 import { uniqueEmail, uniqueSuffix } from '../helpers/unique'
 import { createServiceRoleClient } from '../helpers/supabase-admin'
 import { deleteAuthUser } from '../helpers/api'
@@ -172,7 +172,9 @@ test.describe('Auth - session timeout', () => {
         last_login_at: new Date().toISOString(),
       })
 
+      // A page of a context made here does not pass through the shared fixture's goto.
       await page.goto('/login')
+      await waitForHydration(page)
       await page.getByLabel(/email address/i).fill(email)
       await page.getByLabel(/^password$/i).fill(password)
       await page.getByRole('button', { name: /^sign in$/i }).click()
@@ -186,7 +188,8 @@ test.describe('Auth - session timeout', () => {
         .eq('id', userId)
       expect(staleError).toBeNull()
 
-      await page.goto('/dashboard')
+      // The app redirects as soon as it runs; waiting for `load` would fail as an interrupted navigation.
+      await page.goto('/dashboard', { waitUntil: 'commit' })
       await expect(page).toHaveURL(/\/login\?error=session_expired/, { timeout: 20_000 })
     } finally {
       const failures: string[] = []
@@ -246,12 +249,14 @@ test.describe('Auth - role-based access denial', () => {
       const page = await context.newPage()
 
       await page.goto('/login')
+      await waitForHydration(page)
       await page.getByLabel(/email address/i).fill(email)
       await page.getByLabel(/^password$/i).fill(password)
       await page.getByRole('button', { name: /^sign in$/i }).click()
       await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 })
 
-      await page.goto('/analytics')
+      // The app redirects as soon as it runs; waiting for `load` would fail as an interrupted navigation.
+      await page.goto('/analytics', { waitUntil: 'commit' })
       await expect(page).toHaveURL(/\/dashboard\?error=insufficient_permissions/, {
         timeout: 15_000,
       })

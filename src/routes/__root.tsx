@@ -36,6 +36,13 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 function RootDocument({ children }: { children: React.ReactNode }) {
     const { queryClient } = Route.useRouteContext()
 
+    // Marks the document once React has hydrated it (the router loads the matched routes' chunks before hydrating, so
+    // this runs after every form on the page has attached its handlers). End-to-end tests wait for it before typing:
+    // react-hook-form resets a field typed into before hydration to its default value.
+    React.useEffect(() => {
+        document.documentElement.dataset.hydrated = 'true'
+    }, [])
+
     return (
         <html lang="en" suppressHydrationWarning>
             <head>
