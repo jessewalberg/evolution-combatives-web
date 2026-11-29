@@ -33,12 +33,14 @@ export async function POST() {
             oldStatus?: string
             newStatus?: string
             cloudflareStatus?: string
+            durationSeconds?: number
         }
 
         const results = {
             checked: 0,
             updated: 0,
             errors: 0,
+            durationsFilled: 0,
             details: [] as VideoDetail[]
         }
 
@@ -111,6 +113,53 @@ export async function POST() {
 
             } catch (error) {
                 console.error(`Error checking video ${video.title} (${video.id}):`, error)
+                results.errors++
+                results.details.push({
+                    videoId: video.id,
+                    title: video.title,
+                    error: error instanceof Error ? error.message : 'Unknown error'
+                })
+            }
+        }
+
+        // Ready videos uploaded before the Stream webhook was set up kept duration 0, and the loop above only
+        // looks at videos still processing. Fill those durations from Stream; nothing else on the row changes.
+        const { data: missingDurations, error: missingError } = await supabase
+            .from('videos')
+            .select('id, cloudflare_video_id, title')
+            .eq('processing_status', 'ready')
+            .or('duration_seconds.is.null,duration_seconds.eq.0')
+            .not('cloudflare_video_id', 'is', null)
+
+        if (missingError) {
+            console.error('Failed to fetch videos missing a duration:', missingError)
+            results.errors++
+            results.details.push({ videoId: '', title: '', error: 'Failed to fetch videos missing a duration' })
+        }
+
+        const { videoManagement } = await import('@/src/services/cloudflare-stream')
+        for (const video of missingDurations || []) {
+            results.checked++
+            try {
+                const details = await videoManagement.getVideoDetails(video.cloudflare_video_id as string)
+                const duration = Math.round(details.duration || 0)
+                if (duration <= 0) continue
+
+                const { error: updateError } = await supabase
+                    .from('videos')
+                    .update({ duration_seconds: duration, updated_at: new Date().toISOString() })
+                    .eq('id', video.id)
+
+                if (updateError) {
+                    results.errors++
+                    results.details.push({ videoId: video.id, title: video.title, error: `Failed to save duration: ${updateError.message}` })
+                } else {
+                    results.updated++
+                    results.durationsFilled++
+                    results.details.push({ videoId: video.id, title: video.title, durationSeconds: duration })
+                }
+            } catch (error) {
+                console.error(`Error reading duration for ${video.title} (${video.id}):`, error)
                 results.errors++
                 results.details.push({
                     videoId: video.id,
