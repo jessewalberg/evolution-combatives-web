@@ -6,7 +6,7 @@
  * @author Evolution Combatives
  */
 
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback, useRef } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { cn } from '@/src/lib/utils'
 import { downloadCsv } from '@/src/lib/csv'
@@ -175,10 +175,13 @@ export function VideoLibraryPage() {
         }
     })
 
+    // Where the next Sync Status press continues the duration fill (null: from the start).
+    const durationCursorRef = useRef<string | null>(null)
     const syncProcessingMutation = useMutation({
         mutationFn: async () => {
             const response = await fetchWithCSRF('/api/video-processing/sync-all', {
                 method: 'POST',
+                body: JSON.stringify({ durationCursor: durationCursorRef.current }),
             })
             const result = await response.json()
             if (!result.success) {
@@ -190,12 +193,16 @@ export function VideoLibraryPage() {
             queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
 
             const r = result.results
+            durationCursorRef.current = r.durationCursor ?? null
             // Status changes and duration fills are reported apart; durations still missing are never a success.
             const parts = [`${r.updated} status ${r.updated === 1 ? 'change' : 'changes'}`]
             if (r.durationsFilled) parts.push(`${r.durationsFilled} ${r.durationsFilled === 1 ? 'duration' : 'durations'} filled`)
             const summary = parts.join(', ')
             const left: string[] = []
-            if (r.durationsRemaining) left.push(`${r.durationsRemaining} still without a duration${r.durationsUnknown ? ` (${r.durationsUnknown} not known to Stream yet)` : ''}; press Sync again to continue`)
+            if (r.durationsUnknown) left.push(`${r.durationsUnknown} not known to Stream yet.`)
+            if (r.durationsRemaining === null || r.durationsRemaining === undefined) left.push('Videos still missing a duration: unknown.')
+            else if (r.durationsRemaining > 0) left.push(`${r.durationsRemaining} still without a duration.`)
+            if (r.durationCursor) left.push('Press Sync again to continue with the rest.')
             if (r.errors > 0) {
                 console.log('Sync errors:', r.details.filter((d: { error?: string }) => d.error))
                 toast.warning(`Sync completed with errors: ${summary}`, {

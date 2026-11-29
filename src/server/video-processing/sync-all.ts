@@ -2,7 +2,12 @@ import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 
-export async function POST() {
+// Whole-request budget for the duration fill below: it starts lookups and database calls only inside it,
+// and every one of them is aborted when it runs out.
+const REQUEST_BUDGET_MS = 25_000
+
+export async function POST({ request }: { request: Request }) {
+    const deadline = AbortSignal.timeout(REQUEST_BUDGET_MS)
     const authResult = await validateApiAuthWithSession('content.write')
     if ('error' in authResult) {
         return authResult.error
@@ -43,7 +48,9 @@ export async function POST() {
             errors: 0,
             durationsFilled: 0,
             durationsUnknown: 0,
-            durationsRemaining: 0,
+            // null: not known (the recount failed or the budget ran out)
+            durationsRemaining: null as number | null,
+            durationCursor: null as string | null,
             details: [] as VideoDetail[]
         }
 
@@ -128,43 +135,55 @@ export async function POST() {
         // Ready videos uploaded before the Stream webhook was set up kept duration 0, and the loop above only
         // looks at videos still processing. Fill those durations from Stream; nothing else on the row changes.
         // Stream is reached through the API token, as everywhere in this app (wrangler.jsonc: staging and preview
-        // use other Stream accounts), not through a binding. Each press handles at most DURATION_BATCH videos and
-        // stops starting new lookups after DURATION_DEADLINE_MS, so the request stays small; the response says
-        // how many are left, and pressing again continues.
+        // use other Stream accounts), not through a binding.
+        //
+        // Bounded: at most DURATION_BATCH rows per press, in id order after the client's `durationCursor`, and
+        // nothing starts once the request budget is spent; every lookup and write carries the deadline signal.
+        // The response's `durationCursor` is where the next press continues, or null once the end was reached
+        // (the next press then starts over, retrying durations Stream did not know yet).
         const DURATION_BATCH = 20
-        const DURATION_DEADLINE_MS = 20_000
         const LOOKUP_TIMEOUT_MS = 8_000
         const missingFilter = 'duration_seconds.is.null,duration_seconds.eq.0'
-        const startedAt = Date.now()
+        const body = (await request.json().catch(() => ({}))) as { durationCursor?: unknown }
+        const cursor = typeof body.durationCursor === 'string' && /^[0-9a-f-]{36}$/i.test(body.durationCursor)
+            ? body.durationCursor
+            : null
 
-        const { data: missingDurations, error: missingError, count: missingCount } = await supabase
-            .from('videos')
-            .select('id, cloudflare_video_id, title', { count: 'exact' })
-            .eq('processing_status', 'ready')
-            .or(missingFilter)
-            .not('cloudflare_video_id', 'is', null)
-            .order('created_at', { ascending: true })
-            .limit(DURATION_BATCH)
+        const eligible = () =>
+            supabase
+                .from('videos')
+                .select('id, cloudflare_video_id, title', { count: 'exact' })
+                .eq('processing_status', 'ready')
+                .or(missingFilter)
+                .not('cloudflare_video_id', 'is', null)
 
-        if (missingError) {
-            console.error('Failed to fetch videos missing a duration:', missingError)
+        let batch: Array<{ id: string; cloudflare_video_id: string | null; title: string }> = []
+        try {
+            let query = eligible().order('id', { ascending: true }).limit(DURATION_BATCH).abortSignal(deadline)
+            if (cursor) query = query.gt('id', cursor)
+            const { data, error: missingError } = await query
+            if (missingError) throw missingError
+            batch = data || []
+        } catch (error) {
+            console.error('Failed to fetch videos missing a duration:', error)
             results.errors++
             results.details.push({ videoId: '', title: '', error: 'Failed to fetch videos missing a duration' })
         }
 
         const { videoManagement } = await import('@/src/services/cloudflare-stream')
-        let attempted = 0
-        for (const video of missingDurations || []) {
-            if (Date.now() - startedAt > DURATION_DEADLINE_MS) break
-            attempted++
+        let lastAttempted: string | null = null
+        let stoppedEarly = false
+        for (const video of batch) {
+            if (deadline.aborted) {
+                stoppedEarly = true
+                break
+            }
+            lastAttempted = video.id
             const streamId = video.cloudflare_video_id as string
             try {
-                const details = await Promise.race([
-                    videoManagement.getVideoDetails(streamId),
-                    new Promise<never>((_, reject) =>
-                        setTimeout(() => reject(new Error('Stream lookup timed out')), LOOKUP_TIMEOUT_MS)
-                    ),
-                ])
+                const details = await videoManagement.getVideoDetails(streamId, {
+                    signal: AbortSignal.any([deadline, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]),
+                })
                 // Stream reports seconds, possibly fractional, and -1 while it does not know yet.
                 const duration = Math.round(details.duration || 0)
                 if (duration <= 0) {
@@ -182,6 +201,7 @@ export async function POST() {
                     .eq('cloudflare_video_id', streamId)
                     .or(missingFilter)
                     .select('id')
+                    .abortSignal(deadline)
 
                 if (updateError) {
                     results.errors++
@@ -200,7 +220,28 @@ export async function POST() {
                 })
             }
         }
-        results.durationsRemaining = Math.max(0, (missingCount ?? attempted) - results.durationsFilled)
+        // A full batch may have more rows after it; a deadline stop leaves the rest of this batch.
+        if (stoppedEarly) {
+            results.durationCursor = lastAttempted ?? cursor
+        } else if (batch.length === DURATION_BATCH) {
+            results.durationCursor = lastAttempted
+        }
+
+        // Recount rather than infer, so a row a webhook filled meanwhile is not reported as missing.
+        if (!deadline.aborted) {
+            try {
+                const { count, error: countError } = await supabase
+                    .from('videos')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('processing_status', 'ready')
+                    .or(missingFilter)
+                    .not('cloudflare_video_id', 'is', null)
+                    .abortSignal(deadline)
+                if (!countError && typeof count === 'number') results.durationsRemaining = count
+            } catch (error) {
+                console.error('Failed to recount videos missing a duration:', error)
+            }
+        }
 
         console.log(`Sync results: checked ${results.checked}, updated ${results.updated}, errors ${results.errors}`)
 

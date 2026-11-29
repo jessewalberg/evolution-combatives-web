@@ -469,11 +469,12 @@ export const videoManagement = {
     /**
      * Get video details from Cloudflare Stream
      */
-    async getVideoDetails(videoId: string): Promise<StreamVideoMetadata> {
+    async getVideoDetails(videoId: string, options: { signal?: AbortSignal } = {}): Promise<StreamVideoMetadata> {
         validateStreamVideoId(videoId)
         try {
             const response = await fetch(`${getStreamApiBase()}/${videoId}`, {
-                headers: getStreamHeaders()
+                headers: getStreamHeaders(),
+                signal: options.signal
             })
 
             const data = await handleStreamResponse<{ result: StreamVideoMetadata }>(response)
