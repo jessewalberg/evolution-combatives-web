@@ -189,14 +189,23 @@ export function VideoLibraryPage() {
         onSuccess: (result) => {
             queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
 
-            if (result.results.errors > 0) {
-                console.log('Sync errors:', result.results.details.filter((d: { error?: string }) => d.error))
-                toast.warning(`Sync completed with errors: ${result.results.updated} videos updated`, {
-                    description: `Checked ${result.results.checked} videos, ${result.results.errors} errors. Check console for details.`
+            const r = result.results
+            // Status changes and duration fills are reported apart; durations still missing are never a success.
+            const parts = [`${r.updated} status ${r.updated === 1 ? 'change' : 'changes'}`]
+            if (r.durationsFilled) parts.push(`${r.durationsFilled} ${r.durationsFilled === 1 ? 'duration' : 'durations'} filled`)
+            const summary = parts.join(', ')
+            const left: string[] = []
+            if (r.durationsRemaining) left.push(`${r.durationsRemaining} still without a duration${r.durationsUnknown ? ` (${r.durationsUnknown} not known to Stream yet)` : ''}; press Sync again to continue`)
+            if (r.errors > 0) {
+                console.log('Sync errors:', r.details.filter((d: { error?: string }) => d.error))
+                toast.warning(`Sync completed with errors: ${summary}`, {
+                    description: [`Checked ${r.checked} processing videos, ${r.errors} errors. Check console for details.`, ...left].join(' ')
                 })
+            } else if (left.length > 0) {
+                toast.warning(`Sync completed: ${summary}`, { description: left.join(' ') })
             } else {
-                toast.success(`Sync completed: ${result.results.updated} videos updated`, {
-                    description: `Checked ${result.results.checked} videos successfully`
+                toast.success(`Sync completed: ${summary}`, {
+                    description: `Checked ${r.checked} processing videos successfully`
                 })
             }
         },

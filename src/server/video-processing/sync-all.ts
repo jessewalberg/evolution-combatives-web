@@ -34,6 +34,7 @@ export async function POST() {
             newStatus?: string
             cloudflareStatus?: string
             durationSeconds?: number
+            note?: string
         }
 
         const results = {
@@ -41,6 +42,8 @@ export async function POST() {
             updated: 0,
             errors: 0,
             durationsFilled: 0,
+            durationsUnknown: 0,
+            durationsRemaining: 0,
             details: [] as VideoDetail[]
         }
 
@@ -124,12 +127,24 @@ export async function POST() {
 
         // Ready videos uploaded before the Stream webhook was set up kept duration 0, and the loop above only
         // looks at videos still processing. Fill those durations from Stream; nothing else on the row changes.
-        const { data: missingDurations, error: missingError } = await supabase
+        // Stream is reached through the API token, as everywhere in this app (wrangler.jsonc: staging and preview
+        // use other Stream accounts), not through a binding. Each press handles at most DURATION_BATCH videos and
+        // stops starting new lookups after DURATION_DEADLINE_MS, so the request stays small; the response says
+        // how many are left, and pressing again continues.
+        const DURATION_BATCH = 20
+        const DURATION_DEADLINE_MS = 20_000
+        const LOOKUP_TIMEOUT_MS = 8_000
+        const missingFilter = 'duration_seconds.is.null,duration_seconds.eq.0'
+        const startedAt = Date.now()
+
+        const { data: missingDurations, error: missingError, count: missingCount } = await supabase
             .from('videos')
-            .select('id, cloudflare_video_id, title')
+            .select('id, cloudflare_video_id, title', { count: 'exact' })
             .eq('processing_status', 'ready')
-            .or('duration_seconds.is.null,duration_seconds.eq.0')
+            .or(missingFilter)
             .not('cloudflare_video_id', 'is', null)
+            .order('created_at', { ascending: true })
+            .limit(DURATION_BATCH)
 
         if (missingError) {
             console.error('Failed to fetch videos missing a duration:', missingError)
@@ -138,23 +153,40 @@ export async function POST() {
         }
 
         const { videoManagement } = await import('@/src/services/cloudflare-stream')
+        let attempted = 0
         for (const video of missingDurations || []) {
-            results.checked++
+            if (Date.now() - startedAt > DURATION_DEADLINE_MS) break
+            attempted++
+            const streamId = video.cloudflare_video_id as string
             try {
-                const details = await videoManagement.getVideoDetails(video.cloudflare_video_id as string)
+                const details = await Promise.race([
+                    videoManagement.getVideoDetails(streamId),
+                    new Promise<never>((_, reject) =>
+                        setTimeout(() => reject(new Error('Stream lookup timed out')), LOOKUP_TIMEOUT_MS)
+                    ),
+                ])
+                // Stream reports seconds, possibly fractional, and -1 while it does not know yet.
                 const duration = Math.round(details.duration || 0)
-                if (duration <= 0) continue
+                if (duration <= 0) {
+                    results.durationsUnknown++
+                    results.details.push({ videoId: video.id, title: video.title, note: 'Stream has no duration yet' })
+                    continue
+                }
 
-                const { error: updateError } = await supabase
+                // Write only if the row is still what we selected: a webhook or another sync may have filled it.
+                const { data: written, error: updateError } = await supabase
                     .from('videos')
                     .update({ duration_seconds: duration, updated_at: new Date().toISOString() })
                     .eq('id', video.id)
+                    .eq('processing_status', 'ready')
+                    .eq('cloudflare_video_id', streamId)
+                    .or(missingFilter)
+                    .select('id')
 
                 if (updateError) {
                     results.errors++
                     results.details.push({ videoId: video.id, title: video.title, error: `Failed to save duration: ${updateError.message}` })
-                } else {
-                    results.updated++
+                } else if ((written || []).length > 0) {
                     results.durationsFilled++
                     results.details.push({ videoId: video.id, title: video.title, durationSeconds: duration })
                 }
@@ -168,6 +200,7 @@ export async function POST() {
                 })
             }
         }
+        results.durationsRemaining = Math.max(0, (missingCount ?? attempted) - results.durationsFilled)
 
         console.log(`Sync results: checked ${results.checked}, updated ${results.updated}, errors ${results.errors}`)
 
