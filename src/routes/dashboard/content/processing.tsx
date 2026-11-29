@@ -264,7 +264,7 @@ function ProcessingJobRow({
     )
 }
 
-export function ProcessingPage() {
+function ProcessingPage() {
     const { user, profile: rawProfile } = useAuth()
     // Stale shared Database type reports `profiles` rows as `never` on the
     // typed Supabase browser client; local cast keeps this file tsc-clean

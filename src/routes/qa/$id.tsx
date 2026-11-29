@@ -109,7 +109,7 @@ interface AnswerTemplate {
 
 
 
-export function QuestionDetailPage() {
+function QuestionDetailPage() {
     const navigate = useNavigate()
     const params = useParams({ strict: false })
     const questionId = params.id as string

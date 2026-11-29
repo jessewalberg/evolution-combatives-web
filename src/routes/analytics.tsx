@@ -134,7 +134,7 @@ const timeRanges: TimeRange[] = [
     { label: 'Last year', value: '1y', days: 365 }
 ]
 
-export function AnalyticsPage() {
+function AnalyticsPage() {
     const navigate = useNavigate()
     const { user, profile, isLoading: authLoading } = useAuth()
     const supabase = createClientComponentClient()

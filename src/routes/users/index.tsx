@@ -162,7 +162,7 @@ interface ProfileListRow {
     last_active: string | null
 }
 
-export function UsersPage() {
+function UsersPage() {
     const navigate = useNavigate()
     const { user, profile: rawProfile, hasPermission, isLoading: authLoading } = useAuth()
     // useAuth's profile query resolves to `never` rows against the stale shared

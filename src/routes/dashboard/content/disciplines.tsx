@@ -104,7 +104,7 @@ const SUBSCRIPTION_TIERS = [
 
 type SubscriptionTier = typeof SUBSCRIPTION_TIERS[number]['value']
 
-export function DisciplinesPage() {
+function DisciplinesPage() {
     const { user, profile: rawProfile } = useAuth()
     // Stale shared Database type reports `profiles` rows as `never` on the
     // typed Supabase browser client; local cast keeps this file tsc-clean
