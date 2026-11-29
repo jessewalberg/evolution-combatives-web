@@ -261,7 +261,11 @@ export async function POST({ request }: { request: Request }) {
                     .abortSignal(deadline)
                 if (!countError && typeof count === 'number') {
                     results.durationsRemaining = count
-                    if (count === 0) results.durationCursor = null
+                    if (count === 0) {
+                        // Nothing is left to continue with, whatever stopped the scan.
+                        results.durationCursor = null
+                        results.durationsPaused = false
+                    }
                 }
             } catch (error) {
                 console.error('Failed to recount videos missing a duration:', error)
