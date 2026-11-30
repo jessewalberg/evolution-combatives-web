@@ -6,6 +6,8 @@
  * one allowlisted record (src/server/observability.ts).
  */
 
+// First: installs the call-site hook (Error.prepareStackTrace) before any other module runs.
+import './server/call-sites'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { quietErrorText, serve } from './server/observability'
 

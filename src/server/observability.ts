@@ -13,6 +13,9 @@
  * sanitized Error (safeError below), which Workers Issues titles and groups.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { callSitesOf } from './call-sites'
+
 // A record names one of these words, never a part of the path.
 const ROUTES = [
     'page_home', 'page_auth', 'page_subscription', 'page_dashboard', 'page_content', 'page_users',
@@ -59,12 +62,31 @@ export function routeWord(pathname: string): Route {
  * Error given to console.error or console.warn becomes safeError(error). An
  * error-shaped object that is not an Error prints its code or `[error]`. Strings
  * are left as written (README.md, "What a logged error holds").
+ *
+ * One error-level line per request, ever: inside a request's scope (serve()), its
+ * first console.error prints at error level and every later one at warn level,
+ * including lines logged after the answer started (a streamed body's pull()).
  */
+interface RequestScope {
+    errorLines: number
+}
+const requestScope = new AsyncLocalStorage<RequestScope>()
+const wrapped = Symbol.for('evolutionCombatives.quietErrorText')
+
 export function quietErrorText() {
-    for (const level of ['error', 'warn'] as const) {
-        const original = console[level].bind(console)
-        console[level] = (...args: unknown[]) => original(...args.map(loggable))
+    const target = console as unknown as Record<PropertyKey, unknown>
+    if (target[wrapped]) return
+    target[wrapped] = true
+    const error = console.error.bind(console)
+    const warn = console.warn.bind(console)
+    console.error = (...args: unknown[]) => {
+        const mapped = args.map(loggable)
+        const scope = requestScope.getStore()
+        if (scope && scope.errorLines > 0) return warn(...mapped)
+        if (scope) scope.errorLines += 1
+        error(...mapped)
     }
+    console.warn = (...args: unknown[]) => warn(...args.map(loggable))
 }
 
 function loggable(arg: unknown): unknown {
@@ -82,8 +104,10 @@ function loggable(arg: unknown): unknown {
 
 // Errors this module built; the console wrapper passes them through unchanged.
 const safe = new WeakSet<Error>()
-const MAX_CHAIN = 5
+/** At most this many links in a chain; the message then ends ` <- …`. */
+const MAX_LINKS = 16
 const MAX_FRAMES = 20
+const MAX_ALL_FRAMES = 100
 
 /**
  * The only class labels a logged error may carry (README.md, "What a logged
@@ -129,85 +153,108 @@ function classLabel(error: Error): string {
     return typeof own === 'string' && own !== 'Error' && ERROR_CLASSES.has(own) ? own : 'Error'
 }
 
-// A frame's code location: `at [function (]<file URL>:<line>:<column>[)]`.
-const FRAME = /^at (?:[^()]*? \()?(file:\/\/[^\s()]+):(\d{1,9}):(\d{1,9})\)?$/
-const BUNDLE_PATH = /^\/[A-Za-z0-9_./-]{1,280}\.m?js$/
-let bundleRoot: string | undefined
+/** A module's file, relative to the bundle root: a `.js` file, no `..`. */
+const FILE = /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.js$/
+// undefined: not read yet; null: no root, so no frames (labels remain).
+let bundleRoot: string | null | undefined
 
-/** The folder of the module holding this code: `file:///bundle/` in Cloudflare, `dist/server/` locally. */
-function ownBundle(): string {
+/**
+ * What comes before a module's file name in its script name, read from this
+ * code's own call site (README.md, "What a logged error holds"): nothing on
+ * Cloudflare, which names a module by its bare bundle path (`assets/x.js`, the
+ * same as its file name); the build's `file://` folder in local workerd, where
+ * Miniflare names it by a URL ending in `/` plus the file name; otherwise none.
+ */
+function rootOf(): string | null {
     if (bundleRoot !== undefined) return bundleRoot
-    bundleRoot = 'file:///bundle/'
+    bundleRoot = null
     try {
-        for (const line of (new Error().stack ?? '').split('\n')) {
-            const match = FRAME.exec(line.trim())
-            if (match) {
-                bundleRoot = match[1].slice(0, match[1].lastIndexOf('/') + 1).replace(/assets\/$/, '')
-                break
+        const own = callSitesOf(new Error())?.[0]
+        const script = own?.script
+        const file = own?.file
+        if (typeof script === 'string' && typeof file === 'string' && FILE.test(file) && !file.includes('..')) {
+            if (script === file) bundleRoot = ''
+            else if (script.endsWith(`/${file}`)) {
+                const found = script.slice(0, script.length - file.length)
+                if (/^file:\/\/\/[A-Za-z0-9_./-]*\/$/.test(found)) bundleRoot = found
             }
         }
     } catch {
-        // Keep the Cloudflare default.
+        // No root: frames are dropped, labels remain.
     }
     return bundleRoot
 }
 
-/** `at <file URL>:<line>:<column>` for a frame inside this bundle, otherwise nothing. */
-function ownFrame(line: string): string | undefined {
-    const trimmed = line.trim()
-    if (trimmed.includes('eval') || trimmed.includes('<anonymous>')) return undefined
-    const match = FRAME.exec(trimmed)
-    if (!match) return undefined
-    const [, url, row, column] = match
-    const root = ownBundle()
-    const path = url.slice('file://'.length)
-    if (!url.startsWith(root) || !BUNDLE_PATH.test(path) || path.includes('..')) return undefined
-    return `at ${url}:${row}:${column}`
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0
+
+/**
+ * Each of an error's call sites inside this bundle, as `at <root><file>:<line>:<column>`, at most 20.
+ * Read from V8's structured call sites (src/server/call-sites.ts), never from stack text, so a message
+ * or a stack replaced with text cannot become a frame. Not eval, not native; the script name is exactly
+ * `<root><file>`; line and column are positive integers.
+ */
+function framesOf(error: Error): string[] {
+    const root = rootOf()
+    if (root === null) return []
+    const recorded = callSitesOf(error)
+    if (!recorded) return []
+    const kept: string[] = []
+    for (const site of recorded) {
+        if (kept.length === MAX_FRAMES) break
+        const { script, file, line, column } = site
+        if (site.isEval !== false || site.isNative !== false) continue
+        if (typeof file !== 'string' || !FILE.test(file) || file.includes('..')) continue
+        if (script !== `${root}${file}` || !whole(line) || !whole(column)) continue
+        kept.push(`at ${root}${file}:${line}:${column}`)
+    }
+    return kept
 }
 
 /**
  * A new Error that keeps only class labels and build-owned code locations of
- * `error` and its cause chain (outermost first, at most 5, a loop ends it),
- * never a message, the stack's first line, a function name or any other
- * property. name: the root cause's label; message: the labels joined by ` <- `,
- * led by `<route> <tag>: ` when the caller knows them (both from fixed lists);
- * stack: each label on its own line followed by its frames. A value that is not
- * an Error is its type (`[string]`). Any failure while building it gives
- * `[Error]` instead; it never throws.
+ * `error` and its cause chain (outermost first, at most 16 links, then ` <- …`;
+ * a loop ends it), never a message, a function name or any other property.
+ * name: the root cause's label; message: the labels joined by ` <- `, led by
+ * `<route> <tag>: ` when the caller knows them (both from fixed lists); stack:
+ * each label on its own line followed by its frames (20 a link, 100 in all, the
+ * root cause's first). A value that is not an Error is its type (`[string]`).
+ * Any failure while building it gives `[Error]` instead; it never throws.
  */
 export function safeError(error: unknown, about?: { route: Route; errorTag: ErrorTag }): Error | string {
     try {
-        const classes: string[] = []
-        const lines: string[] = []
+        const links: Array<{ label: string; frames: string[] }> = []
         const seen = new Set<unknown>()
         let root = 'Error'
+        let rootIndex = 0
+        let cut = false
         let current: unknown = error
-        while (current !== undefined && current !== null && classes.length < MAX_CHAIN && !seen.has(current)) {
+        while (current !== undefined && current !== null && !seen.has(current)) {
+            if (links.length === MAX_LINKS) {
+                cut = true
+                break
+            }
             seen.add(current)
             if (!(current instanceof Error)) {
-                const type = `[${typeof current}]`
-                classes.push(type)
-                lines.push(type)
+                links.push({ label: `[${typeof current}]`, frames: [] })
                 break
             }
             const label = classLabel(current)
-            classes.push(label)
-            lines.push(label)
             root = label
-            const stack = current.stack
-            if (typeof stack === 'string') {
-                let frames = 0
-                for (const line of stack.split('\n', 1000)) {
-                    const frame = ownFrame(line)
-                    if (!frame) continue
-                    lines.push(`    ${frame}`)
-                    if (++frames >= MAX_FRAMES) break
-                }
-            }
+            rootIndex = links.length
+            links.push({ label, frames: framesOf(current) })
             current = current.cause
         }
+        // 20 frames a link (framesOf), 100 in all: the root cause's first, then the others outermost first.
+        const allowed = links.map(() => 0)
+        let budget = MAX_ALL_FRAMES
+        for (const index of [rootIndex, ...links.keys()].filter((i, at, all) => all.indexOf(i) === at)) {
+            allowed[index] = Math.min(links[index]?.frames.length ?? 0, budget)
+            budget -= allowed[index]
+        }
+        const classes = links.map((link) => link.label)
+        const lines = links.flatMap((link, index) => [link.label, ...link.frames.slice(0, allowed[index]).map((frame) => `    ${frame}`)])
         const lead = about ? `${oneOf(ROUTES, about.route, 'other')} ${oneOf(['UnhandledError', 'ServerError'], about.errorTag, 'ServerError')}: ` : ''
-        const out = new Error(lead + classes.join(' <- '))
+        const out = new Error(lead + classes.join(' <- ') + (cut ? ' <- …' : ''))
         Object.defineProperty(out, 'name', { value: root, enumerable: false, configurable: true, writable: true })
         Object.defineProperty(out, 'stack', { value: lines.join('\n'), enumerable: false, configurable: true, writable: true })
         safe.add(out)
@@ -238,8 +285,13 @@ const oneOf = (list: readonly string[], value: unknown, fallback: string) =>
 /**
  * The outermost boundary: runs the app, adds X-Request-ID and writes one
  * record. A throw becomes a plain 500 with no error text in the answer or log.
+ * Each request runs in its own scope, so it logs one error-level line, ever.
  */
-export async function serve(request: Request, handle: () => Promise<Response>): Promise<Response> {
+export function serve(request: Request, handle: () => Promise<Response>): Promise<Response> {
+    return requestScope.run({ errorLines: 0 }, () => boundary(request, handle))
+}
+
+async function boundary(request: Request, handle: () => Promise<Response>): Promise<Response> {
     const requestId = crypto.randomUUID()
     const started = performance.now()
     let route: Route = 'other'
