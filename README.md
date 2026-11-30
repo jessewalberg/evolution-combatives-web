@@ -294,6 +294,14 @@ CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite buil
 bun run check:records
 ```
 
+### What a visitor sees when something fails
+
+No answer carries an error's own text: the error page has fixed words, every `Error` leaving the server in a page
+or a server function becomes `Error("Something went wrong")`, and API answers carry fixed text or a message written
+in the code and marked with `shown()`. The rule, the messages kept for the phone app and the proof are in
+[docs/visitor-errors.md](docs/visitor-errors.md); `bun run check:visitor-errors` (with `TMPDIR` on a disk path)
+plants faults in a throwaway copy and searches every answer.
+
 ## 📊 Key Features Deep Dive
 
 ### Content Management Workflow
@@ -340,6 +348,7 @@ bun run lint:fix     # Fix ESLint issues
 bun run typecheck    # Run TypeScript type checking
 bun run test:e2e     # Run Playwright end-to-end tests
 bun run check:records  # Issues config + request records on a built Worker (see Errors and request records)
+bun run check:visitor-errors  # No error text reaches a visitor (docs/visitor-errors.md)
 ```
 
 ### Code Quality
