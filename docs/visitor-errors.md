@@ -31,8 +31,26 @@ literal, and on a `.message` read in a handler that is not a test (`.includes(�
 - `Cannot delete discipline with existing categories. …` and `Cannot delete category with existing videos. …`
   (`src/services/content.ts`), shown by the admin's toasts.
 - The still steps' failures in Sync Status (`src/lib/video-thumbnail.ts`).
+- `Video is already processed successfully`, when the admin retries a video Stream already finished
+  (`retryProcessing` in `src/services/cloudflare-stream.ts`), shown by the processing page's toast. Its own
+  `catch` wraps every failure in a new error naming the step; it passes a `shown()` error through as it is
+  (`isShown`), so the fixed message survives the wrap and Stream's text does not.
 - `handleSupabaseError`'s messages (`src/lib/shared/utils/supabase-errors.ts`), now always from its fixed table:
   its fallbacks no longer return the library's message, in development either.
+
+A message crosses a wrapper only that way: a service that wraps a failure in its own error passes a `shown()`
+error through, or the handler's fallback answers. Searched 2026-11-30 for others the wraps swallow: the
+thumbnail steps and the two "Cannot delete … with existing …" messages are thrown straight to their handler and
+reach the admin; Sync Status's bucket failure answers its own fixed "Video stills were not made". Two are left
+to the fallback on purpose: `Video still allows unsigned playback` (`updateVideoSettings`) reaches only the
+preview pages, which log a signing failure and show nothing, and passing it through would turn its 500 into the
+503 it was thrown with; and `Failed to reorder N items` carries a count, so the reorder toast now reads "Failed to
+reorder categories". The services' other wraps (`Failed to check videos: …` and the like) carried Supabase's
+or Stream's text and now answer the handler's step.
+
+The API route answers these messages itself, as JSON; the serialization adapter (below) never sees them. A server
+function that wanted to show such a message would return it as data (a fixed status object), since every `Error`
+it throws leaves as `Something went wrong`. This app has no server function.
 
 The phone app (`evolution-combatives-mobile` main, read 2026-11-30) reads `success`, `data`, the status and the
 top-level `error` of `/api/mobile/video/signed-url`, `/api/video/signed-url` and
