@@ -467,25 +467,8 @@ export const realtimeUtils = {
 }
 
 // Development helpers
+// (logQueries, unused anywhere, printed every query key, which can hold a user id: removed.)
 export const devUtils = {
-    /**
-     * Log all active queries (development only)
-     */
-    logQueries: (queryClient: QueryClient) => {
-        if (process.env.NODE_ENV === 'development') {
-            const queryCache = queryClient.getQueryCache()
-             
-            console.table(
-                queryCache.getAll().map(query => ({
-                    queryKey: JSON.stringify(query.queryKey),
-                    state: query.state.status,
-                    dataUpdatedAt: new Date(query.state.dataUpdatedAt).toLocaleTimeString(),
-                    gcTime: query.options.gcTime,
-                }))
-            )
-        }
-    },
-
     /**
      * Clear specific query pattern (development only)
      */

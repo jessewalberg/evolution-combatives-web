@@ -5,7 +5,7 @@ import {
     SUBSCRIPTION_TIER_HIERARCHY,
     type SubscriptionTier 
 } from '@/src/lib/shared/constants/subscriptionTiers'
-import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
+import { CloudflareStreamError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
 import { getEffectiveTier } from '@/src/server/video/entitlement'
 
 function isValidTier(tier: unknown): tier is SubscriptionTier {
@@ -82,7 +82,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Deny access to unpublished videos
         if (!video.is_published) {
-            console.warn('🚫 [Mobile API] Access denied - video not published:', { videoId })
+            console.warn('🚫 [Mobile API] Access denied - video not published:', videoId)
             return json(
                 { success: false, error: 'Video not available' },
                 { status: 403 }
@@ -95,7 +95,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Authorization check: verify user's subscription tier >= video's required tier
         if (SUBSCRIPTION_TIER_HIERARCHY[userTier] < SUBSCRIPTION_TIER_HIERARCHY[requiredTier]) {
-            console.warn('🚫 [Mobile API] Access denied - insufficient entitlement:', { videoId })
+            console.warn('🚫 [Mobile API] Access denied - insufficient entitlement:', videoId)
             return json(
                 {
                     success: false,
@@ -107,17 +107,14 @@ export async function POST({ request }: { request: Request }) {
         }
 
         // The Stream id passed isValidStreamVideoId above; the format is whatever the body sent, so it is not logged.
-        console.log('🎥 [Mobile API] Generating signed URL:', { videoId })
+        console.log('🎥 [Mobile API] Generating signed URL:', videoId)
 
         // Verify video exists in Cloudflare Stream
         try {
             const streamDetails = await videoManagement.getVideoDetails(videoId)
-            console.log('🎥 [Mobile API] Video exists in Cloudflare Stream:', {
-                videoId,
-                status: streamDetails.status,
-                duration: streamDetails.duration,
-                readyToStream: streamDetails.readyToStream
-            })
+            // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
+            const streamState = streamStateOf(streamDetails)
+            console.log('🎥 [Mobile API] Video exists in Cloudflare Stream, state:', streamState)
         } catch (error) {
             console.error('❌ [Mobile API] Video not found in Cloudflare Stream:', error)
             return json(
@@ -143,8 +140,7 @@ export async function POST({ request }: { request: Request }) {
             format as 'hls' | 'mp4'
         )
 
-        const tokenReplacesVideoId = !signedUrl.includes(`/${videoId}/`)
-        console.log('🎥 [Mobile API] Generated signed URL for video:', { videoId, tokenReplacesVideoId })
+        console.log('🎥 [Mobile API] Generated signed URL for video:', videoId)
 
         // Get video metadata for additional info
         const videoDetails = await videoManagement.getVideoDetails(videoId)

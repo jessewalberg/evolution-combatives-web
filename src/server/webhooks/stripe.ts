@@ -173,7 +173,7 @@ export async function POST({ request }: { request: Request }) {
                 createSupabaseEntitlementDb(),
             )
             if (result.retryable) {
-                console.error('Stripe reconcile retryable failure (outcome, event):', result.status, event.id)
+                console.error('Stripe reconcile retryable failure:', event.id)
                 return json({ error: 'Webhook handler failed' }, { status: 500 })
             }
         } else {

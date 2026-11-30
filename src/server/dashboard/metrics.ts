@@ -7,7 +7,7 @@ export async function GET() {
 
     const authResult = await validateApiAuthWithSession('analytics.read')
     if ('error' in authResult) {
-        console.log('Dashboard metrics auth failed:', authResult.error)
+        console.log('Dashboard metrics auth failed')
         return authResult.error
     }
 
@@ -55,11 +55,7 @@ export async function GET() {
             throw videosResult.error
         }
 
-        console.log('Dashboard API query results:', {
-            users: usersResult.data?.length || 0,
-            videos: videosResult.data?.length || 0,
-            subscriptions: subscriptionsResult.data?.length || 0
-        })
+        console.log('Dashboard API queries done')
 
         const now = new Date()
         const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)

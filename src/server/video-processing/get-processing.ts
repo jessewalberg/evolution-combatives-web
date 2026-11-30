@@ -26,7 +26,7 @@ export async function GET() {
             )
         }
 
-        console.log('Videos in processing status:', processingVideos?.length || 0)
+        console.log('Fetched videos in processing status')
 
         return json({
             success: true,

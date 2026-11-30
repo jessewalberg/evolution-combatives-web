@@ -47,15 +47,10 @@ export async function POST({ request }: { request: Request }) {
     try {
         const requestBody = await request.json()
         const validatedData = CreateCheckoutSchema.parse(requestBody)
-        const { tier, successUrl, cancelUrl, upgradeFromTier, stripeSubscriptionId } = validatedData
+        const { tier, successUrl, cancelUrl, upgradeFromTier } = validatedData
 
-        console.log('💳 [Mobile Subscription API] Processing checkout request:', {
-            tier,
-            currentTier: profile.subscription_tier,
-            isUpgrade: !!upgradeFromTier,
-            upgradeFromTier,
-            hasStripeSubscriptionId: !!stripeSubscriptionId
-        });
+        // Fixed text only: the tiers are what the app sent in the body (README.md, "The app's own log lines").
+        console.log('💳 [Mobile Subscription API] Processing checkout request');
 
         // Validate tier hierarchy for upgrades
         if (upgradeFromTier) {
@@ -103,12 +98,8 @@ export async function POST({ request }: { request: Request }) {
             cancelUrl: cancelUrl || `evolutioncombatives://subscription/cancel`,
         })
 
-        // Never the session's id or URL: the URL opens that member's checkout.
-        console.log('✅ [Mobile Subscription API] Stripe checkout session created:', {
-            tier,
-            amount: session.amount_total,
-            currency: session.currency
-        });
+        // Fixed text only: never the session's id or URL (it opens that member's checkout), nor the tier sent.
+        console.log('✅ [Mobile Subscription API] Stripe checkout session created');
 
         const response = {
             success: true,

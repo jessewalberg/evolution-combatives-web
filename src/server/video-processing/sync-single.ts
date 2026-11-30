@@ -98,7 +98,7 @@ export async function POST({ request }: { request: Request }) {
             } else {
                 result.updated = true
                 if (updateData.processing_status === 'ready') await tryStoreVideoThumbnail(supabase, video.id)
-                console.info('Video sync: updated (id, from, to):', video.id, video.processing_status, updateData.processing_status)
+                console.info('Video sync: updated', video.id)
             }
         }
 

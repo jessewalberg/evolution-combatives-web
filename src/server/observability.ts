@@ -361,8 +361,11 @@ async function write(about: {
         })
         // A failure's error-level line is its sanitized Error (serve(), or the console
         // wrapper around TanStack's log); a string at error level would make Issues
-        // open a second, stackless Issue titled by this text.
+        // open a second, stackless Issue titled by this text. The one exception to the log-line allowlist:
+        // `line` holds only the allowlisted fields built above, which check:records verifies.
+        // eslint-disable-next-line local/server-log-allowlist
         if (severity === 'ERROR') console.warn(line)
+        // eslint-disable-next-line local/server-log-allowlist
         else console.info(line)
     } catch {
         // Never fall back to raw errors or another sink.

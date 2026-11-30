@@ -339,12 +339,8 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        console.log('Sync results (checked, updated, errors):', results.checked, results.updated, results.errors)
-
-        // The videos that failed, by id: their error texts are Stream's and stay in the answer only.
-        if (results.errors > 0) {
-            console.log('Videos with errors:', results.details.filter(d => d.error).map(d => d.videoId))
-        }
+        // Counts and per-video errors stay in the answer; each failed video already logged its id above.
+        console.log('Sync finished')
 
         return json({
             success: true,

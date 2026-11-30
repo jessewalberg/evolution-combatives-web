@@ -388,10 +388,13 @@ export async function reconcileStripeWebhookEvent(
         if (result === 'retry') continue
 
         const mapped = mapApplyResult(result)
-        if (mapped.status === 'ownership_conflict' || mapped.status === 'stale') {
-            console.error('Stripe event reconcile (event, outcome):', event.id, mapped.status)
+        // Fixed text per outcome, and the event's id (README.md, "The app's own log lines").
+        if (mapped.status === 'ownership_conflict') {
+            console.error('Stripe event reconcile: ownership conflict:', event.id)
+        } else if (mapped.status === 'stale') {
+            console.error('Stripe event reconcile: stale:', event.id)
         } else {
-            console.log('Stripe event reconcile (event, outcome):', event.id, mapped.status)
+            console.log('Stripe event reconciled:', event.id)
         }
         return mapped
     }

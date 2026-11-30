@@ -25,10 +25,10 @@ export async function GET({ request }: { request: Request }) {
             orderDirection: 'desc' as const
         }
 
-        // Never the filters: they hold what was typed into the search box.
-        console.log('Fetching videos, pagination:', pagination)
+        // Fixed text only: the filters hold what was typed into the search box.
+        console.log('Fetching videos')
         const result = await contentQueries.fetchVideos(filters, pagination)
-        console.log('Videos fetch result:', { totalCount: result.totalCount, dataLength: result.data?.length })
+        console.log('Videos fetched')
         return json({ success: true, data: result })
     } catch (error) {
         console.error('Videos GET API error:', error)
