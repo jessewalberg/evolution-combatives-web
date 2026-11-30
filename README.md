@@ -162,6 +162,44 @@ The Worker enforces role permissions defined in `src/lib/api-auth.ts`. See [the 
 1. Follow [docs/GO-LIVE.md](docs/GO-LIVE.md) for production prerequisites, including Stripe price verification and Worker secrets.
 2. The deploy workflow deploys `main` to production; the preview workflow uploads a preview version for pull requests. See [docs/GO-LIVE.md](docs/GO-LIVE.md) for the release procedure.
 
+### Errors and request records
+
+Server errors go to Cloudflare [Workers Issues](https://developers.cloudflare.com/workers/observability/issues/)
+(open beta, free; it needs Wrangler 4.134.0 or later; page read 2026-11-30, last modified 2026-10-12). Every
+block in `wrangler.jsonc` (production, staging, preview) sets `observability.issues.enabled`, because Wrangler
+does not carry `observability` into an env block, and a deploy whose config leaves it out turns Issues off.
+Invocation logs are off in every block: they hold each request's URL.
+
+The Worker entry (`src/server.ts`) wraps TanStack Start's handler in one boundary
+(`src/server/observability.ts`) that writes **one record per request**, to the console and to Workers
+Analytics Engine (binding `REQUEST_RECORDS`; datasets `evolution_combatives_requests`,
+`evolution_combatives_requests_staging` and `evolution_combatives_requests_preview`, one per stage). The answer
+carries the same request ID in `X-Request-ID`.
+
+- **Collected:** a route word from a fixed list (`page_users`, `api_content`, `webhook_stripe`, ...; never a
+  part of the path), the method, the status, the elapsed milliseconds, an error tag (`ServerError` for a 5xx
+  answer, `UnhandledError` for a throw), the request ID, the stage (`APP_ENV`) and the release (the commit).
+- **Never collected:** the URL, path or query, IP address, cookies, headers, the body, an email, a user ID or
+  any error text.
+- **Failures:** a 5xx answer or a throw logs its record once with `console.error`, so Issues titles it by
+  route and tag (`health ServerError`). A throw answers a plain `500 {"error":"Internal server error"}`. An
+  `Error` passed to `console.error` or `console.warn` (by TanStack Start or the app's own catch blocks) prints as
+  its name only (`[AuthApiError]`), never its message or stack.
+- **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
+  route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
+  ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
+  index values, so an alert a person must see goes through Workers Issues, not a query.
+
+`bun run check:records` proves both halves on a build: every stage's config turns Issues on and binds its own
+dataset, and the built Worker, run locally in Miniflare with every outbound request refused, writes exactly one
+allowlisted record and one data point per request while the requests carry an email, a query, a cookie, a
+token and an address. Build a non-production stage with a dummy Supabase URL first:
+
+```bash
+CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
+bun run check:records
+```
+
 ## 📊 Key Features Deep Dive
 
 ### Content Management Workflow
@@ -207,6 +245,7 @@ bun run lint         # Run ESLint
 bun run lint:fix     # Fix ESLint issues
 bun run typecheck    # Run TypeScript type checking
 bun run test:e2e     # Run Playwright end-to-end tests
+bun run check:records  # Issues config + request records on a built Worker (see Errors and request records)
 ```
 
 ### Code Quality
