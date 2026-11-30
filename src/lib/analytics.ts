@@ -118,12 +118,67 @@ function beforeSend(event: CaptureResult | null): CaptureResult | null {
 let client: PostHog | undefined
 let starting: Promise<void> | undefined
 
+/**
+ * Each start of analytics is a new SDK instance whose requests go to its own `/ingest/g<n>` (the proxy drops the
+ * segment). Turning analytics off moves to the next number, so what the old instance still holds can never leave.
+ */
+let generation = 0
+function ingestHost(): string {
+    return `/ingest/g${generation}`
+}
+
+/** May a request to this `/ingest` path leave the page now? Only with the visitor's yes, from the current instance. */
+function mayLeave(pathname: string): boolean {
+    return readConsent() === 'granted' && pathname.startsWith(`${ingestHost()}/`)
+}
+
+/** The path of a request to this app's `/ingest`, or undefined for any other request. */
+function ingestPath(target: unknown): string | undefined {
+    try {
+        const url = new URL(target instanceof Request ? target.url : String(target), window.location.href)
+        return url.origin === window.location.origin && url.pathname.startsWith('/ingest/') ? url.pathname : undefined
+    } catch {
+        return undefined
+    }
+}
+
+/**
+ * The transport gate (docs/analytics.md, "Turning it off stops every send at once"). posthog-js has no documented
+ * call that empties its batch and retry queues, and its unload handler sends them by beacon, so the page's own
+ * `fetch` and `navigator.sendBeacon` hold every `/ingest` request to `mayLeave`. A held request is answered here as
+ * delivered, so the SDK drops it instead of retrying. Installed before posthog-js loads: the SDK keeps the `fetch`
+ * it finds then. Every other request passes through untouched.
+ */
+function installTransportGate(): void {
+    if (window.__ecTransportGate) return
+    window.__ecTransportGate = true
+    const send = window.fetch.bind(window)
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        const path = ingestPath(input)
+        if (path !== undefined && !mayLeave(path))
+            return Promise.resolve(new Response('{"status":"Ok"}', { status: 200, headers: { 'content-type': 'application/json' } }))
+        return send(input, init)
+    }) as typeof window.fetch
+    if (typeof navigator.sendBeacon === 'function') {
+        const beacon = navigator.sendBeacon.bind(navigator)
+        navigator.sendBeacon = (url: string | URL, data?: BodyInit | null) => {
+            const path = ingestPath(url)
+            if (path !== undefined && !mayLeave(path)) return true
+            return beacon(url, data)
+        }
+    }
+}
+
 async function load(): Promise<void> {
-    if (client || !maySend()) return
+    // Without fetch the SDK would fall back to XMLHttpRequest, which the gate does not hold: no analytics then.
+    if (client || !maySend() || typeof window.fetch !== 'function') return
+    installTransportGate()
     const { default: posthog } = await import('posthog-js')
-    if (!maySend()) return
-    posthog.init(key, {
-        api_host: '/ingest',
+    if (client || !maySend()) return
+    // A named instance (posthog.init's documented third argument): a new one, with a new id in memory, per start.
+    client = posthog.init(key, {
+        api_host: ingestHost(),
+        api_transport: 'fetch',
         ui_host: 'https://us.posthog.com',
         persistence: 'memory',
         person_profiles: 'never',
@@ -145,8 +200,7 @@ async function load(): Promise<void> {
         save_referrer: false,
         save_campaign_params: false,
         before_send: beforeSend,
-    })
-    client = posthog
+    }, `ec${generation}`)
 }
 
 function afterPaintAndIdle(): Promise<void> {
@@ -186,8 +240,11 @@ function ensureStarted(): Promise<void> {
 
 function capture(event: 'signup' | '$exception' | '$pageview', properties: Properties = {}): void {
     if (typeof window === 'undefined' || !maySend()) return
+    // An event waiting for the SDK to load is dropped if the visitor turned analytics off meanwhile, even if they
+    // turned it on again.
+    const captured = generation
     const send = () => {
-        if (!client || !maySend()) return
+        if (!client || !maySend() || generation !== captured) return
         try {
             client.capture(event, { app: ANALYTICS_APP, environment: environment(), release: release(), ...properties })
         } catch {
@@ -219,8 +276,12 @@ export async function grantAnalytics(): Promise<void> {
 }
 
 export function withdrawAnalytics(): void {
-    // Every send checks the choice again, so nothing more leaves the page.
     writeConsent('denied')
+    // The current instance is retired: the gate never lets its batch, retries or unload beacon leave, even after a
+    // later yes, which starts a new instance with a new id.
+    generation += 1
+    client = undefined
+    starting = undefined
 }
 
 function errorClass(value: unknown): string {
@@ -247,5 +308,6 @@ if (typeof window !== 'undefined' && !window.__ecAnalyticsListening) {
 declare global {
     interface Window {
         __ecAnalyticsListening?: boolean
+        __ecTransportGate?: boolean
     }
 }

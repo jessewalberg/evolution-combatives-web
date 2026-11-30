@@ -69,15 +69,19 @@ async function readEvents(request: Request, compression: string | null): Promise
  * PostHog reverse proxy for the browser SDK (docs/analytics.md). It forwards only event posts, and never a body as
  * it came: each event is rebuilt from the allowlist (src/lib/analytics-events.ts) and anything that does not fit
  * is dropped, so a forged request cannot carry a name, an address, a URL or free text in an SDK field. A request
- * with a Supabase session cookie forwards nothing. No header
+ * with a Supabase session cookie forwards nothing, and one with `Sec-GPC: 1` or `DNT: 1` gets a 204. No header
  * of the visitor's is forwarded (no cookie, Referer, user agent or address). A build without a key (staging,
  * preview, proofs) forwards nothing.
  */
 async function proxyToPostHog(request: Request): Promise<Response> {
     const url = new URL(request.url)
-    const path = `${url.pathname.replace(/^\/ingest/, '').replace(/\/+$/, '')}/`
+    // The browser SDK's instance prefix (/ingest/g<n>, src/lib/analytics.ts) is not part of PostHog's path.
+    const path = `${url.pathname.replace(/^\/ingest/, '').replace(/^\/g\d+(?=\/)/, '').replace(/\/+$/, '')}/`
     const token = import.meta.env.VITE_POSTHOG_KEY || ''
     if (request.method !== 'POST' || !EVENT_PATHS.has(path) || !token) return notFound()
+    // The browser's privacy signal (Global Privacy Control, Do Not Track) is a refusal: the page never sends with it,
+    // and should one ever do, the server sends nothing on.
+    if (request.headers.get('sec-gpc') === '1' || request.headers.get('dnt') === '1') return new Response(null, { status: 204 })
 
     // A signed-in browser sends nothing (an old cached bundle on an admin page included): same-origin posts carry
     // the Supabase session cookie. Answer as PostHog would, forward nothing.

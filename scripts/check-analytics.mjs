@@ -1,4 +1,4 @@
-/* global URL, URLSearchParams, Response, Buffer, document, navigator, localStorage, sessionStorage, Navigator, setTimeout */
+/* global URL, URLSearchParams, Response, Buffer, document, window, ErrorEvent, navigator, localStorage, sessionStorage, Navigator, setTimeout */
 // PostHog on the public pages only, fixed events, allowlisted properties, production only (docs/analytics.md; no unit
 // tests: Jesse, 2026-10-09). A throwaway copy of the working tree (ANALYTICS_CHECK_ROOT=<dir> copies another
 // checkout, to measure a base) is built with Supabase at supabase.invalid, a stand-in PostHog token and the app's
@@ -15,9 +15,11 @@
 // URL-shaped value, no marker.
 //
 // Run: TMPDIR=/var/tmp/... bun scripts/check-analytics.mjs (never /tmp on the HP). ANALYTICS_CHECK_MODES=on,opt-in
-// picks the consent settings to run (both by default). Ports are free ports (0). ANALYTICS_CHECK_REMOVE=ids|url plants
-// a regression in the copy's allowlist (ids: a loose character check for the SDK's ids, as PTAK #76 had; url: the
-// incoming $current_url kept and the URL guard removed); the run must then fail.
+// picks the consent settings to run (both by default). Ports are free ports (0). ANALYTICS_CHECK_REMOVE=ids|url|gate
+// plants a regression in the copy (ids: a loose character check for the SDK's ids, as PTAK #76 had; url: the incoming
+// $current_url kept and the URL guard removed; gate: the transport gate lets everything through); the run must then
+// fail. The withdrawal cases (#60's review) send event posts on through the Worker's real /ingest proxy, so what it
+// forwards after the visitor turns analytics off is counted too.
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -98,7 +100,8 @@ if (removal === 'ids') edit(allowlist, /const SDK_ID = .*$/m, 'const SDK_ID = /^
 else if (removal === 'url') {
     edit(allowlist, 'properties.$pathname = pathOf(kind)', 'properties.$pathname = pathOf(kind)\n        properties.$current_url = incoming.$current_url', 'keep the incoming URL')
     edit(allowlist, /\n\s*if \(Object\.values\(properties\)\.some\(\(value\) => typeof value === 'string' && URL_SHAPED\.test\(value\)\)\) return null/, '', 'remove the URL guard')
-} else if (removal) throw new Error(`Unknown ANALYTICS_CHECK_REMOVE=${removal}`)
+} else if (removal === 'gate') edit('src/lib/analytics.ts', /return readConsent\(\) === 'granted' && pathname\.startsWith\(`\$\{ingestHost\(\)\}\/`\)/, 'return true', 'open the transport gate')
+else if (removal) throw new Error(`Unknown ANALYTICS_CHECK_REMOVE=${removal}`)
 if (removal) console.log(`INFO planted regression "${removal}" in the copy's allowlist: this run must fail`)
 const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).stdout.trim()
 console.log(`INFO measuring ${relative(root, source) || '.'} at ${commit.slice(0, 12)}`)
@@ -293,6 +296,12 @@ async function forgedPosts(mode, origin) {
     for (const path of ['/ingest/flags/?v=2', '/ingest/decide/', '/ingest/s/']) await post(path, JSON.stringify(forgedEvents()[1]))
     const where = `${mode} | forged posts to /ingest`
     check(forwarded.length === eventBodies, `${where}: flags, decide and recording paths are not forwarded`, `${forwarded.length - eventBodies} forwarded`)
+    // The browser's privacy signal reaching the server anyway: a 204, nothing forwarded.
+    for (const [signal, header] of [['Sec-GPC: 1', { 'sec-gpc': '1' }], ['DNT: 1', { dnt: '1' }]]) {
+        const before = forwarded.length
+        const status = await post('/ingest/e/', JSON.stringify(forgedEvents()), header)
+        check(status === 204 && forwarded.length === before, `${where}: a post with ${signal} gets 204 and forwards nothing`, `status ${status}, ${forwarded.length - before} forwarded`)
+    }
     // A signed-in browser (an old cached bundle on an admin page): the session cookie stops the whole body.
     await post('/ingest/e/', JSON.stringify(forgedEvents()), { cookie: `sb-supabase-auth-token=${signedInCookie}` })
     check(forwarded.length === eventBodies, `${where}: a post with a Supabase session cookie forwards nothing`, `${forwarded.length - eventBodies} forwarded`)
@@ -341,7 +350,9 @@ async function runMode(mode, origin) {
         return agent
     })()
     // One browser context per scenario; `init` scripts run before the page's own.
-    const scenario = async (name, { init, cookie } = {}, steps) => {
+    // failFirst: the stand-in PostHog fails the first event post (500), so the SDK holds it for retry.
+    // throughWorker: event posts go on to the Worker's real /ingest proxy (forwarded to posthog.invalid, counted).
+    const scenario = async (name, { init, cookie, failFirst, throughWorker } = {}, steps) => {
         // posthog-js drops events from a bot user agent, HeadlessChrome among them; a visitor's browser says Chrome.
         const context = await browser.newContext({ userAgent: userAgent.replace('HeadlessChrome', 'Chrome') })
         // posthog-js also counts navigator.webdriver (true under Playwright) and a HeadlessChrome brand as a bot.
@@ -352,11 +363,23 @@ async function runMode(mode, origin) {
                 get: () => ({ brands, mobile: false, platform: 'Linux', getHighEntropyValues: async () => ({ brands, mobile: false, platform: 'Linux' }) }),
             })
         })
+        // Counts navigator.sendBeacon calls to /ingest that reach the browser. Installed before the app's code, so the
+        // app's transport gate wraps it: a beacon the gate holds back never gets here.
+        await context.addInitScript(() => {
+            const beacon = navigator.sendBeacon.bind(navigator)
+            navigator.sendBeacon = (url, data) => {
+                if (new URL(String(url), document.baseURI).pathname.startsWith('/ingest')) console.log(`ANALYTICS_BEACON ${url}`)
+                return beacon(url, data)
+            }
+        })
         if (init) await context.addInitScript(init)
         if (cookie) await context.addCookies([{ name: 'sb-supabase-auth-token', value: signedInCookie, url: origin }])
         const ingest = []
         const realHosts = []
         let sdkLoaded = false
+        let failedOnce = false
+        let sawFailure
+        const failed = new Promise((done) => (sawFailure = done))
         await context.route('**/*', async (call) => {
             const request = call.request()
             const url = new URL(request.url())
@@ -366,7 +389,17 @@ async function runMode(mode, origin) {
             }
             if (url.origin === origin && url.pathname.startsWith('/ingest')) {
                 const page = request.frame()?.url?.() ?? ''
-                ingest.push({ url: url.href, path: url.pathname.slice('/ingest'.length), page, at: Date.now(), ...decode(url.href, request.postDataBuffer()) })
+                // The SDK instance's own prefix (/ingest/g<n>) is not part of PostHog's path.
+                const path = url.pathname.slice('/ingest'.length).replace(/^\/g\d+(?=\/)/, '')
+                ingest.push({ url: url.href, path, page, at: Date.now(), type: request.resourceType(), ...decode(url.href, request.postDataBuffer()) })
+                if (/^\/(i\/v0\/)?(e|batch)\/$/.test(path)) {
+                    if (failFirst && !failedOnce) {
+                        failedOnce = true
+                        sawFailure()
+                        return call.fulfill({ status: 500, json: { error: 'stand-in failure' } })
+                    }
+                    if (throughWorker) return call.fulfill({ response: await call.fetch() })
+                }
                 if (/\/(flags|decide)\//.test(url.pathname)) return call.fulfill({ json: { flags: {}, featureFlags: {}, featureFlagPayloads: {}, errorsWhileComputingFlags: false } })
                 // The SDK's own extension scripts, from the installed package (as PostHog's CDN would serve them).
                 const script = url.pathname.match(/\/static\/([\w.-]+\.js)$/)?.[1]
@@ -393,6 +426,10 @@ async function runMode(mode, origin) {
             return call.abort()
         })
         const page = await context.newPage()
+        const beacons = []
+        page.on('console', (message) => {
+            if (message.text().startsWith('ANALYTICS_BEACON ')) beacons.push({ at: Date.now(), url: message.text().slice(17) })
+        })
         if (process.env.ANALYTICS_CHECK_DEBUG) {
             page.on('console', (m) => console.log(`DEBUG ${name} console ${m.type()}: ${m.text().slice(0, 300)}`))
             page.on('pageerror', (e) => console.log(`DEBUG ${name} pageerror: ${e.message.slice(0, 300)}`))
@@ -406,7 +443,7 @@ async function runMode(mode, origin) {
             }, 0)
             void Promise.reject(new TypeError(`planted ${rejection}`))
         }, [marks.error, marks.rejection])
-        const result = { ingest, realHosts, page, goto, settle, throwFromPage, sdk: () => sdkLoaded, context }
+        const result = { ingest, realHosts, page, goto, settle, throwFromPage, sdk: () => sdkLoaded, context, failed, beacons }
         try {
             await steps(result)
         } finally {
@@ -481,6 +518,89 @@ async function runMode(mode, origin) {
         check(before > 0 && after === before, `${mode} | turned off: nothing is sent after the visitor turns analytics off`, `${before} events before, ${after} after`)
         const stored = await r.page.evaluate(() => localStorage.getItem('ec-analytics-consent'))
         check(stored === 'denied', `${mode} | turned off: the choice is stored`, String(stored))
+    })
+
+    // (b2) #60's review: an error and the click on "turn off" in the same JavaScript task, once analytics has started.
+    // Nothing may leave afterwards: not the batched event, not after 10 s, not by beacon when the page unloads. Event
+    // posts go on through the Worker's proxy, so what reaches posthog.invalid is counted as well.
+    const startAnalytics = async (r) => {
+        await r.goto('/login')
+        await r.settle()
+        if (mode === 'opt-in') {
+            await r.page.getByRole('button', { name: /turn on/ }).click()
+            await r.settle()
+        }
+    }
+    const errorThenTurnOff = (r) => r.page.evaluate(() => {
+        window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('fixed fixture') }))
+        document.querySelector('button[data-consent-mode]').click()
+    })
+    const afterWithdrawal = async (r, where, since, forwardedSince, { immediate = false } = {}) => {
+        const clicked = Date.now()
+        if (!immediate) await r.settle(10000)
+        await r.page.goto('about:blank')
+        await r.settle(3000)
+        const how = immediate ? 'unload at once' : '10 s, then unload'
+        const late = r.ingest.slice(since)
+        check(!late.length, `${mode} | ${where}: nothing leaves the page after "turn off" (${how})`,
+            late.map((x) => `${x.type} ${x.path} ${x.events.map((e) => e.event).join(',')}`).join('; '))
+        const beacons = r.beacons.filter((b) => b.at >= clicked)
+        check(!beacons.length, `${mode} | ${where}: no beacon to /ingest after "turn off" (${how})`, beacons.map((b) => b.url).join(', '))
+        check(forwarded.length === forwardedSince, `${mode} | ${where}: the proxy forwards nothing after "turn off"`, `${forwarded.length - forwardedSince} forwarded`)
+    }
+    await scenario('turned off in the same task', { throughWorker: true }, async (r) => {
+        await startAnalytics(r)
+        check(r.ingest.length > 0, `${mode} | turned off in the same task: analytics had started`, `${r.ingest.length} requests`)
+        const since = r.ingest.length
+        const forwardedSince = forwarded.length
+        await errorThenTurnOff(r)
+        await afterWithdrawal(r, 'turned off in the same task', since, forwardedSince)
+    })
+    await scenario('turned off, then unloaded at once', { throughWorker: true }, async (r) => {
+        await startAnalytics(r)
+        const since = r.ingest.length
+        const forwardedSince = forwarded.length
+        await errorThenTurnOff(r)
+        await afterWithdrawal(r, 'turned off, then unloaded at once', since, forwardedSince, { immediate: true })
+    })
+    for (const immediate of [false, true]) {
+        const name = `turned off with a retry pending${immediate ? ', then unloaded at once' : ''}`
+        await scenario(name, { failFirst: true, throughWorker: true }, async (r) => {
+            await startAnalytics(r)
+            // The first event post failed (the stand-in answered 500); the SDK holds it for retry.
+            await Promise.race([r.failed, r.settle(15000)])
+            const since = r.ingest.length
+            const forwardedSince = forwarded.length
+            check(since > 0, `${mode} | ${name}: the first send failed`, `${since} requests`)
+            await errorThenTurnOff(r)
+            await afterWithdrawal(r, name, since, forwardedSince, { immediate })
+        })
+    }
+    // The harness sees a beacon on unload: with analytics on, an event still in the batch leaves as the page unloads.
+    await scenario('unload sends the batch', {}, async (r) => {
+        await startAnalytics(r)
+        const since = r.ingest.length
+        await r.page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('fixed fixture') })))
+        await r.page.goto('about:blank')
+        await r.settle(3000)
+        const sent = r.ingest.slice(since).flatMap((x) => x.events).filter((e) => e.event === '$exception').length
+        check(sent === 1, `${mode} | unload sends the batch: an event batched when the page unloads still leaves while analytics is on`, `${sent} sent`)
+        check(r.beacons.length > 0, `${mode} | unload sends the batch: the harness counts the SDK's unload beacon`, `${r.beacons.length} beacons`)
+    })
+    // Turning it on again afterwards works, with a new anonymous id and nothing from before.
+    await scenario('turned on again', {}, async (r) => {
+        await startAnalytics(r)
+        const firstIds = new Set(r.ingest.flatMap((x) => x.events).map((e) => e.properties?.distinct_id))
+        await errorThenTurnOff(r)
+        await r.settle(4000)
+        const since = r.ingest.length
+        await r.page.getByRole('button', { name: /turn on/ }).click()
+        await r.settle()
+        const after = r.ingest.slice(since).flatMap((x) => x.events)
+        const ids = [...new Set(after.map((e) => e.properties?.distinct_id))]
+        check(after.some((e) => e.event === '$pageview'), `${mode} | turned on again: it sends again`, `${after.length} events`)
+        check(ids.length === 1 && !firstIds.has(ids[0]), `${mode} | turned on again: a new anonymous id`, `${[...firstIds].join(',')} → ${ids.join(',')}`)
+        check(!after.some((e) => e.event === '$exception'), `${mode} | turned on again: nothing captured before "turn off" is sent`, after.map((e) => e.event).join(', '))
     })
 
     // (c) Global Privacy Control and Do Not Track: nothing loads or sends, and the control says why.
