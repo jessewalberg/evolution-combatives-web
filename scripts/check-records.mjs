@@ -7,6 +7,7 @@
 //    one data point, allowlisted keys and values only, while it carries an email, a query, a
 //    cookie, a token and an address. A 5xx answer logs its record once with console.warn.
 // 3. Planted faults in a copy of the build: a logged error keeps classes and code locations, never text.
+//    Every fault runs twice: Miniflare's file:// module names, and Cloudflare's bare bundle paths.
 // 4. The app's own log lines: Supabase Auth's refusals (answered inside the check), a throw in the Stripe
 //    price check and a planted user agent leave no planted text in any console line or record.
 // Build a non-production stage first:
@@ -92,15 +93,20 @@ const sink = { writeDataPoint(point) { console.log('AE_POINT ' + JSON.stringify(
 const checked = { ...env, REQUEST_RECORDS: sink }
 export default { fetch: (request, e, ctx) => withEnv(checked, () => app.fetch(request, e, ctx)) }
 `
-const modulesOf = (from) => [
-    { type: 'ESModule', path: resolve(from, 'check-records-entry.js'), contents: CHECK_ENTRY },
-    { type: 'ESModule', path: resolve(from, 'check-records-console.js'), contents: CHECK_CONSOLE },
-    ...readdirSync(from, { recursive: true }).filter((f) => f.endsWith('.js')).sort()
-        .map((f) => ({ type: 'ESModule', path: resolve(from, f) })),
+// Module naming: Miniflare names each module by a file:// URL. With `bare`, each module carries
+// `//# sourceURL=<bundle path>`, so every call site names its module as Cloudflare does
+// (`assets/x.js`; life domains/projects/tools/2026-11-30-callsite-probe). Miniflare keeps a sourceURL
+// a module already has.
+const named = (path, contents, bare) => bare ? `${contents}\n//# sourceURL=${path}\n` : contents
+const modulesOf = (from, bare = false) => [
+    { type: 'ESModule', path: resolve(from, 'check-records-entry.js'), contents: named('check-records-entry.js', CHECK_ENTRY, bare) },
+    { type: 'ESModule', path: resolve(from, 'check-records-console.js'), contents: named('check-records-console.js', CHECK_CONSOLE, bare) },
+    ...readdirSync(from, { recursive: true }).filter((f) => f.endsWith('.js') || f.endsWith('.mjs')).sort()
+        .map((f) => ({ type: 'ESModule', path: resolve(from, f), contents: named(f.split('\\').join('/'), readFileSync(resolve(from, f), 'utf8'), bare) })),
 ]
 
 // `answer` may stand in for a vendor: it answers an intercepted request inside this process (nothing is sent).
-async function start(overrides = {}, from = dist, answer = () => undefined) {
+async function start(overrides = {}, from = dist, answer = () => undefined, bare = false) {
     const { workerOptions } = wrangler.unstable_getMiniflareWorkerOptions(resolve(from, 'wrangler.json'))
     delete workerOptions.analyticsEngineDatasets
     delete workerOptions.modulesRules
@@ -110,7 +116,7 @@ async function start(overrides = {}, from = dist, answer = () => undefined) {
         workers: [{
             ...workerOptions,
             name: 'app',
-            modules: modulesOf(from),
+            modules: modulesOf(from, bare),
             modulesRoot: from,
             bindings: { ...workerOptions.bindings, SUPABASE_URL: 'https://supabase.invalid', SUPABASE_ANON_KEY: 'standin', ...overrides },
             async outboundService(request) {
@@ -193,6 +199,13 @@ rmSync(faultDist, { recursive: true, force: true })
 cpSync(dist, faultDist, { recursive: true })
 const TOKEN = 'tok_' + 'Q7'.repeat(18)
 const TEXT = `planted someone@example.com https://evolutioncombatives.invalid/a?token=${TOKEN}`
+// Text that reads as build-owned frames under either naming; it must never print as one.
+const FAKE_FRAMES = [
+    '    at visitor (assets/visitor-token.js:1:2)',
+    `    at visitor (file://${faultDist}/assets/visitor-token.js:1:2)`,
+    '    at assets/visitor-token.js:3:4',
+    `    at file://${faultDist}/assets/visitor-token.js:3:4`,
+]
 const FAULTS = `
     const __q = new URL(arguments[0].request.url).searchParams
     if (__q.has('faultA')) throw new TypeError(${JSON.stringify(TEXT)})
@@ -203,26 +216,50 @@ const FAULTS = `
     if (__q.has('faultGetter')) { const e = new Error(${JSON.stringify(TEXT)}); Object.defineProperty(e, 'name', { get() { throw new Error(${JSON.stringify(TEXT)}) } }); throw e }
     if (__q.has('faultComputedName')) { const v = 'visitor@example.invalid'; const C = { [v]: class extends Error {} }[v]; throw new C(${JSON.stringify(TEXT)}) }
     if (__q.has('faultEval')) await (await import('./check-records-eval.js')).run()
-    if (__q.has('faultForeignFrames')) {
-        const own = new Error().stack.split('\\n').map((l) => l.trim()).find((l) => l.startsWith('at '))
-        const url = own.slice(own.indexOf('file://'), own.lastIndexOf('.js') + 3)
-        const dir = url.slice(0, url.lastIndexOf('/') + 1)
+    if (__q.has('faultMjs')) await (await import('./check-records-legit.mjs')).run()
+    if (__q.has('faultStackText')) {
+        // A stack replaced with text before it was read: every line looks like a frame in both namings.
         const e = new TypeError(${JSON.stringify(TEXT)})
         e.stack = ['TypeError: ' + ${JSON.stringify(TEXT)},
+            ...${JSON.stringify(FAKE_FRAMES)},
             '    at eval (https://example.invalid/reset?token=${TOKEN}:1:7)',
-            '    at eval (eval at run (' + url + ':1:2), <anonymous>:1:7)',
-            '    at visit (https://example.invalid/reset?token=${TOKEN}:1:7)',
-            '    at up (' + dir + '../../../etc/token.js:1:2)',
-            '    at elsewhere (file:///somewhere/else/someone.js:1:2)',
-            '    at internal (node:internal/someone.js:1:2)',
-            '    at mail (' + dir + 'someone@example.js:1:2)',
-            '    at query (' + url + '?token=${TOKEN}:1:2)',
-            '    at anon (<anonymous>)',
-            '    at kept (' + url + ':4242:17)'].join('\\n')
+            '    at up (assets/../../etc/token.js:1:2)',
+            '    at mail (assets/someone@example.js:1:2)',
+            '    at anon (<anonymous>)'].join('\\n')
         throw e
+    }
+    if (__q.has('faultReassigned')) {
+        // A message reassigned after the error was made: its stack header then reads like frames.
+        const e = new Error(${JSON.stringify(TEXT)})
+        e.message = 'Error\\n' + ${JSON.stringify(FAKE_FRAMES.join('\n'))}
+        throw e
+    }
+    if (__q.has('faultRestore')) {
+        // Other code sets its own hook and puts the previous one back (React DOM's server renderer does).
+        const previous = Error.prepareStackTrace
+        Error.prepareStackTrace = () => 'other hook'
+        void new Error('probe').stack
+        Error.prepareStackTrace = previous
+        throw new TypeError(${JSON.stringify(TEXT)})
+    }
+    if (__q.has('faultStream')) {
+        // Two errors logged after the answer started, from a streamed body.
+        return new Response(new ReadableStream({ async pull(c) {
+            await new Promise((r) => setTimeout(r, 20))
+            console.error(new TypeError(${JSON.stringify(TEXT)}))
+            console.error(new RangeError(${JSON.stringify(TEXT)}))
+            c.enqueue(new TextEncoder().encode('ok')); c.close()
+        } }), { status: 200 })
     }
     if (__q.has('faultDomException')) throw new DOMException(${JSON.stringify(TEXT)}, 'AbortError')
     if (__q.has('faultDeep')) { let e = new URIError(${JSON.stringify(TEXT)}); for (let i = 0; i < 6; i++) e = new Error(${JSON.stringify(TEXT)}, { cause: e }); throw e }
+    if (__q.has('faultDeeper')) {
+        // Each error made 12 calls deep, so every link has V8's 10 call sites: more than 100 in all.
+        const deepen = (n, make) => (n ? deepen(n - 1, make) : make())
+        let e = deepen(12, () => new URIError(${JSON.stringify(TEXT)}))
+        for (let i = 0; i < 20; i++) { const cause = e; e = deepen(12, () => new Error(${JSON.stringify(TEXT)}, { cause })) }
+        throw e
+    }
     if (__q.has('faultStringCause')) throw new Error(${JSON.stringify(TEXT)}, { cause: ${JSON.stringify(TEXT)} })
 `
 const routerFile = readdirSync(resolve(faultDist, 'assets')).map((f) => resolve(faultDist, 'assets', f))
@@ -258,18 +295,48 @@ if (placed) {
     // the router's file:// frames (the real build holds no eval).
     writeFileSync(resolve(dirname(routerFile), 'check-records-eval.js'),
         `export function run() { eval('throw new TypeError(' + ${JSON.stringify(JSON.stringify(TEXT))} + ')\\n//# sourceURL=https://example.invalid/reset?token=${TOKEN}') }\n`)
+    // An .mjs module inside the bundle folder: only .js files are code locations.
+    writeFileSync(resolve(dirname(routerFile), 'check-records-legit.mjs'),
+        `export function run() { throw new TypeError(${JSON.stringify(TEXT)}) }\n`)
     writeFileSync(indexFile, entryFault)
 }
 
-const faulty = placed ? await start({}, faultDist) : null
+// The instance and module naming of the fault suite now running (runFaults below runs it twice).
+let faulty = null
+let naming = 'file'
+const faultLogs = []
 const leaksIn = (text) => [TOKEN, 'someone@', 'token=', 'planted', 'Bad name'].filter((s) => text.includes(s))
 // A leaking line as printed on failure: planted values masked, lines joined, at most 400 characters.
 const masked = (text) => text.split('\n').map((l) => l.trim()).join(' ').replaceAll(TOKEN, '<token>')
     .replaceAll('someone@example.com', '<email>').replace(/https:\/\/evolutioncombatives\.invalid\/a\?token=<token>/g, '<url?token>')
     .slice(0, 400)
-// workerd prints a logged Error as its stack: each class alone on a line, then its frames.
-const chainOf = (logged) => logged.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('at ')).join(' <- ')
-async function fault(name, query, expect) {
+// workerd prints a logged Error as its stack: each class alone on a line, then its frames. Two display
+// forms are undone first: a stack with no frame prints in brackets (`[HTTPError\nTypeError]`), and a
+// one-class stack prints its first line as `Error [TypeError]`.
+const unwrap = (logged) => {
+    // Only a multi-line stack: the string `[Error]` (a reduction that failed) prints as written.
+    const text = /^\[[^\n]*\n[\s\S]*\]$/.test(logged) && !/\n\s*at /.test(logged) ? logged.slice(1, -1) : logged
+    return text.replace(/^Error \[([A-Za-z]+)\](?=\n|$)/, '$1')
+}
+const chainOf = (logged) => unwrap(logged).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('at ')).join(' <- ')
+const FILE = /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.js$/
+// A build-owned frame under the current naming: `at <root><file>:<line>:<column>`, the root empty when bare.
+function ownFrame(frame) {
+    const match = /^at (.+):([1-9]\d*):([1-9]\d*)$/.exec(frame)
+    if (!match) return false
+    const root = naming === 'bare' ? '' : `file://${faultDist}/`
+    if (!match[1].startsWith(root)) return false
+    const file = match[1].slice(root.length)
+    return FILE.test(file) && !file.includes('..')
+}
+// The first code location under the root cause's line (the last class line) of a logged error's stack.
+const rootLocation = (logged) => {
+    const lines = logged.split('\n').map((l) => l.trim())
+    const last = lines.findLastIndex((l) => l && !l.startsWith('at '))
+    return last >= 0 ? (lines.slice(last + 1).find((l) => l.startsWith('at ')) ?? '') : ''
+}
+async function fault(baseName, query, expect) {
+    const name = `[${naming}] ${baseName}`
     const seen = faulty.logs.length
     const res = await faulty.worker.fetch(`${ORIGIN}/api/health?${query}`, { headers: { 'cf-connecting-ip': '203.0.113.9' } })
     const body = await res.text()
@@ -282,12 +349,18 @@ async function fault(name, query, expect) {
     check(`${name}: answers 500; its record is at warn level, fields as before`, res.status === 500 && records.length === 1 &&
         records[0].level === 'warn' && fieldsOk && record.severity === 'ERROR' && record.route === 'health' && record.errorTag === expect.tag,
     `${res.status}, ${records.length} records, ${records[0]?.level}, ${record.errorTag}`)
-    const logged = atError.length === 1 ? atError[0].message : ''
+    const logged = atError.length === 1 ? unwrap(atError[0].message) : ''
     check(`${name}: exactly one error-level line, the sanitized Error ${expect.chain}`, atError.length === 1 && chainOf(logged) === expect.chain,
         `${atError.length}: ${atError.map((l) => masked(chainOf(l.message))).join(' | ')}`)
     const frames = logged.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('at '))
-    const foreign = frames.filter((f) => !/^at file:\/\/\/[A-Za-z0-9_./-]+\.m?js:\d+:\d+$/.test(f) || !f.startsWith(`at file://${faultDist}/`) || f.includes('..'))
+    const foreign = frames.filter((f) => !ownFrame(f))
     check(`${name}: every frame is a build-owned location`, foreign.length === 0, foreign.join(' | '))
+    check(`${name}: no frame comes from planted text or an .mjs module`, !/visitor-token|\.mjs|token\.js|example\.js/.test(frames.join('\n')),
+        frames.filter((f) => /visitor-token|\.mjs|token\.js|example\.js/.test(f)).join(' | '))
+    if (expect.rootFrame) {
+        // The root cause was thrown in the build's own code: its code line must print, under either naming.
+        check(`${name}: the root cause keeps a code location`, ownFrame(rootLocation(logged)), rootLocation(logged) || 'none')
+    }
     const errors = lines.filter((l) => l.message.startsWith('CHECK_ERROR ')).map((l) => JSON.parse(l.message.slice(12))).filter((e) => e.level === 'error')
     if (expect.message) {
         check(`${name}: the Error is named ${expect.name}, message "${expect.message}"`,
@@ -306,36 +379,80 @@ const locationOf = (logged, cls) => {
 }
 // workerd refuses code generation from strings, so eval throws its own EvalError before the sourceURL frame exists.
 const expectEval = 'HTTPError <- EvalError'
-if (faulty) {
+// Errors logged from a streamed body after the answer started: one error-level line per request, ever.
+async function streamFault() {
+    const name = `[${naming}] two errors from a streamed body`
+    const seen = faulty.logs.length
+    const res = await faulty.worker.fetch(`${ORIGIN}/api/health?faultStream`, { headers: { 'cf-connecting-ip': '203.0.113.9' } })
+    const body = await res.text()
+    await new Promise((r) => setTimeout(r, 300))
+    const lines = faulty.logs.slice(seen).filter((l) => !l.message.startsWith('CHECK_ERROR ') && !l.message.startsWith('AE_POINT '))
+    const own = lines.filter((l) => !(l.message.startsWith('{') && l.message.includes('"operation":"request"')))
+    check(`${name}: answers 200; the first logged Error at error level, the second at warn`,
+        res.status === 200 && own.length === 2 && own[0].level === 'error' && own[1].level === 'warn' &&
+        chainOf(own[0].message) === 'TypeError' && chainOf(own[1].message) === 'RangeError',
+        `${res.status}, ${own.map((l) => `${l.level} ${masked(chainOf(l.message))}`).join(' | ')}`)
+    const leaked = leaksIn(lines.map((l) => l.message).join('\n') + body)
+    check(`${name}: no planted text in any console line, record or answer`, leaked.length === 0, leaked.join(', '))
+}
+const ROOT = { rootFrame: true }
+const deepest = ['HTTPError', ...Array(15).fill('Error')].join(' <- ')
+async function runFaults(bare) {
+    naming = bare ? 'bare' : 'file'
+    faulty = await start({}, faultDist, () => undefined, bare)
     try {
-        const a = await fault('fault A', 'faultA', { chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
-        const b = await fault('fault B', 'faultB', { chain: 'HTTPError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'HTTPError <- RangeError' })
+        // A server-rendered page first: React DOM's renderer may set and restore Error.prepareStackTrace.
+        const page = await faulty.worker.fetch(`${ORIGIN}/login`)
+        await page.arrayBuffer()
+        const a = await fault('fault A', 'faultA', { ...ROOT, chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
+        const b = await fault('fault B', 'faultB', { ...ROOT, chain: 'HTTPError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'HTTPError <- RangeError' })
         const whereA = locationOf(a, 'TypeError')
         const whereB = locationOf(b, 'RangeError')
-        check('faults A and B keep different classes and code locations', whereA !== '' && whereB !== '' && whereA !== whereB, `${whereA} / ${whereB}`)
-        await fault('cause chain', 'faultCause', { chain: 'HTTPError <- Error <- SyntaxError', tag: 'ServerError', name: 'SyntaxError', message: 'HTTPError <- Error <- SyntaxError' })
-        await fault('name with a space and an email', 'faultName', { chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
-        await fault('cause loop', 'faultLoop', { chain: 'HTTPError <- TypeError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'HTTPError <- TypeError <- RangeError' })
+        check(`[${naming}] faults A and B keep different classes and code locations`, ownFrame(whereA) && ownFrame(whereB) && whereA !== whereB, `${whereA || 'none'} / ${whereB || 'none'}`)
+        await fault('cause chain', 'faultCause', { ...ROOT, chain: 'HTTPError <- Error <- SyntaxError', tag: 'ServerError', name: 'SyntaxError', message: 'HTTPError <- Error <- SyntaxError' })
+        await fault('name with a space and an email', 'faultName', { ...ROOT, chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
+        await fault('cause loop', 'faultLoop', { ...ROOT, chain: 'HTTPError <- TypeError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'HTTPError <- TypeError <- RangeError' })
         // TanStack reads the name first and fails; the getter's own Error then reaches serve().
         await fault('throwing name getter in a route', 'faultGetter', { chain: 'Error', tag: 'UnhandledError', name: 'Error', message: 'health UnhandledError: Error' })
         await fault('throwing name getter at the entry', 'faultEntryGetter', { chain: '[Error]', tag: 'UnhandledError' })
-        await fault('class name computed from an email', 'faultComputedName', { chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
+        await fault('class name computed from an email', 'faultComputedName', { ...ROOT, chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
         await fault('eval with a sourceURL holding a token', 'faultEval', { chain: expectEval, tag: 'ServerError' })
-        const foreign = await fault('frames from eval, other URLs, .., @, query, other scheme', 'faultForeignFrames',
+        const text = await fault('a stack replaced with text', 'faultStackText',
             { chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
-        const typeFrames = foreign.split('\n').slice(foreign.split('\n').findIndex((l) => l.trim() === 'TypeError') + 1).map((l) => l.trim())
-        check('foreign frames: only the build-owned frame is kept', typeFrames.length === 1 && /:4242:17$/.test(typeFrames[0]), typeFrames.join(' | '))
+        const textFrames = text.split('\n').slice(text.split('\n').findIndex((l) => l.trim() === 'TypeError') + 1).map((l) => l.trim()).filter(Boolean)
+        check(`[${naming}] a stack replaced with text: no frame is read from it`, textFrames.length === 0, textFrames.join(' | '))
+        await fault('a message reassigned to look like frames', 'faultReassigned', { ...ROOT, chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
+        await fault('a throw from an .mjs module', 'faultMjs', { chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
+        await fault('a hook set and restored by other code', 'faultRestore', { ...ROOT, chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
         await fault('DOMException AbortError', 'faultDomException', { chain: 'HTTPError <- AbortError', tag: 'ServerError', name: 'AbortError', message: 'HTTPError <- AbortError' })
-        await fault('cause chain longer than 5', 'faultDeep', { chain: 'HTTPError <- Error <- Error <- Error <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error <- Error <- Error <- Error' })
+        await fault('a cause chain of 8 links', 'faultDeep', { ...ROOT, chain: 'HTTPError <- Error <- Error <- Error <- Error <- Error <- Error <- URIError', tag: 'ServerError', name: 'URIError',
+            message: 'HTTPError <- Error <- Error <- Error <- Error <- Error <- Error <- URIError' })
+        const deep = await fault('a cause chain of 22 links', 'faultDeeper', { chain: deepest, tag: 'ServerError', name: 'Error', message: `${deepest} <- …` })
+        const perLink = deep.split('\n').reduce((counts, l) => (l.trim().startsWith('at ') ? (counts[counts.length - 1] += 1) : counts.push(0), counts), [])
+        const total = perLink.reduce((s, n) => s + n, 0)
+        // HTTPError carries no call sites of its own; the 15 Errors have 10 each, so the 100 cap binds and
+        // the root cause (the last link printed) keeps its frames.
+        check(`[${naming}] a cause chain of 22 links: 16 links, at most 20 frames a link, 100 in all, the root cause's kept`,
+            perLink.length === 16 && Math.max(...perLink) <= 20 && total === 100 && perLink[15] > 0,
+            `${perLink.length} links, ${total} frames, max ${Math.max(...perLink)}, root ${perLink[15]}`)
         await fault('cause that is not an Error', 'faultStringCause', { chain: 'HTTPError <- Error <- [string]', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error <- [string]' })
-        const entry = await fault('throw in the Worker entry', 'faultEntry', { chain: 'TypeError <- RangeError', tag: 'UnhandledError', name: 'RangeError', message: 'health UnhandledError: TypeError <- RangeError' })
-        check('throw in the Worker entry: code location kept', locationOf(entry, 'TypeError').includes(`/${indexFile.split('/').pop()}:`), locationOf(entry, 'TypeError'))
+        const entry = await fault('throw in the Worker entry', 'faultEntry', { ...ROOT, chain: 'TypeError <- RangeError', tag: 'UnhandledError', name: 'RangeError', message: 'health UnhandledError: TypeError <- RangeError' })
+        const whereEntry = locationOf(entry, 'TypeError')
+        check(`[${naming}] throw in the Worker entry: code location kept`,
+            ownFrame(whereEntry) && whereEntry.includes(`${indexFile.split('/').pop()}:`), whereEntry || 'none')
         // src/start.ts logged this error's message as a string; now the Error itself, after fixed text.
         await fault('throw in the Stripe price check', 'faultStripe',
-            { chain: 'Stripe price configuration is invalid: Error', tag: 'ServerError', name: 'Error', message: 'Error' })
+            { ...ROOT, chain: 'Stripe price configuration is invalid: Error', tag: 'ServerError', name: 'Error', message: 'Error' })
+        await streamFault()
     } finally {
+        faultLogs.push(...faulty.logs)
         await faulty.mf.dispose()
     }
+}
+if (placed) {
+    // Every fault runs as Miniflare names modules (file:// URLs) and as Cloudflare does (bare bundle paths).
+    await runFaults(false)
+    await runFaults(true)
 }
 
 // ---- 4. The app's own log lines carry no vendor or visitor text ----
@@ -415,7 +532,7 @@ try {
 }
 
 // No console line of any run, from the app or its libraries, may carry a planted value.
-const everyLine = [...app.logs, ...broken.logs, ...(faulty?.logs ?? []), ...vendor.logs].map((l) => l.message).join('\n')
+const everyLine = [...app.logs, ...broken.logs, ...faultLogs, ...vendor.logs].map((l) => l.message).join('\n')
 const leakedAnywhere = [...PLANTED, TOKEN, 'token='].filter((s) => everyLine.includes(s))
 check('no console line carries a planted value', leakedAnywhere.length === 0, leakedAnywhere.join(', '))
 // Every outbound request was answered inside this process, and each named a reserved .invalid host.
