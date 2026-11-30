@@ -1,6 +1,7 @@
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import {
     EMPTY_THUMBNAIL_FILTER,
     ensureThumbnailBucket,
@@ -131,11 +132,13 @@ export async function POST({ request }: { request: Request }) {
                         .eq('id', video.id)
 
                     if (updateError) {
+                        // The answer says which step failed; the error itself goes to the server's log.
+                        console.error('Failed to update video:', video.id, updateError)
                         results.errors++
                         results.details.push({
                             videoId: video.id,
                             title: video.title,
-                            error: `Failed to update: ${updateError.message}`
+                            error: 'Failed to update'
                         })
                     } else {
                         results.updated++
@@ -159,7 +162,7 @@ export async function POST({ request }: { request: Request }) {
                 results.details.push({
                     videoId: video.id,
                     title: video.title,
-                    error: error instanceof Error ? error.message : 'Unknown error'
+                    error: shownText(error, 'Unknown error')
                 })
             }
         }
@@ -194,7 +197,7 @@ export async function POST({ request }: { request: Request }) {
                         results.details.push({
                             videoId: row.id,
                             title: row.title,
-                            error: error instanceof Error ? error.message : 'Still could not be made',
+                            error: shownText(error, 'Still could not be made'),
                         })
                     }
                 }
@@ -286,8 +289,9 @@ export async function POST({ request }: { request: Request }) {
                     break
                 }
                 if (updateError) {
+                    console.error('Failed to save duration for video:', video.id, updateError)
                     results.errors++
-                    results.details.push({ videoId: video.id, title: video.title, error: `Failed to save duration: ${updateError.message}` })
+                    results.details.push({ videoId: video.id, title: video.title, error: 'Failed to save duration' })
                 } else if ((written || []).length > 0) {
                     results.durationsFilled++
                     results.details.push({ videoId: video.id, title: video.title, durationSeconds: duration })
@@ -304,7 +308,7 @@ export async function POST({ request }: { request: Request }) {
                 results.details.push({
                     videoId: video.id,
                     title: video.title,
-                    error: error instanceof Error ? error.message : 'Unknown error'
+                    error: shownText(error, 'Unknown error')
                 })
             }
         }
@@ -351,7 +355,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

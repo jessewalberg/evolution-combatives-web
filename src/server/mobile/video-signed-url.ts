@@ -1,6 +1,7 @@
 import { validateMobileAppAuth } from '@/src/lib/mobile-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { 
     SUBSCRIPTION_TIER_HIERARCHY,
     type SubscriptionTier 
@@ -171,7 +172,7 @@ export async function POST({ request }: { request: Request }) {
         // Handle video ID validation errors
         if (error instanceof CloudflareStreamError && (error.code === 400 || error.code === 503)) {
             return json(
-                { success: false, error: error.message },
+                { success: false, error: shownText(error, 'Cloudflare Stream request failed') },
                 { status: error.code }
             )
         }
@@ -193,7 +194,7 @@ export async function POST({ request }: { request: Request }) {
             {
                 success: false,
                 error: 'Failed to generate signed video URL',
-                details: error instanceof Error ? error.message : 'Unknown error'
+                details: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

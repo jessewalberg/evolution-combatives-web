@@ -10,6 +10,7 @@ import type {
     ProcessingStatus,
     SubscriptionTier
 } from 'shared/types/database'
+import { shown } from '../lib/shown-error'
 
 /**
  * Cloudflare Stream credentials, resolved lazily and server-side only. On
@@ -178,11 +179,11 @@ export function streamStateOf(details: unknown): StreamStateWord {
 
 export function validateStreamVideoId(videoId: string): void {
     if (!isValidStreamVideoId(videoId)) {
-        throw new CloudflareStreamError(
+        throw shown(new CloudflareStreamError(
             'Invalid video ID format',
             400,
             { videoId }
-        )
+        ))
     }
 }
 
@@ -404,7 +405,9 @@ export const uploadFunctions = {
                 uploaded: video.status.state !== 'pendingupload',
                 progress: parseInt(video.status.pctComplete) || 0,
                 status: mapStreamStatusToProcessingStatus(video.status.state),
-                error: video.status.errorReasonText
+                // Answered by /api/cloudflare/upload and the sync routes: fixed text, never Stream's errorReasonText
+                // (docs/visitor-errors.md).
+                error: video.status.errorReasonText ? 'Cloudflare Stream could not process this video' : undefined
             }
 
             return result
@@ -443,11 +446,11 @@ function signedIframeUrl(token: string): string {
 function assertStreamSigningKeys(videoId: string): void {
     const hasSigningKeys = process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID && process.env.CLOUDFLARE_STREAM_SIGNING_KEY
     if (!hasSigningKeys) {
-        throw new CloudflareStreamError(
+        throw shown(new CloudflareStreamError(
             'Video signing keys not configured. Contact support.',
             503,
             { videoId, reason: 'MISSING_SIGNING_KEYS' }
-        )
+        ))
     }
 }
 

@@ -480,7 +480,8 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 error: 'Webhook processing failed',
-                message: errorMessage
+                // Fixed text, never the error's own (docs/visitor-errors.md).
+                message: 'The event could not be processed'
             },
             { status: 500 }
         )

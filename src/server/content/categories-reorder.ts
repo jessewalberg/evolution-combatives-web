@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { contentMutations } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 
@@ -39,7 +40,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to reorder categories'
+                error: shownText(error, 'Failed to reorder categories')
             },
             { status: 500 }
         )

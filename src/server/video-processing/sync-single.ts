@@ -1,6 +1,7 @@
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { tryStoreVideoThumbnail } from '@/src/lib/video-thumbnail'
 import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
@@ -92,7 +93,7 @@ export async function POST({ request }: { request: Request }) {
             if (updateError) {
                 console.error('Failed to update video:', video.id, updateError)
                 return json(
-                    { success: false, error: `Failed to update video: ${updateError.message}` },
+                    { success: false, error: 'Failed to update video' },
                     { status: 500 }
                 )
             } else {
@@ -109,7 +110,7 @@ export async function POST({ request }: { request: Request }) {
     } catch (error) {
         if (error instanceof CloudflareStreamError && error.code === 400) {
             return json(
-                { success: false, error: error.message },
+                { success: false, error: shownText(error, 'Cloudflare Stream request failed') },
                 { status: 400 }
             )
         }
@@ -117,7 +118,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

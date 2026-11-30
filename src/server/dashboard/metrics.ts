@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http';
+import { shownText } from '@/src/lib/shown-error';
 import { validateApiAuthWithSession } from '@/src/lib/api-auth';
 import { createAdminClient } from '@/src/lib/supabase';
 
@@ -122,7 +123,7 @@ export async function GET() {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

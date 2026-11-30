@@ -87,7 +87,7 @@ function AuthConfirmPage() {
                         } else {
                             setVerificationState({
                                 status: 'error',
-                                message: exchangeError.message || 'Failed to verify email',
+                                message: 'Failed to verify email',
                                 debugInfo: JSON.stringify(debugInfo, null, 2)
                             })
                         }
@@ -126,7 +126,7 @@ function AuthConfirmPage() {
                         } else {
                             setVerificationState({
                                 status: 'error',
-                                message: verifyError.message || 'Email verification failed',
+                                message: 'Email verification failed',
                                 debugInfo: JSON.stringify(debugInfo, null, 2)
                             })
                         }
@@ -163,7 +163,7 @@ function AuthConfirmPage() {
                     if (sessionErr) {
                         setVerificationState({
                             status: 'error',
-                            message: sessionErr.message || 'Failed to create session from verification link',
+                            message: 'Failed to create session from verification link',
                             debugInfo: JSON.stringify(debugInfo, null, 2)
                         })
                         return

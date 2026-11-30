@@ -1,6 +1,7 @@
 import { contentQueries, contentMutations } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import type { DisciplineUpdate } from '@/src/lib/shared/types/database'
 
 export async function GET({ params }: { request: Request; params: { id: string } }) {
@@ -28,7 +29,7 @@ export async function GET({ params }: { request: Request; params: { id: string }
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to fetch discipline'
+                error: shownText(error, 'Failed to fetch discipline')
             },
             { status: 500 }
         )
@@ -66,7 +67,7 @@ export async function PUT({ request, params }: { request: Request; params: { id:
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to update discipline'
+                error: shownText(error, 'Failed to update discipline')
             },
             { status: 500 }
         )
@@ -88,7 +89,7 @@ export async function DELETE({ params }: { request: Request; params: { id: strin
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to delete discipline'
+                error: shownText(error, 'Failed to delete discipline')
             },
             { status: 500 }
         )

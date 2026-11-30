@@ -8,6 +8,7 @@
 
 import type { createAdminClient } from './supabase'
 import { isValidStreamVideoId, videoManagement } from '@/src/services/cloudflare-stream'
+import { shown } from './shown-error'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -31,7 +32,7 @@ export async function ensureThumbnailBucket(supabase: AdminClient): Promise<void
         allowedMimeTypes: ['image/jpeg'],
         fileSizeLimit: MAX_STILL_BYTES,
     })
-    if (error && !/already exists/i.test(error.message)) throw new Error('Thumbnail bucket could not be created')
+    if (error && !/already exists/i.test(error.message)) throw shown(new Error('Thumbnail bucket could not be created'))
 }
 
 /**
@@ -67,14 +68,14 @@ export async function storeVideoThumbnail(
         bytes = await image.arrayBuffer()
     } catch {
         // Never pass the cause on: a fetch error can carry the signed URL.
-        throw new Error('Stream still could not be fetched')
+        throw shown(new Error('Stream still could not be fetched'))
     }
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_STILL_BYTES) throw new Error('Stream still has the wrong size')
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_STILL_BYTES) throw shown(new Error('Stream still has the wrong size'))
 
     const { error: uploadError } = await supabase.storage
         .from(THUMBNAIL_BUCKET)
         .upload(objectPath, bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: '604800' })
-    if (uploadError) throw new Error('Still could not be stored')
+    if (uploadError) throw shown(new Error('Still could not be stored'))
     const publicUrl = supabase.storage.from(THUMBNAIL_BUCKET).getPublicUrl(objectPath).data.publicUrl
 
     let update = supabase
@@ -85,7 +86,7 @@ export async function storeVideoThumbnail(
         .select('id')
     if (signal) update = update.abortSignal(signal)
     const { data, error } = await update
-    if (error) throw new Error('thumbnail_url could not be saved')
+    if (error) throw shown(new Error('thumbnail_url could not be saved'))
     return (data || []).length > 0
 }
 

@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { contentMutations, contentQueries } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 
@@ -35,7 +36,7 @@ export async function GET({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )
@@ -74,7 +75,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

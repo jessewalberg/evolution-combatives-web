@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { contentQueries } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 
@@ -36,7 +37,7 @@ export async function GET({ params }: { request: Request; params: { id: string }
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

@@ -2,6 +2,7 @@ import { createCheckoutSession, getOrCreateCustomer } from '@/src/lib/stripe'
 import { readRequiredStripePriceId, STRIPE_PRICE_ENV } from '@/src/lib/stripe-price-config'
 import { validateMobileAppAuth } from '@/src/lib/mobile-auth'
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { recordStripeCustomer } from '@/src/server/stripe-customer'
 import { z } from 'zod'
 
@@ -126,7 +127,8 @@ export async function POST({ request }: { request: Request }) {
                 {
                     success: false,
                     error: 'Invalid request data',
-                    details: error.issues.map(e => `${e.path.join('.')}: ${e.message}`).join(', ')
+                    // The schema's own field names, never zod's message text (docs/visitor-errors.md).
+                    details: `Invalid fields: ${[...new Set(error.issues.map(e => e.path.join('.')))].join(', ')}`
                 },
                 { status: 400 }
             )
@@ -148,7 +150,7 @@ export async function POST({ request }: { request: Request }) {
             {
                 success: false,
                 error: 'Failed to create checkout session',
-                details: error instanceof Error ? error.message : 'Unknown error'
+                details: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

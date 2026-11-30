@@ -513,12 +513,13 @@ try {
             vendor: true, status: 401, route: 'api_auth', errorLines: 0,
             body: JSON.stringify({ success: false, error: 'Authentication failed', message: 'Authentication failed. Please try again.' }),
         })
-    // The sign-up answer repeats Supabase's message to the visitor who typed it, as before this change.
+    // The sign-up answer is fixed text for Supabase's error code, never its message (docs/visitor-errors.md);
+    // validation_failed has no text of its own, so it gets the one fixed sentence.
     await visit('sign-up refused by Supabase Auth', '/api/auth/sign-up',
         postJson({ fullName: 'Planted Person', email: 'someone@example.com', password: 'planted-Password-1' }),
         {
-            vendor: true, status: 400, route: 'api_auth', errorLines: 0, answerRepeats: true,
-            body: JSON.stringify({ success: false, error: 'Registration failed', message: TEXT }),
+            vendor: true, status: 400, route: 'api_auth', errorLines: 0,
+            body: JSON.stringify({ success: false, error: 'Registration failed', message: 'Unable to create account. Please try again.' }),
         })
     // Not the mobile app's user agent: a warning without the agent. The token check that follows is refused
     // here, so Supabase's error (sanitized) is that request's one error-level line.

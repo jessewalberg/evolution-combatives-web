@@ -15,6 +15,7 @@ import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
+import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Icons
 import { Shield, Eye, EyeOff, CheckCircle, AlertTriangle, ArrowLeft } from 'lucide-react'
@@ -128,8 +129,9 @@ function ResetPasswordPage() {
                         message: 'Password is too weak. Please choose a stronger password'
                     })
                 } else {
+                    // Fixed text per Supabase Auth error code, never its message (src/lib/auth-error-text.ts).
                     setError('root', {
-                        message: error.message
+                        message: authErrorText(error, 'Unable to update password. Please try again.')
                     })
                 }
                 return

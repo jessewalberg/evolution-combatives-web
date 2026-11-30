@@ -58,7 +58,8 @@ export async function POST() {
                 {
                     success: false,
                     error: 'Logout failed',
-                    message: error.message
+                    // Fixed text, never Supabase Auth's message (docs/visitor-errors.md).
+                    message: 'Unable to sign out. Please try again.'
                 },
                 { status: 500 }
             )

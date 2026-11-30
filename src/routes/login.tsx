@@ -18,6 +18,7 @@ import { Input } from '@/src/components/ui/input'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 import { getSafeRedirectUrl } from '@/src/lib/utils'
+import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Icons
 import { Shield, Eye, EyeOff, AlertTriangle } from 'lucide-react'
@@ -209,8 +210,9 @@ function LoginPage() {
                         message: 'Please check your email and click the confirmation link before signing in.'
                     })
                 } else {
+                    // Fixed text per Supabase Auth error code, never its message (src/lib/auth-error-text.ts).
                     setError('root', {
-                        message: authError.message
+                        message: authErrorText(authError, 'Authentication failed. Please try again.')
                     })
                 }
                 return

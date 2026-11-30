@@ -9,6 +9,7 @@
 import { z } from 'zod'
 import { createServerClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
+import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Request validation schema
 const signUpRequestSchema = z.object({
@@ -165,9 +166,8 @@ export async function POST({ request }: { request: Request }) {
                 {
                     success: false,
                     error: 'Registration failed',
-                    message: authError.message.includes('already registered')
-                        ? 'An account with this email already exists. Please sign in instead.'
-                        : authError.message
+                    // Fixed text per Supabase Auth error code, never its message (src/lib/auth-error-text.ts).
+                    message: authErrorText(authError, 'Unable to create account. Please try again.')
                 },
                 {
                     status: 400,
