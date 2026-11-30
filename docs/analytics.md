@@ -91,6 +91,8 @@ unload handler sends both by beacon. Read 2026-11-30. So the app gates the trans
    the SDK's event paths (`/e/`, `/i/v0/e/`, `/batch/`), reads at most 64 KB (256 KB unpacked) of gzip, base64 form
    data or JSON, rebuilds each event with `sanitizeEvent`, drops what does not fit and posts the rest as JSON. It
    forwards nothing from a request carrying a Supabase session cookie (an old cached bundle on an admin page),
+   answers 204 and forwards nothing when the request says `Sec-GPC: 1` or `DNT: 1` (the server's backstop for the
+   browser's privacy signal, should a page ever send anyway),
    forwards none of the visitor's headers (no cookie, `Referer`, user agent or address), refuses flags, config,
    script and recording paths (404), and forwards nothing from a build without a key. Every browser proof intercepts `*.posthog.com` and `/ingest` (the end-to-end fixture in `e2e/test.ts`
    aborts them and fails a test that requested them).
@@ -143,10 +145,15 @@ extra properties, `$set`, an unknown event, another project's token, and posts t
 paths) and checks what the proxy forwards: only the events with UUIDv7 ids and a known page or error, rebuilt, and
 none of the visitor's headers.
 
-The reviewer's sequence for #60 is in it too, run for each setting: once analytics has started, an error and the
-click on "turn off" in the same JavaScript task, then a 10 s wait and a page unload, with nothing sent after the
-click; the same with the stand-in PostHog failing the first send, so the SDK holds it for retry; and turning it on
-again afterwards, which must send with a new `distinct_id`. It first builds production (which must carry the production token), and preview, staging and the end-to-end build (which
+The reviewers' withdrawal sequences (ec-web #60, along-195 #80) are in it too, run for each setting. Once
+analytics has started, an error and the click on "turn off" happen in the same JavaScript task. Then the page either
+waits 10 s and unloads, or unloads at once. The same two run with the stand-in PostHog failing the first send, so
+the SDK holds it for retry. After the click nothing may leave: no request reaches `/ingest` (event posts go on
+through the Worker's proxy, which must forward nothing), and no `navigator.sendBeacon` call to `/ingest` gets past
+the gate (a wrapper installed before the app's code counts the calls that reach the browser). A control shows the
+harness sees an unload beacon while analytics is on. Turning it on again afterwards must send, with a new
+`distinct_id` and nothing captured before the click. Posts to `/ingest` carrying `Sec-GPC: 1` or `DNT: 1` must get a
+204 and forward nothing. It first builds production (which must carry the production token), and preview, staging and the end-to-end build (which
 must carry none).
 
 `ANALYTICS_CHECK_REMOVE=ids` loosens the id check to a character class (as PTAK #76 had) and
