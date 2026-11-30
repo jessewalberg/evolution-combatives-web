@@ -1,11 +1,14 @@
 /* global URL, Response, setTimeout */
 // Workers Issues and request records check (README.md, "Errors and request records").
-// 1. Config: every stage in wrangler.jsonc turns on Issues, keeps invocation logs off, names
+// 1. Config: every stage in wrangler.jsonc turns on Issues, keeps invocation logs and traces off, names
 //    itself in APP_ENV and binds REQUEST_RECORDS to its own dataset; Wrangler is 4.134.0+.
 // 2. Runtime: the built Worker runs in Miniflare with every outbound fetch refused here and
 //    REQUEST_RECORDS swapped for a printing sink. Each request must write exactly one record and
 //    one data point, allowlisted keys and values only, while it carries an email, a query, a
-//    cookie, a token and an address. A 5xx answer logs its record once with console.error.
+//    cookie, a token and an address. A 5xx answer logs its record once with console.warn.
+// 3. Planted faults in a copy of the build: a logged error keeps classes and code locations, never text.
+// 4. The app's own log lines: Supabase Auth's refusals (answered inside the check), a throw in the Stripe
+//    price check and a planted user agent leave no planted text in any console line or record.
 // Build a non-production stage first:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -31,6 +34,8 @@ for (const [stage, block] of Object.entries({ production: config, ...config.env 
     const o = block.observability ?? {}
     check(`${stage}: Workers Issues on`, o.enabled === true && o.issues?.enabled === true)
     check(`${stage}: invocation logs off`, o.logs?.invocation_logs === false)
+    // A trace records each subrequest's URL and query and the request's user agent (README.md).
+    check(`${stage}: traces off`, o.traces?.enabled === false, JSON.stringify(o.traces))
     check(`${stage}: APP_ENV names the stage`, block.vars?.APP_ENV === stage, String(block.vars?.APP_ENV))
     const bound = (block.analytics_engine_datasets ?? []).filter((d) => d.binding === 'REQUEST_RECORDS')
     const dataset = bound[0]?.dataset
@@ -43,6 +48,7 @@ check('Wrangler 4.134.0 or later (observability.issues)', major > 4 || (major ==
 const built = JSON.parse(readFileSync(resolve(dist, 'wrangler.json'), 'utf8'))
 check('built config keeps Issues and the dataset binding', built.observability?.issues?.enabled === true &&
     built.analytics_engine_datasets?.some((d) => d.binding === 'REQUEST_RECORDS'))
+check('built config keeps traces off', built.observability?.traces?.enabled === false, JSON.stringify(built.observability?.traces))
 
 // ---- 2. Runtime ----
 // A reserved name, and requests go straight to the Worker's fetcher: nothing can reach a real host.
@@ -93,7 +99,8 @@ const modulesOf = (from) => [
         .map((f) => ({ type: 'ESModule', path: resolve(from, f) })),
 ]
 
-async function start(overrides = {}, from = dist) {
+// `answer` may stand in for a vendor: it answers an intercepted request inside this process (nothing is sent).
+async function start(overrides = {}, from = dist, answer = () => undefined) {
     const { workerOptions } = wrangler.unstable_getMiniflareWorkerOptions(resolve(from, 'wrangler.json'))
     delete workerOptions.analyticsEngineDatasets
     delete workerOptions.modulesRules
@@ -108,7 +115,7 @@ async function start(overrides = {}, from = dist) {
             bindings: { ...workerOptions.bindings, SUPABASE_URL: 'https://supabase.invalid', SUPABASE_ANON_KEY: 'standin', ...overrides },
             async outboundService(request) {
                 outbound.push(new URL(request.url).host)
-                return new Response('refused by check-records', { status: 599 })
+                return (await answer(request)) ?? new Response('refused by check-records', { status: 599 })
             },
         }],
         handleStructuredLogs: (log) => logs.push(log),
@@ -233,9 +240,18 @@ const entryFault = indexSource.replace(ENTRY_CALL,
         if (q.has('faultEntry')) throw new TypeError(${JSON.stringify(TEXT)}, { cause: new RangeError(${JSON.stringify(TEXT)}) })
         if (q.has('faultEntryGetter')) { const e = new Error(${JSON.stringify(TEXT)}); Object.defineProperty(e, 'name', { get() { throw new Error(${JSON.stringify(TEXT)}) } }); throw e }
         return ${call} })`)
-const placed = routerFile && handlerAt > 0 && bodyAt > handlerAt && entryFault !== indexSource
-check('faults planted in a copy of the build (health handler, Worker entry)', placed)
+// The Stripe price check's catch in the request middleware (src/start.ts): a throw there carrying the text.
+const STRIPE_CALL = 'assertStripePriceIdsConfigured(new URL(request.url).hostname);'
+const startFile = readdirSync(resolve(faultDist, 'assets')).map((f) => resolve(faultDist, 'assets', f))
+    .find((f) => f.endsWith('.js') && readFileSync(f, 'utf8').includes(STRIPE_CALL))
+const startSource = startFile ? readFileSync(startFile, 'utf8') : ''
+const stripeFault = startSource.replace(STRIPE_CALL,
+    `if (new URL(request.url).searchParams.has('faultStripe')) throw new Error(${JSON.stringify(TEXT)}); ${STRIPE_CALL}`)
+const placed = routerFile && handlerAt > 0 && bodyAt > handlerAt && entryFault !== indexSource &&
+    startFile && startFile !== routerFile && startFile !== indexFile && stripeFault !== startSource
+check('faults planted in a copy of the build (health handler, Worker entry, Stripe price check)', placed)
 if (placed) {
+    writeFileSync(startFile, stripeFault)
     routerSource = routerSource.slice(0, bodyAt) + FAULTS + routerSource.slice(bodyAt)
     writeFileSync(routerFile, routerSource)
     // In its own module: workerd names a module holding a direct eval by a relative path, which would hide
@@ -247,6 +263,10 @@ if (placed) {
 
 const faulty = placed ? await start({}, faultDist) : null
 const leaksIn = (text) => [TOKEN, 'someone@', 'token=', 'planted', 'Bad name'].filter((s) => text.includes(s))
+// A leaking line as printed on failure: planted values masked, lines joined, at most 400 characters.
+const masked = (text) => text.split('\n').map((l) => l.trim()).join(' ').replaceAll(TOKEN, '<token>')
+    .replaceAll('someone@example.com', '<email>').replace(/https:\/\/evolutioncombatives\.invalid\/a\?token=<token>/g, '<url?token>')
+    .slice(0, 400)
 // workerd prints a logged Error as its stack: each class alone on a line, then its frames.
 const chainOf = (logged) => logged.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('at ')).join(' <- ')
 async function fault(name, query, expect) {
@@ -264,7 +284,7 @@ async function fault(name, query, expect) {
     `${res.status}, ${records.length} records, ${records[0]?.level}, ${record.errorTag}`)
     const logged = atError.length === 1 ? atError[0].message : ''
     check(`${name}: exactly one error-level line, the sanitized Error ${expect.chain}`, atError.length === 1 && chainOf(logged) === expect.chain,
-        `${atError.length}: ${atError.map((l) => chainOf(l.message)).join(' | ')}`)
+        `${atError.length}: ${atError.map((l) => masked(chainOf(l.message))).join(' | ')}`)
     const frames = logged.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('at '))
     const foreign = frames.filter((f) => !/^at file:\/\/\/[A-Za-z0-9_./-]+\.m?js:\d+:\d+$/.test(f) || !f.startsWith(`at file://${faultDist}/`) || f.includes('..'))
     check(`${name}: every frame is a build-owned location`, foreign.length === 0, foreign.join(' | '))
@@ -275,6 +295,7 @@ async function fault(name, query, expect) {
     }
     const leaked = leaksIn(lines.map((l) => l.message).join('\n') + body)
     check(`${name}: no planted text in any console line, record or answer`, leaked.length === 0, leaked.join(', '))
+    for (const l of lines.filter((l) => leaksIn(l.message).length)) console.log(`  leaked at ${l.level}: ${masked(l.message)}`)
     return logged
 }
 // The first code location under a class's own line in a logged error's stack.
@@ -309,13 +330,92 @@ if (faulty) {
         await fault('cause that is not an Error', 'faultStringCause', { chain: 'HTTPError <- Error <- [string]', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error <- [string]' })
         const entry = await fault('throw in the Worker entry', 'faultEntry', { chain: 'TypeError <- RangeError', tag: 'UnhandledError', name: 'RangeError', message: 'health UnhandledError: TypeError <- RangeError' })
         check('throw in the Worker entry: code location kept', locationOf(entry, 'TypeError').includes(`/${indexFile.split('/').pop()}:`), locationOf(entry, 'TypeError'))
+        // src/start.ts logged this error's message as a string; now the Error itself, after fixed text.
+        await fault('throw in the Stripe price check', 'faultStripe',
+            { chain: 'Stripe price configuration is invalid: Error', tag: 'ServerError', name: 'Error', message: 'Error' })
     } finally {
         await faulty.mf.dispose()
     }
 }
 
+// ---- 4. The app's own log lines carry no vendor or visitor text ----
+// Supabase Auth refuses a login and a sign-up with a message carrying the planted text: answered here, inside
+// this process, for supabase.invalid only (nothing is sent). A mobile request carries it in its user agent.
+const vendorAnswers = []
+const vendor = await start({}, dist, (request) => {
+    const url = new URL(request.url)
+    if (url.host !== 'supabase.invalid' || !['/auth/v1/token', '/auth/v1/signup'].includes(url.pathname)) return undefined
+    vendorAnswers.push(url.pathname)
+    const code = url.pathname === '/auth/v1/token' ? 'invalid_credentials' : 'validation_failed'
+    return new Response(JSON.stringify({ code: 400, error_code: code, msg: TEXT }),
+        { status: 400, headers: { 'content-type': 'application/json' } })
+})
+const CSRF = 'c5'.repeat(32)
+async function visit(name, path, init, expect) {
+    const seen = vendor.logs.length
+    const answered = vendorAnswers.length
+    const res = await vendor.worker.fetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init })
+    const body = await res.text()
+    if (!res.headers.get('x-request-id')) {
+        console.log(`FAIL ${name}: the answer did not come from the local Worker (status ${res.status}); stopping`)
+        await vendor.mf.dispose()
+        process.exit(1)
+    }
+    await new Promise((r) => setTimeout(r, 300))
+    const lines = vendor.logs.slice(seen)
+    const records = lines.filter((l) => l.message.startsWith('{') && l.message.includes('"operation":"request"'))
+    const others = lines.filter((l) => !records.includes(l) && !l.message.startsWith('AE_POINT ') && !l.message.startsWith('CHECK_ERROR '))
+    if (expect.vendor) check(`${name}: Supabase Auth's planted refusal was served inside the check`, vendorAnswers.length === answered + 1, `${vendorAnswers.length - answered}`)
+    check(`${name}: answers ${expect.status}, body as before`, res.status === expect.status && body === expect.body, `${res.status} ${body.slice(0, 200)}`)
+    check(`${name}: one record, route ${expect.route}, at ${expect.status >= 500 ? 'warn' : 'info'} level`, records.length === 1 &&
+        JSON.parse(records[0].message).route === expect.route && records[0].level === (expect.status >= 500 ? 'warn' : 'info'))
+    const atError = others.filter((l) => l.level === 'error')
+    check(`${name}: ${expect.errorLines} error-level line(s) of the app's own`, atError.length === expect.errorLines,
+        atError.map((l) => leaksIn(l.message).length ? '[planted text]' : l.message.split('\n')[0]).join(' | '))
+    if (expect.line) {
+        const found = others.filter((l) => l.message.includes(expect.line.text))
+        check(`${name}: "${expect.line.text}" logged once at ${expect.line.level} level`, found.length === 1 && found[0].level === expect.line.level,
+            found.map((l) => l.level).join(', '))
+    }
+    const leaked = leaksIn(lines.map((l) => l.message).join('\n'))
+    check(`${name}: no planted text in any console line or record`, leaked.length === 0, leaked.join(', '))
+    for (const l of lines.filter((l) => leaksIn(l.message).length)) console.log(`  leaked at ${l.level}: ${masked(l.message)}`)
+    if (!expect.answerRepeats) check(`${name}: no planted text in the answer`, leaksIn(body).length === 0, leaksIn(body).join(', '))
+}
+const postJson = (data, headers = {}) => ({
+    method: 'POST',
+    body: JSON.stringify(data),
+    headers: { 'content-type': 'application/json', 'x-csrf-token': CSRF, cookie: `__Host-csrf-token=${CSRF}`, 'cf-connecting-ip': '203.0.113.9', ...headers },
+})
+try {
+    await visit('login refused by Supabase Auth', '/api/auth/login',
+        postJson({ email: 'someone@example.com', password: 'planted-Password-1' }),
+        {
+            vendor: true, status: 401, route: 'api_auth', errorLines: 0,
+            body: JSON.stringify({ success: false, error: 'Authentication failed', message: 'Authentication failed. Please try again.' }),
+        })
+    // The sign-up answer repeats Supabase's message to the visitor who typed it, as before this change.
+    await visit('sign-up refused by Supabase Auth', '/api/auth/sign-up',
+        postJson({ fullName: 'Planted Person', email: 'someone@example.com', password: 'planted-Password-1' }),
+        {
+            vendor: true, status: 400, route: 'api_auth', errorLines: 0, answerRepeats: true,
+            body: JSON.stringify({ success: false, error: 'Registration failed', message: TEXT }),
+        })
+    // Not the mobile app's user agent: a warning without the agent. The token check that follows is refused
+    // here, so Supabase's error (sanitized) is that request's one error-level line.
+    await visit('mobile request with a planted user agent', '/api/mobile/video/signed-url',
+        { method: 'POST', body: '{"videoId":"0123456789abcdef0123456789abcdef"}',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer sk_live_planted', 'user-agent': `planted-agent ${TEXT}` } },
+        {
+            status: 401, route: 'api_mobile', errorLines: 1, line: { text: 'Non-mobile client accessing mobile endpoint', level: 'warn' },
+            body: JSON.stringify({ success: false, error: 'Invalid authentication token' }),
+        })
+} finally {
+    await vendor.mf.dispose()
+}
+
 // No console line of any run, from the app or its libraries, may carry a planted value.
-const everyLine = [...app.logs, ...broken.logs, ...(faulty?.logs ?? [])].map((l) => l.message).join('\n')
+const everyLine = [...app.logs, ...broken.logs, ...(faulty?.logs ?? []), ...vendor.logs].map((l) => l.message).join('\n')
 const leakedAnywhere = [...PLANTED, TOKEN, 'token='].filter((s) => everyLine.includes(s))
 check('no console line carries a planted value', leakedAnywhere.length === 0, leakedAnywhere.join(', '))
 
