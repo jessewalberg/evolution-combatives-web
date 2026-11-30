@@ -242,16 +242,24 @@ carries the same request ID in `X-Request-ID`.
   read 2026-11-30, modified 2026-09-30; [Issues](https://developers.cloudflare.com/workers/observability/issues/),
   modified 2026-10-12). Two faults at different lines therefore stay apart, while what users typed, URLs and
   tokens in messages stay out.
-- **The app's own log lines** (each `console.*` call in code that runs on the server) carry fixed text, an
-  `Error` object (reduced as above) and content ids (a video, discipline or category id, a Stream video id, a
-  Stripe event's id and type), never an error's message or stack, a vendor's text, a value from the request
-  (header, user agent, address, query, body) or a person's email, name or user ID.
-  The login and sign-up handlers log Supabase Auth's refusal (only under `vite dev`) at warn level with its HTTP
-  status, because a wrong password is not a server error and opens no Issue; the request record counts it by its
-  401 or 400.
-  `bun run lint` holds this (`eslint.config.mjs`, server files): a `console.*` call whose arguments read `.message`
-  or `.stack`, build a string from a value (a template literal with a value, or `+`), name a request or person
-  value, or put an error inside an object (the wrapper reduces an `Error` passed as its own argument) fails.
+- **The app's own log lines** (each `console.*` call in code that runs on the server, at every level: `log`,
+  `info`, `debug`, `warn`, `error`) carry only what an allowlist names. Each argument is one of:
+  - fixed text: a string literal, or a template literal with no expression;
+  - an `Error` value, at `error` and `warn` only (the wrapper reduces it as above; `log` and `info` are not
+    reduced): a variable named `error`, `err` or ending in `Error`, or `safeError(...)`;
+  - one of these names, and nothing else: `videoId` (a Stream video id, checked by `isValidStreamVideoId`),
+    `video.id`, `video.cloudflare_video_id` and `videoRowId` (a video row's id), `event.id` and `event.type`
+    (a Stripe event, from a signed request), and `streamState` (Stream's state reduced to its fixed list:
+    `queued`, `inprogress`, `ready`, `error`, `pendingupload`, `downloading` or `other`).
+
+  So no line carries an error's message or stack, a vendor's object or text (Stream's `errorReasonText`, for
+  one), a value from the request (header, user agent, address, query, body field, a subscription tier sent by
+  the app), a person's email, name or user ID, a count or an object. The login and sign-up handlers log
+  Supabase Auth's refusal (only under `vite dev`) at warn level as fixed text, because a wrong password is not
+  a server error and opens no Issue; the request record counts it by its 401 or 400. `bun run lint` holds this
+  (`eslint.config.mjs`, rule `local/server-log-allowlist`, server files): any other argument fails. The request
+  record's two lines in `observability.ts` are the one exception, marked in place; their fields are allowlisted
+  by `write()` and checked by `check:records`.
 - **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
   route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
   ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
@@ -275,7 +283,10 @@ that carries an email, a URL with a query and a 40-character token (answered ins
 throw carrying it in the Stripe price check, and a user agent carrying it on the mobile API. No console line or
 record may carry it (the sign-up answer repeats Supabase's message to the visitor, as before), the Stripe price
 failure leaves its one error-level line, a refused login or sign-up leaves none, and the user-agent line stays a
-warning without the agent.
+warning without the agent. Two authenticated paths run against in-process stand-ins for Supabase and Stream
+(`stream.invalid`): a mobile and an admin video request whose Stream answer carries `errorReasonText` with the
+planted text, and a mobile checkout sending `{"tier":"tier1","upgradeFromTier":"tier2"}`. No line may carry the
+planted text or a tier value.
 Build a non-production stage with a dummy Supabase URL first:
 
 ```bash
