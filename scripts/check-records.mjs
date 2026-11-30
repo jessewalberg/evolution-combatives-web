@@ -223,9 +223,12 @@ const routerFile = readdirSync(resolve(faultDist, 'assets')).map((f) => resolve(
 let routerSource = routerFile ? readFileSync(routerFile, 'utf8') : ''
 const handlerAt = routerSource.lastIndexOf('async function ', routerSource.indexOf('"x-commit-sha"'))
 const bodyAt = routerSource.indexOf('{', routerSource.indexOf(')', handlerAt)) + 1
-const indexFile = resolve(faultDist, 'index.js')
+// The Worker entry's boundary call: in index.js or, with newer Vite, an assets/worker-entry chunk.
+const ENTRY_CALL = /return serve\(request, async \(\) => ([\w$]+\.fetch\(request, opts\))\)/
+const indexFile = readdirSync(faultDist, { recursive: true }).filter((f) => f.endsWith('.js'))
+    .map((f) => resolve(faultDist, f)).find((f) => ENTRY_CALL.test(readFileSync(f, 'utf8'))) ?? resolve(faultDist, 'index.js')
 const indexSource = readFileSync(indexFile, 'utf8')
-const entryFault = indexSource.replace(/return serve\(request, async \(\) => ([\w$]+\.fetch\(request, opts\))\)/,
+const entryFault = indexSource.replace(ENTRY_CALL,
     (_, call) => `return serve(request, async () => { const q = new URL(request.url).searchParams
         if (q.has('faultEntry')) throw new TypeError(${JSON.stringify(TEXT)}, { cause: new RangeError(${JSON.stringify(TEXT)}) })
         if (q.has('faultEntryGetter')) { const e = new Error(${JSON.stringify(TEXT)}); Object.defineProperty(e, 'name', { get() { throw new Error(${JSON.stringify(TEXT)}) } }); throw e }
@@ -305,7 +308,7 @@ if (faulty) {
         await fault('cause chain longer than 5', 'faultDeep', { chain: 'HTTPError <- Error <- Error <- Error <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error <- Error <- Error <- Error' })
         await fault('cause that is not an Error', 'faultStringCause', { chain: 'HTTPError <- Error <- [string]', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error <- [string]' })
         const entry = await fault('throw in the Worker entry', 'faultEntry', { chain: 'TypeError <- RangeError', tag: 'UnhandledError', name: 'RangeError', message: 'health UnhandledError: TypeError <- RangeError' })
-        check('throw in the Worker entry: code location kept', locationOf(entry, 'TypeError').includes('index.js'), locationOf(entry, 'TypeError'))
+        check('throw in the Worker entry: code location kept', locationOf(entry, 'TypeError').includes(`/${indexFile.split('/').pop()}:`), locationOf(entry, 'TypeError'))
     } finally {
         await faulty.mf.dispose()
     }
