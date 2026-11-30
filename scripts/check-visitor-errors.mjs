@@ -278,6 +278,7 @@ console.log(`INFO planted Worker built; no marker in the browser bundle; vendor 
 // ---- 4. In-process stand-ins: a signed-in super admin, a member, and vendors that fail with planted text ----
 const USER = { id: '00000000-0000-4000-8000-000000000001', email: 'member@standin.invalid', aud: 'authenticated', role: 'authenticated' }
 const STREAM_ID = 'a'.repeat(32)
+const FAILED_STREAM_ID = 'b'.repeat(32)
 const outbound = []
 const object = (request, row) => (request.headers.get('accept') ?? '').includes('vnd.pgrst.object') ? Response.json(row) : Response.json([row])
 async function standIn(request) {
@@ -299,6 +300,7 @@ async function standIn(request) {
                 full_name: 'Stand-in', manual_tier: 'tier3', subscription_tier: 'tier3', stripe_customer_id: null })
         }
         if (path === '/rest/v1/subscriptions') return Response.json([])
+        if (path === '/rest/v1/categories' && url.searchParams.has('discipline_id')) return Response.json([{ id: '00000000-0000-4000-8000-000000000005' }])
         if (path === '/rest/v1/videos') {
             if (url.searchParams.has('category_id')) return Response.json([{ id: '00000000-0000-4000-8000-000000000003' }])
             return object(request, { id: '00000000-0000-4000-8000-000000000002', tier_required: 'none', is_published: true, cloudflare_video_id: STREAM_ID, title: 'Stand-in' })
@@ -308,6 +310,11 @@ async function standIn(request) {
         const refusal = (status) => Response.json({ success: false, errors: [{ code: 10005, message: carried('message') }], messages: [], result: null }, { status })
         if (path.endsWith('/direct_upload')) return refusal(400)
         if (path.endsWith('/token')) return refusal(500)
+        // A video Stream failed to process: a retry's metadata write is refused with planted text.
+        if (path.endsWith(`/${FAILED_STREAM_ID}`)) {
+            if (request.method === 'POST') return refusal(400)
+            return Response.json({ success: true, errors: [], result: { uid: FAILED_STREAM_ID, readyToStream: false, duration: 0, status: { state: 'error', pctComplete: '0' } } })
+        }
         return Response.json({ success: true, errors: [], result: { uid: STREAM_ID, readyToStream: true, duration: 5, requireSignedURLs: true, status: { state: 'ready', pctComplete: '100' } } })
     }
     if (url.host === 'stripe.invalid')
@@ -429,6 +436,14 @@ const answers = [
         kept: 'Failed to generate signed video URL' },
     { label: 'mobile checkout: Stripe refuses', method: 'POST', path: '/api/mobile/subscriptions/create-checkout', headers: mobile, status: 500,
         body: { tier: 'tier1' }, kept: 'Failed to create checkout session' },
+    // A deliberate message thrown inside a service's own wrap (retryProcessing) reaches the admin's toast; Stream's
+    // planted text on the same path does not.
+    { label: 'retry a video Stream already finished', method: 'POST', path: '/api/cloudflare/upload', headers: admin, status: 500,
+        body: { action: 'retryProcessing', videoId: STREAM_ID }, text: 'Video is already processed successfully' },
+    { label: 'retry, Stream refuses with planted text', method: 'POST', path: '/api/cloudflare/upload', headers: admin, status: 500,
+        body: { action: 'retryProcessing', videoId: FAILED_STREAM_ID } },
+    { label: 'discipline delete with categories', method: 'DELETE', path: '/api/content/disciplines/00000000-0000-4000-8000-000000000006', headers: admin,
+        status: 500, kept: 'Cannot delete discipline with existing categories. Please remove all categories first.' },
     { label: 'category delete with videos', method: 'DELETE', path: '/api/content/categories/00000000-0000-4000-8000-000000000004', headers: admin,
         status: 500, kept: 'Cannot delete category with existing videos. Please move or delete all videos first.' },
     { label: 'a change without a CSRF token', method: 'POST', path: '/api/content/categories', headers: { ...admin, 'x-csrf-token': '' }, status: 403,

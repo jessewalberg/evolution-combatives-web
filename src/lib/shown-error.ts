@@ -18,6 +18,11 @@ export function shown<E extends Error>(error: E): E {
     return error
 }
 
+/** Whether `error` was marked with shown(): a service that wraps failures in its own error passes it through. */
+export function isShown(error: unknown): error is Error {
+    return error instanceof Error && marked.has(error)
+}
+
 /** The marked error's own fixed message, or `fallback` for any other value. */
 export function shownText(error: unknown, fallback: string): string {
     return error instanceof Error && marked.has(error) ? error.message : fallback

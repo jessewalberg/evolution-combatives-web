@@ -10,7 +10,7 @@ import type {
     ProcessingStatus,
     SubscriptionTier
 } from 'shared/types/database'
-import { shown } from '../lib/shown-error'
+import { isShown, shown } from '../lib/shown-error'
 
 /**
  * Cloudflare Stream credentials, resolved lazily and server-side only. On
@@ -652,7 +652,7 @@ export const videoManagement = {
             const videoDetails = await videoManagement.getVideoDetails(videoId)
 
             if (videoDetails.status.state === 'ready') {
-                throw new CloudflareStreamError('Video is already processed successfully')
+                throw shown(new CloudflareStreamError('Video is already processed successfully'))
             }
 
             // For Cloudflare Stream, retrying usually means re-triggering processing
@@ -674,6 +674,9 @@ export const videoManagement = {
             // If the above doesn't work, we might need to delete and re-upload
             // For now, we'll just mark it as queued in our database
         } catch (error) {
+            // The fixed message above reaches the admin's toast as it is; anything else is wrapped (its text is
+            // then answered as the handler's fallback, docs/visitor-errors.md).
+            if (isShown(error)) throw error
             throw new CloudflareStreamError(
                 `Failed to retry processing for video ${videoId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
                 undefined,
