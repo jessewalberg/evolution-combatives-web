@@ -279,7 +279,7 @@ async function forgedPosts(mode, origin) {
     ]
     const post = (path, body, headers = {}) => new Promise((done, failed) => {
         const call = httpRequest(`${origin}${path}`, { method: path.startsWith('GET ') ? 'GET' : 'POST', headers: {
-            'content-type': 'text/plain', referer: `${origin}/login?next=${encodeURIComponent(TOKEN_URL)}`, cookie: `sb-supabase-auth-token=${signedInCookie}`,
+            'content-type': 'text/plain', referer: `${origin}/login?next=${encodeURIComponent(TOKEN_URL)}`, cookie: 'csrf-token=standin',
             'x-forwarded-for': '203.0.113.9', 'user-agent': `Mozilla/5.0 ${NAME}`, 'accept-language': 'en', ...headers,
         } }, (answer) => answer.resume().on('end', () => done(answer.statusCode)))
         call.on('error', failed)
@@ -293,6 +293,9 @@ async function forgedPosts(mode, origin) {
     for (const path of ['/ingest/flags/?v=2', '/ingest/decide/', '/ingest/s/']) await post(path, JSON.stringify(forgedEvents()[1]))
     const where = `${mode} | forged posts to /ingest`
     check(forwarded.length === eventBodies, `${where}: flags, decide and recording paths are not forwarded`, `${forwarded.length - eventBodies} forwarded`)
+    // A signed-in browser (an old cached bundle on an admin page): the session cookie stops the whole body.
+    await post('/ingest/e/', JSON.stringify(forgedEvents()), { cookie: `sb-supabase-auth-token=${signedInCookie}` })
+    check(forwarded.length === eventBodies, `${where}: a post with a Supabase session cookie forwards nothing`, `${forwarded.length - eventBodies} forwarded`)
     const { events } = payloads(where, forwarded)
     check(events.length === 6 && events.filter((e) => e.event === '$pageview').length === 3 && events.filter((e) => e.event === '$exception').length === 3,
         `${where}: of each body's six forged events, only the two with UUIDv7 ids and a known page or error are forwarded, rebuilt`,

@@ -68,7 +68,8 @@ async function readEvents(request: Request, compression: string | null): Promise
 /**
  * PostHog reverse proxy for the browser SDK (docs/analytics.md). It forwards only event posts, and never a body as
  * it came: each event is rebuilt from the allowlist (src/lib/analytics-events.ts) and anything that does not fit
- * is dropped, so a forged request cannot carry a name, an address, a URL or free text in an SDK field. No header
+ * is dropped, so a forged request cannot carry a name, an address, a URL or free text in an SDK field. A request
+ * with a Supabase session cookie forwards nothing. No header
  * of the visitor's is forwarded (no cookie, Referer, user agent or address). A build without a key (staging,
  * preview, proofs) forwards nothing.
  */
@@ -77,6 +78,10 @@ async function proxyToPostHog(request: Request): Promise<Response> {
     const path = `${url.pathname.replace(/^\/ingest/, '').replace(/\/+$/, '')}/`
     const token = import.meta.env.VITE_POSTHOG_KEY || ''
     if (request.method !== 'POST' || !EVENT_PATHS.has(path) || !token) return notFound()
+
+    // A signed-in browser sends nothing (an old cached bundle on an admin page included): same-origin posts carry
+    // the Supabase session cookie. Answer as PostHog would, forward nothing.
+    if (/(?:^|;\s*)sb-[^=;]*-auth-token(?:\.\d+)?=/.test(request.headers.get('cookie') ?? '')) return Response.json({ status: 'Ok' })
 
     const events = await readEvents(request, url.searchParams.get('compression'))
     if (!events) return Response.json({ error: 'Invalid body' }, { status: 400 })
