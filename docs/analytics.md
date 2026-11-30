@@ -21,6 +21,30 @@ solutions so you know how to grow our projects". So `on` is the default. Either 
 (Global Privacy Control, or Do Not Track `1`) keeps it off, and the control says so. Changing the setting is a
 one-line change to `wrangler.jsonc` and a release.
 
+### Turning it off stops every send at once
+
+After the visitor turns analytics off, nothing more leaves the page: not an event captured a moment earlier and
+still waiting in the SDK's batch, not a retry of a failed send, and not the batch the SDK sends with
+`navigator.sendBeacon` when the page unloads.
+
+posthog-js has no documented call that empties its queues. In the installed 1.415.1, `opt_out_capturing()`
+("Opts the user out of data capturing and persistence", its JSDoc in `lib/src/posthog-core.d.ts`) only
+records the choice, and by default in `localStorage` (`opt_out_capturing_persistence_type`, default `'localStorage'`).
+Its batch queue and retry queue (`lib/src/request-queue.js`, `lib/src/retry-queue.js`) never check consent, and its
+unload handler sends both by beacon. Read 2026-11-30. So the app gates the transport itself
+(`src/lib/analytics.ts`, `installTransportGate`):
+
+- Before posthog-js loads, the page's `fetch` and `navigator.sendBeacon` are wrapped, for `/ingest` URLs on the
+  app's own origin only; every other request passes through untouched. The SDK sends with `fetch` (`api_transport:
+  'fetch'`, its documented default) and with `sendBeacon` on unload.
+- A request to `/ingest` leaves only while the visitor's choice is `granted` and only from the current SDK
+  instance. Otherwise it is answered inside the page with a 200, so the SDK counts it delivered and never retries.
+- Each time analytics starts, it is a new named instance (`posthog.init(token, config, name)`, the documented way
+  to run more than one instance, `lib/src/posthog-core.d.ts`) whose `api_host` is `/ingest/g<n>`. Turning
+  analytics off moves to the next number, so requests the old instance still holds can never leave, even after
+  the visitor turns it on again. The new instance starts with a new anonymous id, in memory only. The proxy accepts
+  `/ingest/g<n>/` in front of the event paths.
+
 ## The rule
 
 1. **Public pages only, never signed in.** The SDK loads only on `/login`, `/sign-up` or `/forgot-password`
@@ -94,6 +118,7 @@ change (all checks pass).
 | No consent setting; Global Privacy Control and Do Not Track ignored | `VITE_ANALYTICS_CONSENT` (`on` default, or `opt-in`), the footer control, privacy signals respected |
 | Staging and preview builds carried the staging project's token; the end-to-end build took `VITE_POSTHOG_KEY` from CI secrets | Only production carries a token |
 | The `/ingest` proxy forwarded the `Referer` (the page's URL and query), user agent and language headers | None of the visitor's headers |
+| (#60 at c70fc43, review 2026-11-30) Turning analytics off only stored the choice: an event captured just before it, still in the SDK's batch, was sent about 3 s later and forwarded by the proxy | The transport gate: nothing leaves after withdrawal, whether batched, retried or sent by beacon on unload; turning it on again starts a new instance with a new id |
 
 ## How to check
 
@@ -116,10 +141,16 @@ a URL, host or referrer; `uuid` and `distinct_id` are UUIDv7 and the library fie
 bodies straight to the Worker's `/ingest` in JSON, gzip and base64 (free text in the ids and library fields, URLs,
 extra properties, `$set`, an unknown event, another project's token, and posts to flags, decide and recording
 paths) and checks what the proxy forwards: only the events with UUIDv7 ids and a known page or error, rebuilt, and
-none of the visitor's headers. It first builds production (which must carry the production token), and preview, staging and the end-to-end build (which
+none of the visitor's headers.
+
+The reviewer's sequence for #60 is in it too, run for each setting: once analytics has started, an error and the
+click on "turn off" in the same JavaScript task, then a 10 s wait and a page unload, with nothing sent after the
+click; the same with the stand-in PostHog failing the first send, so the SDK holds it for retry; and turning it on
+again afterwards, which must send with a new `distinct_id`. It first builds production (which must carry the production token), and preview, staging and the end-to-end build (which
 must carry none).
 
 `ANALYTICS_CHECK_REMOVE=ids` loosens the id check to a character class (as PTAK #76 had) and
-`ANALYTICS_CHECK_REMOVE=url` keeps the incoming `$current_url` without the URL guard; each run must fail, and did
+`ANALYTICS_CHECK_REMOVE=url` keeps the incoming `$current_url` without the URL guard; `ANALYTICS_CHECK_REMOVE=gate`
+lets the transport gate pass everything. Each run must fail, and did
 on 2026-11-30 (ids: the forged name, street and parcel reached PostHog; url: the planted query, hash and token URL
 did, from the browser and from forged posts).
