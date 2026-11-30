@@ -182,9 +182,22 @@ carries the same request ID in `X-Request-ID`.
 - **Never collected:** the URL, path or query, IP address, cookies, headers, the body, an email, a user ID or
   any error text.
 - **Failures:** a 5xx answer or a throw logs its record once with `console.error`, so Issues titles it by
-  route and tag (`health ServerError`). A throw answers a plain `500 {"error":"Internal server error"}`. An
-  `Error` passed to `console.error` or `console.warn` (by TanStack Start or the app's own catch blocks) prints as
-  its name only (`[AuthApiError]`), never its message or stack.
+  route and tag (`health ServerError`). A throw that reaches the Worker entry is also logged once as an error
+  (below) and answers a plain `500 {"error":"Internal server error"}`.
+- **What a logged error holds: class names and code locations, never message text.** An `Error` passed to
+  `console.error` or `console.warn` (by TanStack Start, which wraps a route's exception in `HTTPError`, or by the
+  app's own catch blocks) is replaced by a new `Error` built from the error and each error in its `cause` chain
+  (outermost first, at most 5, a loop ends it): the class name (`Error` when the name is not a plain identifier)
+  and the stack's `at ...` frames (at most 20 per error, 300 characters each). Its name is the root cause's
+  class, its message the chain (`HTTPError <- TypeError`), and its stack each class followed by its frames. A
+  message, the stack's first line and every other property are dropped; a cause that is not an `Error` prints as
+  its type (`[string]`); anything that fails while this is built prints `[Error]`. Strings are left as written.
+  Why an `Error` and not a string: Issues counts "console logs written at error level or containing an `Error`
+  object or stack trace" and shows "the detected error and a stack trace, when available"; a handled error is
+  reported with `console.error(error)` ([Investigate issues](https://developers.cloudflare.com/workers/observability/issues/investigate/),
+  read 2026-11-30, modified 2026-09-30; [Issues](https://developers.cloudflare.com/workers/observability/issues/),
+  modified 2026-10-12). Two faults at different lines therefore stay apart, while what users typed, URLs and
+  tokens in messages stay out.
 - **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
   route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
   ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
@@ -193,7 +206,11 @@ carries the same request ID in `X-Request-ID`.
 `bun run check:records` proves both halves on a build: every stage's config turns Issues on and binds its own
 dataset, and the built Worker, run locally in Miniflare with every outbound request refused, writes exactly one
 allowlisted record and one data point per request while the requests carry an email, a query, a cookie, a
-token and an address. Build a non-production stage with a dummy Supabase URL first:
+token and an address. It then copies the build into `dist/check-faults/`, plants faults in the copy's health
+handler and Worker entry (two different classes at two lines, causes, loops, a bad name, a throwing getter, all
+carrying an email, a URL with a query and a 40-character token in their messages), and requires that each logged
+error keeps its classes and code locations while no console line, record or answer carries the planted text.
+Build a non-production stage with a dummy Supabase URL first:
 
 ```bash
 CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
