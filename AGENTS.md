@@ -74,6 +74,8 @@ bun run test:e2e            # Playwright. No unit tests [J 2026-10-09].
 ## Measurement (same events in every product)
 `page_viewed` · `cta_clicked` (prop `cta`) · `signup` · `checkout_started` · `payment_succeeded` (server-side, from the Stripe webhook).
 No personal data (emails, names, addresses) in event properties.
+This app: PostHog on the public pages only, never a signed-in page, fixed events and allowlisted properties
+(`docs/analytics.md`; check with `bun scripts/check-analytics.mjs`).
 
 ## Where things are
 - `src/routes/` pages and API routes · `src/server/` Worker API handlers and authorization · `src/services/` business logic

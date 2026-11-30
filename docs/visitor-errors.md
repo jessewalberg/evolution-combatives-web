@@ -128,11 +128,10 @@ caught failure or text taken from one, and a deferred promise in loader data mus
   so a future `/assets-admin` would have been public. A wildcard now covers its prefix and what follows a `/`.
   The check requests `/assets-x`, `/ingest-x` and `/.well-known-x` (now sent to sign in; before, a public 404) and
   compares `/assets/…`, `/ingest/…` and `/.well-known/…` with the base byte for byte.
-- **PostHog** starts after paint (`src/lib/analytics-client.ts`) with `capture_exceptions: true`, which records
-  uncaught browser exceptions and unhandled rejections, message and stack included. No answer now carries a
-  server error's text, and the error page's errors are caught by a boundary, so neither reaches it. An uncaught
-  error the browser makes itself still can (the admin pages query Supabase from the browser); this change leaves
-  that as it is.
+- **PostHog** started after paint with `capture_exceptions: true`, which recorded uncaught browser exceptions and
+  unhandled rejections, message and stack included. Since 2026-11-30 (`docs/analytics.md`) its own exception capture
+  is off: signed-in pages send nothing, and the public pages send `$exception` only as a class label and the fixed
+  text `Something went wrong`.
 
 ## Limits
 

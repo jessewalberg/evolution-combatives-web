@@ -50,7 +50,7 @@ Evolution Combatives Admin Dashboard is a professional-grade content management 
 - **Video Storage**: Cloudflare Stream
 - **Payments**: Stripe
 - **State Management**: TanStack Query
-- **Analytics**: PostHog
+- **Analytics**: PostHog, public pages only, production only (`docs/analytics.md`)
 - **Deployment**: Cloudflare Workers via @cloudflare/vite-plugin + wrangler (production/staging/preview envs in wrangler.jsonc; GitHub Actions ci/deploy/preview workflows)
 
 ## 📦 Installation
@@ -92,9 +92,10 @@ VITE_SUPABASE_ANON_KEY=your_anon_key
 VITE_APP_URL=http://localhost:3000
 VITE_MOBILE_APP_SCHEME=evolutioncombatives
 
-# PostHog Analytics
-VITE_POSTHOG_KEY=phc_your_posthog_project_api_key_here
-VITE_POSTHOG_HOST=https://us.i.posthog.com
+# PostHog: leave unset locally. Only production's wrangler.jsonc vars carry the
+# key, and the SDK starts only on the app's own host (docs/analytics.md).
+# VITE_POSTHOG_KEY=
+# VITE_ANALYTICS_CONSENT=on   # on (default) or opt-in
 ```
 
 `.dev.vars` carries the server-side values (SUPABASE_SERVICE_ROLE_KEY,
