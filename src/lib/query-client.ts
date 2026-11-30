@@ -205,10 +205,11 @@ export const staleTimeConfig = {
 } as const
 
 // Error handling for queries
-function handleQueryError(error: unknown, queryKey: QueryKey) {
+function handleQueryError(error: unknown, _queryKey: QueryKey) {
     if (process.env.NODE_ENV === 'development') {
          
-        console.error('Query error:', { error, queryKey })
+        // The Error as its own argument, so the console wrapper reduces it; a query key can hold a user id.
+        console.error('Query error:', error)
     }
 
     const err = error as QueryError
@@ -466,25 +467,8 @@ export const realtimeUtils = {
 }
 
 // Development helpers
+// (logQueries, unused anywhere, printed every query key, which can hold a user id: removed.)
 export const devUtils = {
-    /**
-     * Log all active queries (development only)
-     */
-    logQueries: (queryClient: QueryClient) => {
-        if (process.env.NODE_ENV === 'development') {
-            const queryCache = queryClient.getQueryCache()
-             
-            console.table(
-                queryCache.getAll().map(query => ({
-                    queryKey: JSON.stringify(query.queryKey),
-                    state: query.state.status,
-                    dataUpdatedAt: new Date(query.state.dataUpdatedAt).toLocaleTimeString(),
-                    gcTime: query.options.gcTime,
-                }))
-            )
-        }
-    },
-
     /**
      * Clear specific query pattern (development only)
      */

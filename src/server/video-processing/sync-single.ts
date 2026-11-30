@@ -90,7 +90,7 @@ export async function POST({ request }: { request: Request }) {
                 .eq('id', video.id)
 
             if (updateError) {
-                console.error(`Failed to update video ${video.title}:`, updateError)
+                console.error('Failed to update video:', video.id, updateError)
                 return json(
                     { success: false, error: `Failed to update video: ${updateError.message}` },
                     { status: 500 }
@@ -98,7 +98,7 @@ export async function POST({ request }: { request: Request }) {
             } else {
                 result.updated = true
                 if (updateData.processing_status === 'ready') await tryStoreVideoThumbnail(supabase, video.id)
-                console.info(`Video sync: ${video.title} updated ${video.processing_status} → ${updateData.processing_status}`)
+                console.info('Video sync: updated', video.id)
             }
         }
 

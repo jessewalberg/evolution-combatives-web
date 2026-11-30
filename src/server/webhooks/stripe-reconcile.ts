@@ -296,12 +296,14 @@ export async function reconcileStripeWebhookEvent(
 
     const subscriptionId = subscriptionIdFromEvent(event)
     if (!subscriptionId) {
-        console.error(`Stripe event ${event.id} (${event.type}) has no subscription id`)
+        // Log lines name the Stripe event only (its id finds the rest in Stripe), never the member or
+        // subscription (README.md, Errors and request records).
+        console.error('Stripe event has no subscription id:', event.id, event.type)
         return outcome('ignored')
     }
 
     if (!Number.isFinite(event.created)) {
-        console.error(`Stripe event ${event.id} has no created timestamp`)
+        console.error('Stripe event has no created timestamp:', event.id)
         return outcome('unresolved')
     }
 
@@ -311,14 +313,14 @@ export async function reconcileStripeWebhookEvent(
     const eventCustomerId = customerIdOf(peeked)
     const owner = metadataUserId(peeked) ?? (eventCustomerId ? await db.ownerForCustomer(eventCustomerId) : null)
     if (!owner || !UUID_RE.test(owner)) {
-        console.error(`Stripe event ${event.id} subscription ${subscriptionId} has no usable metadata.userId`)
+        console.error('Stripe event subscription has no usable metadata.userId:', event.id)
         return outcome('unresolved')
     }
 
     for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt++) {
         const version = await db.readVersion(owner)
         if (version === null) {
-            console.error(`Stripe event ${event.id} member ${owner} has no profile`)
+            console.error('Stripe event member has no profile:', event.id)
             return outcome('missing_profile', true)
         }
 
@@ -331,7 +333,7 @@ export async function reconcileStripeWebhookEvent(
         const retrievedCustomerId = customerIdOf(retrieved)
         if (metadataUserId(retrieved) !== owner
             && !(metadataUserId(retrieved) === null && retrievedCustomerId && soleOwnerCustomerIds.has(retrievedCustomerId))) {
-            console.error(`Stripe event ${event.id} subscription ${subscriptionId} is not owned by ${owner}`)
+            console.error('Stripe event subscription is not owned by its metadata member:', event.id)
             return outcome('unresolved')
         }
 
@@ -339,24 +341,24 @@ export async function reconcileStripeWebhookEvent(
         try {
             snapshot = await ownedSubscriptions(source, retrieved, owner, recordedCustomerIds, soleOwnerCustomerIds)
         } catch (error) {
-            console.error(`Stripe event ${event.id} member ${owner} snapshot could not be completed`, error)
+            console.error('Stripe event member snapshot could not be completed:', event.id, error)
             return outcome('search_lag', true)
         }
         const subscriptions = snapshot.subscriptions
         const selected = selectCurrent(subscriptions)
         if (!snapshot.searchComplete && (!selected || !isCurrent(selected) || !tierOf(selected))) {
-            console.error(`Stripe event ${event.id} member ${owner} search did not match customer lists`)
+            console.error('Stripe event member search did not match customer lists:', event.id)
             return outcome('search_lag', true)
         }
         if (!selected) {
-            console.error(`Stripe event ${event.id} did not resolve a subscription owned by ${owner}`)
+            console.error('Stripe event did not resolve a subscription owned by its member:', event.id)
             return outcome('unresolved')
         }
 
         const tier = tierOf(selected)
         const customerId = customerIdOf(selected)
         if (!customerId || !STATUSES.has(selected.status)) {
-            console.error(`Stripe event ${event.id} subscription ${selected.id} has no usable customer or status`)
+            console.error('Stripe event subscription has no usable customer or status:', event.id)
             return outcome('unresolved')
         }
 
@@ -386,10 +388,13 @@ export async function reconcileStripeWebhookEvent(
         if (result === 'retry') continue
 
         const mapped = mapApplyResult(result)
-        if (mapped.status === 'ownership_conflict' || mapped.status === 'stale') {
-            console.error(`Stripe event ${event.id} member ${owner} reconcile ${mapped.status} for ${selected.id}`)
+        // Fixed text per outcome, and the event's id (README.md, "The app's own log lines").
+        if (mapped.status === 'ownership_conflict') {
+            console.error('Stripe event reconcile: ownership conflict:', event.id)
+        } else if (mapped.status === 'stale') {
+            console.error('Stripe event reconcile: stale:', event.id)
         } else {
-            console.log(`Stripe event ${event.id} member ${owner} reconcile ${mapped.status} for ${selected.id}`)
+            console.log('Stripe event reconciled:', event.id)
         }
         return mapped
     }

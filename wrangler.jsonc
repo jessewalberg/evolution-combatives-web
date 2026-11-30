@@ -25,7 +25,8 @@
 // flow down. `vars`, `observability` and bindings (`analytics_engine_datasets`,
 // `unsafe`) do NOT inherit; repeat per env block. Every block turns on Workers
 // Issues (`observability.issues`, Wrangler 4.134.0 or later) with invocation
-// logs off (they hold URLs), and binds REQUEST_RECORDS to its own dataset.
+// logs off (they hold URLs) and traces off (a span holds each subrequest's URL,
+// query and user agent; README.md), and binds REQUEST_RECORDS to its own dataset.
 // Production serves apex and www directly (no www→apex redirect). Staging
 // and preview set `routes: []` so they do not inherit those hostnames.
 //
@@ -56,7 +57,7 @@
         "enabled": true,
         "head_sampling_rate": 1,
         "logs": { "enabled": true, "invocation_logs": false },
-        "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+        "traces": { "enabled": false },
         "issues": { "enabled": true }
     },
     // STRIPE_PUBLISHABLE_KEY is unused (web checkout was removed) and is not
@@ -105,7 +106,7 @@
                 "enabled": true,
                 "head_sampling_rate": 1,
                 "logs": { "enabled": true, "invocation_logs": false },
-                "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+                "traces": { "enabled": false },
                 "issues": { "enabled": true }
             },
             "analytics_engine_datasets": [
@@ -151,7 +152,7 @@
                 "enabled": true,
                 "head_sampling_rate": 1,
                 "logs": { "enabled": true, "invocation_logs": false },
-                "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+                "traces": { "enabled": false },
                 "issues": { "enabled": true }
             },
             "analytics_engine_datasets": [

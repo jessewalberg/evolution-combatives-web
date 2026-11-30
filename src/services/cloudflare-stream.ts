@@ -159,6 +159,23 @@ export function isValidStreamVideoId(videoId: string): boolean {
     return STREAM_VIDEO_ID_PATTERN.test(videoId)
 }
 
+const STREAM_STATES = ['queued', 'inprogress', 'ready', 'error', 'pendingupload', 'downloading'] as const
+export type StreamStateWord = (typeof STREAM_STATES)[number] | 'other'
+
+/**
+ * Stream's state as a word from its fixed list, or `other`: what a log line may say about a video's
+ * Stream status, never the status object, whose errorReasonText is Stream's own text (README.md,
+ * "The app's own log lines").
+ */
+export function streamStateOf(details: unknown): StreamStateWord {
+    try {
+        const state = (details as { status?: { state?: unknown } } | null | undefined)?.status?.state
+        return typeof state === 'string' && (STREAM_STATES as readonly string[]).includes(state) ? (state as StreamStateWord) : 'other'
+    } catch {
+        return 'other'
+    }
+}
+
 export function validateStreamVideoId(videoId: string): void {
     if (!isValidStreamVideoId(videoId)) {
         throw new CloudflareStreamError(

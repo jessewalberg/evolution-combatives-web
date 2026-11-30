@@ -169,6 +169,12 @@ Server errors go to Cloudflare [Workers Issues](https://developers.cloudflare.co
 block in `wrangler.jsonc` (production, staging, preview) sets `observability.issues.enabled`, because Wrangler
 does not carry `observability` into an env block, and a deploy whose config leaves it out turns Issues off.
 Invocation logs are off in every block: they hold each request's URL.
+Traces are off in every block (`observability.traces.enabled: false`, as in the jessewalberg.com template),
+because a trace's fetch span records each subrequest's `url.full`, `url.query` and `user_agent.original` and its
+handler span the request's URL and user agent, while Supabase's REST filters and Stripe's calls carry identifiers
+in their query strings ([Traces](https://developers.cloudflare.com/workers/observability/traces/), modified
+2026-11-12, and [Spans and attributes](https://developers.cloudflare.com/workers/observability/traces/spans-and-attributes/),
+modified 2026-10-16; both read 2026-11-30).
 
 The Worker entry (`src/server.ts`) wraps TanStack Start's handler in one boundary
 (`src/server/observability.ts`) that writes **one record per request**, to the console and to Workers
@@ -187,10 +193,14 @@ carries the same request ID in `X-Request-ID`.
   `console.warn`, with its fields, `severity: "ERROR"`, Analytics Engine row and tags unchanged, and the error-level
   line is the `Error`: the one TanStack Start logs for a route's exception, or, for a throw that reaches the
   Worker entry, the one `serve()` logs before it answers a plain `500 {"error":"Internal server error"}`.
+  **One error-level line per request, ever:** `serve()` runs each request in an `AsyncLocalStorage` scope, and
+  the console wrapper prints that request's first `console.error` at error level and every later one at warn
+  level, reduced the same way, including lines logged after the answer has started (a streamed body's `pull()`).
+  Nothing is dropped.
 - **What a logged error holds: class names and code locations, never message text.** An `Error` passed to
   `console.error` or `console.warn` (by TanStack Start, which wraps a route's exception in `HTTPError`, or by the
   app's own catch blocks) is replaced by a new `Error` built from the error and each error in its `cause` chain
-  (outermost first, at most 5, a loop ends it), keeping two things only:
+  (outermost first, at most 16 links, then ` <- …`; a loop ends it), keeping two things only:
   - **A class label from a fixed list** (`ERROR_CLASSES` in `src/server/observability.ts`): JavaScript's built-in
     error classes; the `DOMException` names workerd throws (`AbortError`, `TimeoutError`, `NetworkError`,
     `DataCloneError`, `InvalidStateError`, ...; read from the installed workerd 1.20261110.1); the library
@@ -199,12 +209,26 @@ carries the same request ID in `X-Request-ID`.
     no `name`, so the class's own name is read, and only matched against the list) and `zod` 4.6.7; and this
     app's `EvolutionCombativesError`, `CloudflareStreamError` and `CloudflareStreamUploadError`. A name that is
     not exactly on the list is `Error`, so a class name computed from an email cannot print.
-  - **Build-owned code locations**: each `at ...` frame becomes `at <file URL>:<line>:<column>` only when the
-    file is inside this Worker's own bundle (the folder of the module that holds this code: `file:///bundle/`
-    in Cloudflare, the build's `dist/server/` locally), its path is letters, digits and `_ . / -` ending in `.js`
-    or `.mjs` (no query, fragment, `@`, other scheme, `..`, `eval` or `<anonymous>`), and line and column are
-    numbers. Function names are dropped (Cloudflare's source maps give them back); any other frame is dropped;
-    at most 20 per error. A frame from `eval` with a `sourceURL` (which can name any URL) never prints.
+  - **Build-owned code locations, read from V8's structured call sites, never from stack text.** An error's
+    message is printed inside its stack text, and once a message is reassigned no search can tell where the
+    original header ended, so the text is never parsed. `src/server/call-sites.ts` installs
+    `Error.prepareStackTrace` once (a `Symbol.for` marker) and is the first import of `src/server.ts`, so it is in
+    place before TanStack's and the app's other modules run. V8 calls it on an error's first `.stack` read; it
+    records each call site's script name, file name, line, column and eval and native flags, and returns V8's
+    default text, so `error.stack` reads as before. React DOM's server renderer sets its own hook while it builds
+    a component stack and puts the previous one back, so this one stays.
+    The root comes from the sanitizer's own call site. **On Cloudflare a module's script name is its bare
+    bundle path** (`assets/router-….js`, equal to its file name), so the root is empty and a frame prints as
+    `at assets/router-….js:9276:61`. In local workerd, Miniflare names it by a `file://` URL ending in `/` plus
+    the file name, and the root is that folder. Otherwise no frame prints, and the labels remain.
+    A frame prints as `at <root><file>:<line>:<column>` only when its file matches
+    `^[A-Za-z0-9_][A-Za-z0-9_./-]*\.js$` with no `..`, its script name is exactly `<root><file>`, line and
+    column are positive integers, and it is neither eval nor native. Function names are dropped (Cloudflare's
+    source maps give them back). At most 20 frames a link and 100 in all, the root cause's first. A stack replaced
+    with text, or a message reassigned after the error was made, cannot become a frame. Cloudflare's naming:
+    an edge preview of a two-module Worker showed `getFileName()` and `getScriptNameOrSourceURL()` both
+    `assets/inner-….js` (Projects thread probe, 2026-11-30; the jessewalberg.com template, #133, proved the same
+    reporter on Cloudflare).
 
   Its name is the root cause's label; its message the labels as a chain (`HTTPError <- TypeError`), led by the
   route word and tag when the code logging it knows them (`serve()` does: `health UnhandledError: TypeError <-
@@ -218,6 +242,24 @@ carries the same request ID in `X-Request-ID`.
   read 2026-11-30, modified 2026-09-30; [Issues](https://developers.cloudflare.com/workers/observability/issues/),
   modified 2026-10-12). Two faults at different lines therefore stay apart, while what users typed, URLs and
   tokens in messages stay out.
+- **The app's own log lines** (each `console.*` call in code that runs on the server, at every level: `log`,
+  `info`, `debug`, `warn`, `error`) carry only what an allowlist names. Each argument is one of:
+  - fixed text: a string literal, or a template literal with no expression;
+  - an `Error` value, at `error` and `warn` only (the wrapper reduces it as above; `log` and `info` are not
+    reduced): a variable named `error`, `err` or ending in `Error`, or `safeError(...)`;
+  - one of these names, and nothing else: `videoId` (a Stream video id, checked by `isValidStreamVideoId`),
+    `video.id`, `video.cloudflare_video_id` and `videoRowId` (a video row's id), `event.id` and `event.type`
+    (a Stripe event, from a signed request), and `streamState` (Stream's state reduced to its fixed list:
+    `queued`, `inprogress`, `ready`, `error`, `pendingupload`, `downloading` or `other`).
+
+  So no line carries an error's message or stack, a vendor's object or text (Stream's `errorReasonText`, for
+  one), a value from the request (header, user agent, address, query, body field, a subscription tier sent by
+  the app), a person's email, name or user ID, a count or an object. The login and sign-up handlers log
+  Supabase Auth's refusal (only under `vite dev`) at warn level as fixed text, because a wrong password is not
+  a server error and opens no Issue; the request record counts it by its 401 or 400. `bun run lint` holds this
+  (`eslint.config.mjs`, rule `local/server-log-allowlist`, server files): any other argument fails. The request
+  record's two lines in `observability.ts` are the one exception, marked in place; their fields are allowlisted
+  by `write()` and checked by `check:records`.
 - **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
   route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
   ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
@@ -228,10 +270,23 @@ dataset, and the built Worker, run locally in Miniflare with every outbound requ
 allowlisted record and one data point per request while the requests carry an email, a query, a cookie, a
 token and an address. It then copies the build into `dist/check-faults/`, plants faults in the copy's health
 handler and Worker entry (two different classes at two lines, causes, loops, a bad name, a class name computed
-from an email, frames from an `eval` `sourceURL` and other foreign places, a `DOMException`, a throwing getter, all
-carrying an email, a URL with a query and a 40-character token in their messages), and requires that each fault
-leaves exactly one error-level line, the sanitized `Error` with its classes and code locations, a warn-level record,
-and no planted text in any console line, record or answer.
+from an email, an `eval` `sourceURL`, a stack replaced with text, a message reassigned to look like a frame, an
+`.mjs` module, a hook set and restored by other code, a chain past 16 links, a `DOMException`, a throwing getter,
+two errors from a streamed body, all carrying an email, a URL with a query and a 40-character token in their
+messages), and requires that each fault leaves exactly one error-level line, the sanitized `Error` with its
+classes and build-owned code locations, a warn-level record, and no planted text in any console line, record or
+answer. Every fault runs twice: once as Miniflare names modules (`file://` URLs), and once with each module given
+`//# sourceURL=<bundle path>`, so every call site names its module bare, as on Cloudflare. A sanitizer that
+parses stack text, or expects `file://`, keeps no frame in the second run and fails.
+It also plants text behind the app's own log lines: Supabase Auth refusing a login and a sign-up with a message
+that carries an email, a URL with a query and a 40-character token (answered inside the check, never sent), a
+throw carrying it in the Stripe price check, and a user agent carrying it on the mobile API. No console line or
+record may carry it (the sign-up answer repeats Supabase's message to the visitor, as before), the Stripe price
+failure leaves its one error-level line, a refused login or sign-up leaves none, and the user-agent line stays a
+warning without the agent. Two authenticated paths run against in-process stand-ins for Supabase and Stream
+(`stream.invalid`): a mobile and an admin video request whose Stream answer carries `errorReasonText` with the
+planted text, and a mobile checkout sending `{"tier":"tier1","upgradeFromTier":"tier2"}`. No line may carry the
+planted text or a tier value.
 Build a non-production stage with a dummy Supabase URL first:
 
 ```bash

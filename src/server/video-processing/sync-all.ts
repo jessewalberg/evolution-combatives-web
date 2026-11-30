@@ -97,7 +97,7 @@ export async function POST({ request }: { request: Request }) {
             try {
                 results.checked++
 
-                console.log(`Checking video ${video.title} (${video.id}) with Cloudflare ID: ${video.cloudflare_video_id}`)
+                console.log('Checking video, id and Cloudflare id:', video.id, video.cloudflare_video_id)
 
                 // Import cloudflareStreamService inside the function to avoid environment variable issues
                 const { cloudflareStreamService } = await import('@/src/services/cloudflare-stream')
@@ -154,7 +154,7 @@ export async function POST({ request }: { request: Request }) {
                 }
 
             } catch (error) {
-                console.error(`Error checking video ${video.title} (${video.id}):`, error)
+                console.error('Error checking video:', video.id, error)
                 results.errors++
                 results.details.push({
                     videoId: video.id,
@@ -299,7 +299,7 @@ export async function POST({ request }: { request: Request }) {
                     break
                 }
                 lastDone = video.id
-                console.error(`Error reading duration for ${video.title} (${video.id}):`, error)
+                console.error('Error reading duration for video:', video.id, error)
                 results.errors++
                 results.details.push({
                     videoId: video.id,
@@ -339,12 +339,8 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        console.log(`Sync results: checked ${results.checked}, updated ${results.updated}, errors ${results.errors}`)
-
-        // Log detailed error information
-        if (results.errors > 0) {
-            console.log('Error details:', results.details.filter(d => d.error))
-        }
+        // Counts and per-video errors stay in the answer; each failed video already logged its id above.
+        console.log('Sync finished')
 
         return json({
             success: true,

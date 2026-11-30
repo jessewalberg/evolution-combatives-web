@@ -178,11 +178,8 @@ export const formatPostgrestErrorMessage = (error: PostgrestError): string => {
 export const handleSupabaseError = (error: unknown, context?: string): EvolutionCombativesError => {
     // Log error in development
     if (process.env.NODE_ENV === 'development') {
-        console.error('Supabase error:', {
-            error,
-            context,
-            timestamp: new Date().toISOString(),
-        })
+        // The Error as its own argument, so the console wrapper reduces it (README.md).
+        console.error('Supabase error:', error)
     }
 
     const message = formatErrorMessage(error)

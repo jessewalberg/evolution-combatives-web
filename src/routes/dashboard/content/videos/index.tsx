@@ -208,6 +208,8 @@ function VideoLibraryPage() {
             if (r.thumbnailsRemaining > 0) left.push(`${r.thumbnailsRemaining} published ${r.thumbnailsRemaining === 1 ? 'video' : 'videos'} still without a thumbnail.`)
             if (r.durationCursor || r.durationsPaused || r.thumbnailsRemaining > 0) left.push('Press Sync again to continue with the rest.')
             if (r.errors > 0) {
+                // Browser only (a mutation's onSuccess): the admin reads these in their own console, as the toast says.
+                // eslint-disable-next-line local/server-log-allowlist
                 console.log('Sync errors:', r.details.filter((d: { error?: string }) => d.error))
                 toast.warning(`Sync ${r.durationsPaused ? 'paused' : 'completed'} with errors: ${summary}`, {
                     description: [`Checked ${r.checked} processing videos, ${r.errors} errors. Check console for details.`, ...left].join(' ')
@@ -227,19 +229,13 @@ function VideoLibraryPage() {
         }
     })
 
-    // Get videos data safely - debug the structure
-    const videosData = useMemo(() => {
-        console.log('Raw videosQuery.data:', videosQuery.data)
-        const data = videosQuery.data?.data || []
-        console.log('Processed videosData:', data)
-        return data
-    }, [videosQuery.data])
+    // Get videos data safely (these run during server rendering too, so they log nothing)
+    const videosData = useMemo(() => videosQuery.data?.data || [], [videosQuery.data])
 
-    const totalVideos = useMemo(() => {
-        const count = videosQuery.data?.totalCount || videosData.length || 0
-        console.log('Total videos count:', count)
-        return count
-    }, [videosQuery.data?.totalCount, videosData.length])
+    const totalVideos = useMemo(
+        () => videosQuery.data?.totalCount || videosData.length || 0,
+        [videosQuery.data?.totalCount, videosData.length]
+    )
 
     // Helper function to get category data for a video
     const getCategoryData = useCallback((categoryId: string) => {

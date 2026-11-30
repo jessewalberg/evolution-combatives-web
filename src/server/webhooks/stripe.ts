@@ -157,14 +157,15 @@ export async function POST({ request }: { request: Request }) {
     }
 
     try {
-        console.log(`Received Stripe webhook: ${event.type}, ID: ${event.id}`)
+        console.log('Received Stripe webhook (type, event):', event.type, event.id)
 
         if (event.type === 'checkout.session.completed') {
             const session = event.data.object as Stripe.Checkout.Session
             const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id
             if (!session.metadata?.userId || !customerId) throw new Error(`Checkout session ${session.id} missing customer or user`)
             await recordStripeCustomer(customerId, session.metadata.userId)
-            console.log(`Checkout completed for session ${session.id}`)
+            // The event id above names it; never the checkout session's id.
+            console.log('Checkout completed')
         } else if (RECONCILE_TYPES.has(event.type)) {
             const result = await reconcileStripeWebhookEvent(
                 event,
@@ -172,11 +173,11 @@ export async function POST({ request }: { request: Request }) {
                 createSupabaseEntitlementDb(),
             )
             if (result.retryable) {
-                console.error(`Stripe reconcile retryable failure ${result.status} for ${event.id}`)
+                console.error('Stripe reconcile retryable failure:', event.id)
                 return json({ error: 'Webhook handler failed' }, { status: 500 })
             }
         } else {
-            console.log(`Unhandled webhook event type: ${event.type}`)
+            console.log('Unhandled webhook event type:', event.type)
         }
 
         return json({ received: true })

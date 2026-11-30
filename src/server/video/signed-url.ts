@@ -5,7 +5,7 @@ import {
     SUBSCRIPTION_TIER_HIERARCHY,
     type SubscriptionTier 
 } from '@/src/lib/shared/constants/subscriptionTiers'
-import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
+import { CloudflareStreamError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
 import { getEffectiveTier } from '@/src/server/video/entitlement'
 
 function isValidTier(tier: unknown): tier is SubscriptionTier {
@@ -24,10 +24,8 @@ function getExpirationSeconds(tier: SubscriptionTier): number {
 async function validateBearerAuth(request: Request) {
     try {
         const authHeader = request.headers.get('Authorization')
-        console.log('🔐 Admin API Auth Debug:', {
-            hasAuthHeader: !!authHeader,
-            headerLength: authHeader?.length
-        })
+        // Nothing read from the header itself (README.md, Errors and request records).
+        console.log('🔐 Admin API auth check')
 
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
             return {
@@ -53,11 +51,7 @@ async function validateBearerAuth(request: Request) {
 
         const { data: { user }, error: userError } = await supabase.auth.getUser(token)
 
-        console.log('🔐 User Validation Result:', {
-            hasUser: !!user,
-            userId: user?.id,
-            hasError: !!userError
-        })
+        console.log('🔐 User validation done')
 
         if (userError || !user) {
             console.error('❌ User validation failed')
@@ -69,7 +63,7 @@ async function validateBearerAuth(request: Request) {
             }
         }
 
-        console.log('✅ User authenticated successfully:', user.id)
+        console.log('✅ User authenticated successfully')
         return { user, supabase }
     } catch (error) {
         console.error('Auth validation error:', error)
@@ -135,7 +129,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Deny access to unpublished videos
         if (!video.is_published) {
-            console.warn('🚫 Access denied - video not published:', { videoId })
+            console.warn('🚫 Access denied - video not published:', videoId)
             return json(
                 { error: 'Video not available' },
                 { status: 403 }
@@ -148,10 +142,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Authorization check: verify user's subscription tier >= video's required tier
         if (SUBSCRIPTION_TIER_HIERARCHY[userTier] < SUBSCRIPTION_TIER_HIERARCHY[requiredTier]) {
-            console.warn('🚫 Access denied - insufficient entitlement:', {
-                userId: user.id,
-                videoId
-            })
+            console.warn('🚫 Access denied - insufficient entitlement:', videoId)
             return json(
                 {
                     error: 'Subscription tier too low',
@@ -161,21 +152,15 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
-        console.log('🎥 Generating signed URL:', {
-            videoId,
-            format,
-            userId: user.id
-        })
+        // The Stream id passed isValidStreamVideoId above; the format is whatever the body sent, so it is not logged.
+        console.log('🎥 Generating signed URL:', videoId)
 
         // Verify video exists in Cloudflare Stream
         try {
             const streamDetails = await videoManagement.getVideoDetails(videoId)
-            console.log('🎥 Video exists in Cloudflare Stream:', {
-                videoId,
-                status: streamDetails.status,
-                duration: streamDetails.duration,
-                readyToStream: streamDetails.readyToStream
-            })
+            // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
+            const streamState = streamStateOf(streamDetails)
+            console.log('🎥 Video exists in Cloudflare Stream, state:', streamState)
         } catch (error) {
             console.error('❌ Video not found in Cloudflare Stream:', error)
             return json(
@@ -200,12 +185,7 @@ export async function POST({ request }: { request: Request }) {
             format as 'hls' | 'mp4'
         )
 
-        console.log('🎥 Generated signed URL for video:', {
-            videoId,
-            userId: user.id,
-            format,
-            tokenReplacesVideoId: !signedUrl.includes(`/${videoId}/`)
-        })
+        console.log('🎥 Generated signed URL for video:', videoId)
 
         // Get video metadata for additional info
         const videoDetails = await videoManagement.getVideoDetails(videoId)

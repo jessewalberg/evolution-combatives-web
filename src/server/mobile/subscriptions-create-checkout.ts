@@ -47,17 +47,10 @@ export async function POST({ request }: { request: Request }) {
     try {
         const requestBody = await request.json()
         const validatedData = CreateCheckoutSchema.parse(requestBody)
-        const { tier, successUrl, cancelUrl, upgradeFromTier, stripeSubscriptionId } = validatedData
+        const { tier, successUrl, cancelUrl, upgradeFromTier } = validatedData
 
-        console.log('💳 [Mobile Subscription API] Processing checkout request:', {
-            tier,
-            userId: user.id,
-            userEmail: user.email,
-            currentTier: profile.subscription_tier,
-            isUpgrade: !!upgradeFromTier,
-            upgradeFromTier,
-            hasStripeSubscriptionId: !!stripeSubscriptionId
-        });
+        // Fixed text only: the tiers are what the app sent in the body (README.md, "The app's own log lines").
+        console.log('💳 [Mobile Subscription API] Processing checkout request');
 
         // Validate tier hierarchy for upgrades
         if (upgradeFromTier) {
@@ -80,10 +73,7 @@ export async function POST({ request }: { request: Request }) {
         // Get or create Stripe customer
         const customer = await getOrCreateCustomer(user.email!, user.id)
 
-        console.log('👤 [Mobile Subscription API] Stripe customer:', {
-            customerId: customer.id,
-            userEmail: user.email
-        });
+        console.log('👤 [Mobile Subscription API] Stripe customer ready');
 
         const priceEnvName = tier === 'tier1' || tier === 'tier2' || tier === 'tier3'
             ? STRIPE_PRICE_ENV[tier]
@@ -108,13 +98,8 @@ export async function POST({ request }: { request: Request }) {
             cancelUrl: cancelUrl || `evolutioncombatives://subscription/cancel`,
         })
 
-        console.log('✅ [Mobile Subscription API] Stripe checkout session created:', {
-            sessionId: session.id,
-            url: session.url,
-            tier,
-            amount: session.amount_total,
-            currency: session.currency
-        });
+        // Fixed text only: never the session's id or URL (it opens that member's checkout), nor the tier sent.
+        console.log('✅ [Mobile Subscription API] Stripe checkout session created');
 
         const response = {
             success: true,
@@ -128,7 +113,7 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        console.log('✅ [Mobile Subscription API] Successfully created checkout session for user:', user.email);
+        console.log('✅ [Mobile Subscription API] Successfully created checkout session');
 
         return json(response)
 

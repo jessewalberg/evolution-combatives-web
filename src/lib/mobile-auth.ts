@@ -12,7 +12,8 @@ type MobileAuthSuccess = { user: User; supabase: SupabaseClient }
 type MobileAuthError = { error: Response }
 export type MobileAuthResult = MobileAuthSuccess | MobileAuthError
 
-export async function validateMobileAppAuth(request: Request, label = 'Mobile API'): Promise<MobileAuthResult> {
+// `_label` names the caller; no longer logged (README.md, "The app's own log lines"), kept so callers need not change.
+export async function validateMobileAppAuth(request: Request, _label = 'Mobile API'): Promise<MobileAuthResult> {
     try {
         const authHeader = request.headers.get('Authorization')
         const mobileClient = request.headers.get('X-Mobile-Client')
@@ -29,10 +30,8 @@ export async function validateMobileAppAuth(request: Request, label = 'Mobile AP
 
         // Verify this is actually a mobile client request
         if (!mobileClient || !userAgent?.includes('EvolutionCombatives-Mobile')) {
-            console.warn(`🚨 [${label}] Non-mobile client accessing mobile endpoint:`, {
-                mobileClient,
-                userAgent
-            })
+            // Never the header values: a user agent is whatever the caller sends (README.md).
+            console.warn('🚨 Non-mobile client accessing mobile endpoint')
             // Allow it but log the warning
         }
 
@@ -52,7 +51,7 @@ export async function validateMobileAppAuth(request: Request, label = 'Mobile AP
         const { data: { user }, error: userError } = await supabase.auth.getUser(token)
 
         if (userError || !user) {
-            console.error(`❌ [${label}] User validation failed:`, userError)
+            console.error('❌ Mobile user validation failed:', userError)
             return {
                 error: json(
                     { success: false, error: 'Invalid authentication token' },
@@ -63,7 +62,7 @@ export async function validateMobileAppAuth(request: Request, label = 'Mobile AP
 
         return { user, supabase }
     } catch (error) {
-        console.error(`[${label}] Auth validation error:`, error)
+        console.error('Mobile auth validation error:', error)
         return {
             error: json(
                 { success: false, error: 'Authentication failed' },
