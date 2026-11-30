@@ -65,6 +65,8 @@ export default defineConfig([
             'no-case-declarations': 'off',
             // Deliberate casts bridging the stale shared Database types
             '@typescript-eslint/no-explicit-any': 'warn',
+            // A thrown value is always an Error (docs/visitor-errors.md); throw redirect() and notFound() stay allowed.
+            'no-throw-literal': 'error',
         },
     },
     {

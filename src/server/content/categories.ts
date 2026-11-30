@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { contentQueries, contentMutations } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import type { CategoryInsert } from '@/src/lib/shared/types/database'
@@ -17,7 +18,7 @@ export async function GET() {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )
@@ -64,7 +65,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to create category'
+                error: shownText(error, 'Failed to create category')
             },
             { status: 500 }
         )

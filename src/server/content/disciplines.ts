@@ -1,6 +1,7 @@
 import { contentQueries, contentMutations } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import type { DisciplineInsert } from '@/src/lib/shared/types/database'
 
 export async function GET() {
@@ -17,7 +18,7 @@ export async function GET() {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )
@@ -63,7 +64,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to create discipline'
+                error: shownText(error, 'Failed to create discipline')
             },
             { status: 500 }
         )

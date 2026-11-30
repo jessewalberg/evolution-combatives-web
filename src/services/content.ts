@@ -10,6 +10,7 @@ import {
     createAdminClient
 } from '../lib/supabase'
 import { escapeLikePattern, buildOrIlikeFilter } from '../lib/postgrest-escape'
+import { shown } from '../lib/shown-error'
 import {
     VIDEO_ALLOWED_UPDATE_FIELDS,
     filterAllowedFields,
@@ -547,7 +548,7 @@ export const contentMutations = {
         }
 
         if (categories && categories.length > 0) {
-            throw new Error('Cannot delete discipline with existing categories. Please remove all categories first.')
+            throw shown(new Error('Cannot delete discipline with existing categories. Please remove all categories first.'))
         }
 
         // Delete the discipline
@@ -642,7 +643,7 @@ export const contentMutations = {
         }
 
         if (videos && videos.length > 0) {
-            throw new Error('Cannot delete category with existing videos. Please move or delete all videos first.')
+            throw shown(new Error('Cannot delete category with existing videos. Please move or delete all videos first.'))
         }
 
         // Delete the category

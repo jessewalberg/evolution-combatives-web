@@ -5,6 +5,7 @@ import { routeTree } from './routeTree.gen'
 import { createQueryClient } from './lib/query-client'
 import { DefaultCatchBoundary } from './components/router/DefaultCatchBoundary'
 import { NotFound } from './components/router/NotFound'
+import { guardRouteErrors } from './lib/visitor-error'
 
 export function getRouter() {
     const queryClient = createQueryClient()
@@ -15,10 +16,14 @@ export function getRouter() {
             queryClient,
         },
         defaultPreload: 'intent',
+        // Fixed text, never the error's own (docs/visitor-errors.md).
         defaultErrorComponent: DefaultCatchBoundary,
         defaultNotFoundComponent: () => <NotFound />,
         scrollRestoration: true,
     })
+
+    // A route's failure that is not an Error becomes the fixed Error (docs/visitor-errors.md).
+    guardRouteErrors(router)
 
     setupRouterSsrQueryIntegration({ router, queryClient })
 

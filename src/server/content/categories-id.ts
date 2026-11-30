@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { contentQueries, contentMutations } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 import type { CategoryUpdate } from '@/src/lib/shared/types/database'
@@ -29,7 +30,7 @@ export async function GET(
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to fetch category'
+                error: shownText(error, 'Failed to fetch category')
             },
             { status: 500 }
         )
@@ -69,7 +70,7 @@ export async function PUT(
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to update category'
+                error: shownText(error, 'Failed to update category')
             },
             { status: 500 }
         )
@@ -92,7 +93,7 @@ export async function DELETE(
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Failed to delete category'
+                error: shownText(error, 'Failed to delete category')
             },
             { status: 500 }
         )

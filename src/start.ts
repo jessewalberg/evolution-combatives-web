@@ -14,6 +14,7 @@ import { checkRateLimit, getClientIP, rateLimitResponse } from './lib/rate-limit
 import { isSecureRequest } from './lib/csrf-protection'
 import { json } from './lib/http'
 import { assertStripePriceIdsConfigured } from './lib/stripe-price-config'
+import { visitorErrorAdapter, visitorFailures } from './lib/visitor-error'
 import type { AdminRole } from 'shared/types/database'
 
 // Route configuration
@@ -73,7 +74,9 @@ export function isPublicRoute(pathname: string): boolean {
     return ROUTE_CONFIG.public.some(route => {
         if (route === pathname) return true
         if (route.endsWith('*')) {
-            return pathname.startsWith(route.slice(0, -1))
+            // A whole path segment: `/assets*` covers `/assets` and `/assets/…`, never `/assets-admin` (#30).
+            const prefix = route.slice(0, -1)
+            return pathname === prefix || pathname.startsWith(`${prefix}/`)
         }
         return false
     })
@@ -361,5 +364,10 @@ export const startInstance = createStart(() => {
             apiMethodGuardMiddleware,
             authGuardMiddleware,
         ],
+        // The one place an error's text is kept from visitors: every Error in a page's dehydrated state or a
+        // server-function answer is replaced with a fixed one (docs/visitor-errors.md).
+        serializationAdapters: [visitorErrorAdapter],
+        // A server function's failure that is not an Error leaves only as the fixed Error.
+        functionMiddleware: [visitorFailures],
     }
 })

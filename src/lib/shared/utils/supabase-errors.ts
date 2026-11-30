@@ -7,6 +7,10 @@
  */
 
 import type { AuthError, PostgrestError } from '@supabase/supabase-js'
+import { shown } from '../../shown-error'
+
+/** The one message for a failure this file has no fixed text for (docs/visitor-errors.md). */
+const UNEXPECTED = 'An unexpected error occurred. Please try again.'
 
 /**
  * Supabase error types
@@ -78,7 +82,8 @@ export const isNetworkError = (error: unknown): boolean => {
 }
 
 /**
- * Format error message for user display
+ * Format error message for user display: always fixed text written here, never the library's own
+ * message, which can quote what was typed or a URL (docs/visitor-errors.md).
  */
 export const formatErrorMessage = (error: unknown): string => {
     // Check custom errors before Postgrest shape matching - EvolutionCombativesError
@@ -99,11 +104,7 @@ export const formatErrorMessage = (error: unknown): string => {
         return 'Network connection error. Please check your internet connection and try again.'
     }
 
-    if (error instanceof Error) {
-        return error.message
-    }
-
-    return 'An unexpected error occurred. Please try again.'
+    return UNEXPECTED
 }
 
 /**
@@ -133,7 +134,7 @@ export const formatAuthErrorMessage = (error: AuthError): string => {
             return 'An account with this email already exists. Try signing in instead.'
 
         default:
-            return error.message || 'Authentication error occurred.'
+            return 'Authentication error occurred.'
     }
 }
 
@@ -164,10 +165,6 @@ export const formatPostgrestErrorMessage = (error: PostgrestError): string => {
             return 'Database connection failed. Please try again.'
 
         default:
-            // For development, show detailed error. For production, show generic message
-            if (process.env.NODE_ENV === 'development') {
-                return `Database error (${error.code}): ${error.message}`
-            }
             return 'A database error occurred. Please try again or contact support if the problem persists.'
     }
 }
@@ -175,7 +172,11 @@ export const formatPostgrestErrorMessage = (error: PostgrestError): string => {
 /**
  * Handle Supabase errors with logging and formatting
  */
-export const handleSupabaseError = (error: unknown, context?: string): EvolutionCombativesError => {
+// Its message is formatErrorMessage's, fixed text written in this file, so an answer may carry it (shownText).
+export const handleSupabaseError = (error: unknown, context?: string): EvolutionCombativesError =>
+    shown(buildSupabaseError(error, context))
+
+const buildSupabaseError = (error: unknown, context?: string): EvolutionCombativesError => {
     // Log error in development
     if (process.env.NODE_ENV === 'development') {
         // The Error as its own argument, so the console wrapper reduces it (README.md).

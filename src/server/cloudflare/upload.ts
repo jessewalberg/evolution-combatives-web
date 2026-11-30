@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http'
+import { shownText } from '@/src/lib/shown-error'
 import { hasPermission, validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
@@ -100,7 +101,7 @@ export async function POST({ request }: { request: Request }) {
     } catch (error) {
         if (error instanceof CloudflareStreamError && (error.code === 400 || error.code === 503)) {
             return json(
-                { success: false, error: error.message },
+                { success: false, error: shownText(error, 'Cloudflare Stream request failed') },
                 { status: error.code }
             )
         }
@@ -108,7 +109,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

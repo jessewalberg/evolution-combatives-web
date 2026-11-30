@@ -1,4 +1,5 @@
 import { json } from '@/src/lib/http';
+import { shownText } from '@/src/lib/shown-error';
 import { createAdminClient } from '@/src/lib/supabase';
 import { handleSupabaseError } from '@/src/lib/shared/utils/supabase-errors';
 import { validateApiAuthWithSession } from '@/src/lib/api-auth';
@@ -138,13 +139,13 @@ export async function POST({ request }: { request: Request }) {
 
                         if (error) {
                             results.failed++
-                            results.errors.push(`Video ${videoId}: ${handleSupabaseError(error)}`)
+                            results.errors.push(`Video ${videoId}: ${handleSupabaseError(error).message}`)
                         } else {
                             results.processed++
                         }
                     } catch (error) {
                         results.failed++
-                        results.errors.push(`Video ${videoId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+                        results.errors.push(`Video ${videoId}: ${shownText(error, 'Unknown error')}`)
                     }
                 }
 
@@ -175,13 +176,13 @@ export async function POST({ request }: { request: Request }) {
 
                         if (error) {
                             deleteResults.failed++
-                            deleteResults.errors.push(`Video ${videoId}: ${handleSupabaseError(error)}`)
+                            deleteResults.errors.push(`Video ${videoId}: ${handleSupabaseError(error).message}`)
                         } else {
                             deleteResults.processed++
                         }
                     } catch (error) {
                         deleteResults.failed++
-                        deleteResults.errors.push(`Video ${videoId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+                        deleteResults.errors.push(`Video ${videoId}: ${shownText(error, 'Unknown error')}`)
                     }
                 }
 
@@ -254,7 +255,7 @@ export async function POST({ request }: { request: Request }) {
         return json(
             {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: shownText(error, 'Unknown error')
             },
             { status: 500 }
         )

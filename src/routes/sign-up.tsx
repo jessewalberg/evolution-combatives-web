@@ -18,6 +18,7 @@ import { Input } from '@/src/components/ui/input'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 import { getSafeRedirectUrl } from '@/src/lib/utils'
+import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Icons
 import { Shield, Eye, EyeOff, AlertTriangle } from 'lucide-react'
@@ -129,8 +130,9 @@ function SignUpPage() {
                         message: 'An account with this email already exists. Please sign in instead.'
                     })
                 } else {
+                    // Fixed text per Supabase Auth error code, never its message (src/lib/auth-error-text.ts).
                     setError('root', {
-                        message: authError.message
+                        message: authErrorText(authError, 'Registration failed. Please try again.')
                     })
                 }
                 return
