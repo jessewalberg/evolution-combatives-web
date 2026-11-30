@@ -169,6 +169,12 @@ Server errors go to Cloudflare [Workers Issues](https://developers.cloudflare.co
 block in `wrangler.jsonc` (production, staging, preview) sets `observability.issues.enabled`, because Wrangler
 does not carry `observability` into an env block, and a deploy whose config leaves it out turns Issues off.
 Invocation logs are off in every block: they hold each request's URL.
+Traces are off in every block (`observability.traces.enabled: false`, as in the jessewalberg.com template),
+because a trace's fetch span records each subrequest's `url.full`, `url.query` and `user_agent.original` and its
+handler span the request's URL and user agent, while Supabase's REST filters and Stripe's calls carry identifiers
+in their query strings ([Traces](https://developers.cloudflare.com/workers/observability/traces/), modified
+2026-11-12, and [Spans and attributes](https://developers.cloudflare.com/workers/observability/traces/spans-and-attributes/),
+modified 2026-10-16; both read 2026-11-30).
 
 The Worker entry (`src/server.ts`) wraps TanStack Start's handler in one boundary
 (`src/server/observability.ts`) that writes **one record per request**, to the console and to Workers
@@ -218,6 +224,16 @@ carries the same request ID in `X-Request-ID`.
   read 2026-11-30, modified 2026-09-30; [Issues](https://developers.cloudflare.com/workers/observability/issues/),
   modified 2026-10-12). Two faults at different lines therefore stay apart, while what users typed, URLs and
   tokens in messages stay out.
+- **The app's own log lines** (each `console.*` call in code that runs on the server) carry fixed text, an
+  `Error` object (reduced as above) and content ids (a video, discipline or category id, a Stream video id, a
+  Stripe event's id and type), never an error's message or stack, a vendor's text, a value from the request
+  (header, user agent, address, query, body) or a person's email, name or user ID.
+  The login and sign-up handlers log Supabase Auth's refusal (only under `vite dev`) at warn level with its HTTP
+  status, because a wrong password is not a server error and opens no Issue; the request record counts it by its
+  401 or 400.
+  `bun run lint` holds this (`eslint.config.mjs`, server files): a `console.*` call whose arguments read `.message`
+  or `.stack`, build a string from a value (a template literal with a value, or `+`), or name a request or person
+  value fails.
 - **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
   route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
   ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
@@ -232,6 +248,12 @@ from an email, frames from an `eval` `sourceURL` and other foreign places, a `DO
 carrying an email, a URL with a query and a 40-character token in their messages), and requires that each fault
 leaves exactly one error-level line, the sanitized `Error` with its classes and code locations, a warn-level record,
 and no planted text in any console line, record or answer.
+It also plants text behind the app's own log lines: Supabase Auth refusing a login and a sign-up with a message
+that carries an email, a URL with a query and a 40-character token (answered inside the check, never sent), a
+throw carrying it in the Stripe price check, and a user agent carrying it on the mobile API. No console line or
+record may carry it (the sign-up answer repeats Supabase's message to the visitor, as before), the Stripe price
+failure leaves its one error-level line, a refused login or sign-up leaves none, and the user-agent line stays a
+warning without the agent.
 Build a non-production stage with a dummy Supabase URL first:
 
 ```bash
