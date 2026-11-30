@@ -232,8 +232,8 @@ carries the same request ID in `X-Request-ID`.
   status, because a wrong password is not a server error and opens no Issue; the request record counts it by its
   401 or 400.
   `bun run lint` holds this (`eslint.config.mjs`, server files): a `console.*` call whose arguments read `.message`
-  or `.stack`, build a string from a value (a template literal with a value, or `+`), or name a request or person
-  value fails.
+  or `.stack`, build a string from a value (a template literal with a value, or `+`), name a request or person
+  value, or put an error inside an object (the wrapper reduces an `Error` passed as its own argument) fails.
 - **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
   route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
   ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
