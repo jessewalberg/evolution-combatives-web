@@ -343,7 +343,8 @@ const stripePriceMiddleware = createMiddleware({ type: 'request' }).server(
         try {
             assertStripePriceIdsConfigured(new URL(request.url).hostname)
         } catch (error) {
-            console.error(error instanceof Error ? error.message : error)
+            // The Error itself, so the logged line keeps its class and code location, not its text.
+            console.error('Stripe price configuration is invalid:', error)
             return json({ error: 'Stripe price configuration is invalid' }, { status: 500 })
         }
         return next()

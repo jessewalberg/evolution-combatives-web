@@ -24,10 +24,8 @@ function getExpirationSeconds(tier: SubscriptionTier): number {
 async function validateBearerAuth(request: Request) {
     try {
         const authHeader = request.headers.get('Authorization')
-        console.log('🔐 Admin API Auth Debug:', {
-            hasAuthHeader: !!authHeader,
-            headerLength: authHeader?.length
-        })
+        // Nothing read from the header itself (README.md, Errors and request records).
+        console.log('🔐 Admin API auth check')
 
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
             return {
@@ -55,7 +53,6 @@ async function validateBearerAuth(request: Request) {
 
         console.log('🔐 User Validation Result:', {
             hasUser: !!user,
-            userId: user?.id,
             hasError: !!userError
         })
 
@@ -69,7 +66,7 @@ async function validateBearerAuth(request: Request) {
             }
         }
 
-        console.log('✅ User authenticated successfully:', user.id)
+        console.log('✅ User authenticated successfully')
         return { user, supabase }
     } catch (error) {
         console.error('Auth validation error:', error)
@@ -148,10 +145,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Authorization check: verify user's subscription tier >= video's required tier
         if (SUBSCRIPTION_TIER_HIERARCHY[userTier] < SUBSCRIPTION_TIER_HIERARCHY[requiredTier]) {
-            console.warn('🚫 Access denied - insufficient entitlement:', {
-                userId: user.id,
-                videoId
-            })
+            console.warn('🚫 Access denied - insufficient entitlement:', { videoId })
             return json(
                 {
                     error: 'Subscription tier too low',
@@ -161,11 +155,8 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
-        console.log('🎥 Generating signed URL:', {
-            videoId,
-            format,
-            userId: user.id
-        })
+        // The Stream id passed isValidStreamVideoId above; the format is whatever the body sent, so it is not logged.
+        console.log('🎥 Generating signed URL:', { videoId })
 
         // Verify video exists in Cloudflare Stream
         try {
@@ -200,12 +191,8 @@ export async function POST({ request }: { request: Request }) {
             format as 'hls' | 'mp4'
         )
 
-        console.log('🎥 Generated signed URL for video:', {
-            videoId,
-            userId: user.id,
-            format,
-            tokenReplacesVideoId: !signedUrl.includes(`/${videoId}/`)
-        })
+        const tokenReplacesVideoId = !signedUrl.includes(`/${videoId}/`)
+        console.log('🎥 Generated signed URL for video:', { videoId, tokenReplacesVideoId })
 
         // Get video metadata for additional info
         const videoDetails = await videoManagement.getVideoDetails(videoId)

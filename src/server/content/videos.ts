@@ -25,7 +25,8 @@ export async function GET({ request }: { request: Request }) {
             orderDirection: 'desc' as const
         }
 
-        console.log('Fetching videos with filters:', filters, 'pagination:', pagination)
+        // Never the filters: they hold what was typed into the search box.
+        console.log('Fetching videos, pagination:', pagination)
         const result = await contentQueries.fetchVideos(filters, pagination)
         console.log('Videos fetch result:', { totalCount: result.totalCount, dataLength: result.data?.length })
         return json({ success: true, data: result })
@@ -52,9 +53,9 @@ export async function POST({ request }: { request: Request }) {
 
         switch (action) {
             case 'create':
-                console.log('Creating video - received data:', data.videoData)
+                console.log('Creating video')
                 const video = await contentMutations.createVideo(data.videoData)
-                console.log('Video created successfully:', video)
+                console.log('Video created successfully:', video.id)
                 return json({ success: true, data: video })
 
             case 'update':
@@ -68,8 +69,8 @@ export async function POST({ request }: { request: Request }) {
                 )
         }
     } catch (error) {
+        // The Error carries its code locations; its raw stack would repeat its message.
         console.error('Content API error:', error)
-        console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace')
         return json(
             {
                 success: false,

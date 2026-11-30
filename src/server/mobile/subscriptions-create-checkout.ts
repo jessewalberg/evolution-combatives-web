@@ -51,8 +51,6 @@ export async function POST({ request }: { request: Request }) {
 
         console.log('💳 [Mobile Subscription API] Processing checkout request:', {
             tier,
-            userId: user.id,
-            userEmail: user.email,
             currentTier: profile.subscription_tier,
             isUpgrade: !!upgradeFromTier,
             upgradeFromTier,
@@ -80,10 +78,7 @@ export async function POST({ request }: { request: Request }) {
         // Get or create Stripe customer
         const customer = await getOrCreateCustomer(user.email!, user.id)
 
-        console.log('👤 [Mobile Subscription API] Stripe customer:', {
-            customerId: customer.id,
-            userEmail: user.email
-        });
+        console.log('👤 [Mobile Subscription API] Stripe customer ready');
 
         const priceEnvName = tier === 'tier1' || tier === 'tier2' || tier === 'tier3'
             ? STRIPE_PRICE_ENV[tier]
@@ -108,9 +103,8 @@ export async function POST({ request }: { request: Request }) {
             cancelUrl: cancelUrl || `evolutioncombatives://subscription/cancel`,
         })
 
+        // Never the session's id or URL: the URL opens that member's checkout.
         console.log('✅ [Mobile Subscription API] Stripe checkout session created:', {
-            sessionId: session.id,
-            url: session.url,
             tier,
             amount: session.amount_total,
             currency: session.currency
@@ -128,7 +122,7 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        console.log('✅ [Mobile Subscription API] Successfully created checkout session for user:', user.email);
+        console.log('✅ [Mobile Subscription API] Successfully created checkout session');
 
         return json(response)
 

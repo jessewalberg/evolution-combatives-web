@@ -83,7 +83,8 @@ export async function POST({ request }: { request: Request }) {
         }
 
         const video = videos[0]
-        console.log(`Updating video ${video.title} (${video.id}) status from ${video.processing_status} to ${updateData.processing_status}`)
+        // processing_status was checked against the fixed list above.
+        console.log('Updating video status (id, from, to):', video.id, video.processing_status, updateData.processing_status)
 
         // Update video status
         const filteredUpdateData = filterAllowedFields(
@@ -111,7 +112,7 @@ export async function POST({ request }: { request: Request }) {
 
         if (filteredUpdateData.processing_status === 'ready') await tryStoreVideoThumbnail(supabase, video.id)
 
-        console.log(`Successfully updated video ${video.title} status to ${updateData.processing_status}`)
+        console.log('Successfully updated video status (id, to):', video.id, updateData.processing_status)
 
         return json({
             success: true,

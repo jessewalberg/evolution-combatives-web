@@ -95,10 +95,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Authorization check: verify user's subscription tier >= video's required tier
         if (SUBSCRIPTION_TIER_HIERARCHY[userTier] < SUBSCRIPTION_TIER_HIERARCHY[requiredTier]) {
-            console.warn('🚫 [Mobile API] Access denied - insufficient entitlement:', {
-                userId: user.id,
-                videoId
-            })
+            console.warn('🚫 [Mobile API] Access denied - insufficient entitlement:', { videoId })
             return json(
                 {
                     success: false,
@@ -109,11 +106,8 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
-        console.log('🎥 [Mobile API] Generating signed URL:', {
-            videoId,
-            format,
-            userId: user.id
-        })
+        // The Stream id passed isValidStreamVideoId above; the format is whatever the body sent, so it is not logged.
+        console.log('🎥 [Mobile API] Generating signed URL:', { videoId })
 
         // Verify video exists in Cloudflare Stream
         try {
@@ -149,12 +143,8 @@ export async function POST({ request }: { request: Request }) {
             format as 'hls' | 'mp4'
         )
 
-        console.log('🎥 [Mobile API] Generated signed URL for video:', {
-            videoId,
-            userId: user.id,
-            format,
-            tokenReplacesVideoId: !signedUrl.includes(`/${videoId}/`)
-        })
+        const tokenReplacesVideoId = !signedUrl.includes(`/${videoId}/`)
+        console.log('🎥 [Mobile API] Generated signed URL for video:', { videoId, tokenReplacesVideoId })
 
         // Get video metadata for additional info
         const videoDetails = await videoManagement.getVideoDetails(videoId)
@@ -175,7 +165,7 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        console.log('✅ [Mobile API] Successfully generated video response for user:', user.id);
+        console.log('✅ [Mobile API] Successfully generated video response');
 
         return json(response)
 

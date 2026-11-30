@@ -18,7 +18,8 @@ export async function GET({ params }: { request: Request; params: { id: string }
             )
         }
 
-        console.log('Fetching video by ID:', videoId)
+        // The id from the path is a request value; the row's own id is logged once it is found.
+        console.log('Fetching video by ID')
         const video = await contentQueries.fetchVideoById(videoId)
 
         if (!video) {
@@ -28,7 +29,7 @@ export async function GET({ params }: { request: Request; params: { id: string }
             )
         }
 
-        console.log('Video fetch result:', video.id, video.title)
+        console.log('Video fetch result:', video.id)
         return json({ success: true, data: video })
     } catch (error) {
         console.error('Video by ID GET API error:', error)

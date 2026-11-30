@@ -44,9 +44,10 @@ export async function POST({ request }: { request: Request }) {
         })
 
         if (authError || !authData.user) {
-            // Log failed attempt for development
+            // Log failed attempt for development: its HTTP status, never Supabase's message (it can
+            // quote what was typed). A wrong password is not a server error (README.md).
             if (process.env.NODE_ENV === 'development') {
-                console.error('Login auth error:', authError?.message)
+                console.warn('Login auth error:', authError?.status ?? 'no user')
             }
 
             return json(

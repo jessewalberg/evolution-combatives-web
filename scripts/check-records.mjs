@@ -418,6 +418,9 @@ try {
 const everyLine = [...app.logs, ...broken.logs, ...(faulty?.logs ?? []), ...vendor.logs].map((l) => l.message).join('\n')
 const leakedAnywhere = [...PLANTED, TOKEN, 'token='].filter((s) => everyLine.includes(s))
 check('no console line carries a planted value', leakedAnywhere.length === 0, leakedAnywhere.join(', '))
+// Every outbound request was answered inside this process, and each named a reserved .invalid host.
+check('every outbound request named a .invalid host', outbound.length > 0 && outbound.every((h) => h.endsWith('.invalid')),
+    [...new Set(outbound)].join(', '))
 
 console.log(failures.length === 0 ? 'check-records: all passed' : `check-records: ${failures.length} failed`)
 process.exit(failures.length === 0 ? 0 : 1)

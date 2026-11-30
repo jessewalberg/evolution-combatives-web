@@ -137,7 +137,8 @@ async function withRetry<T>(
         return await operation()
     } catch (error) {
         if (retryCount >= RETRY_CONFIG.maxRetries) {
-            console.error(`${operationName} failed after ${RETRY_CONFIG.maxRetries} retries:`, error)
+            // Not operationName: it holds the state word from Stream's payload.
+            console.error('Stream webhook processing failed after retries:', RETRY_CONFIG.maxRetries, error)
             throw error
         }
 
@@ -146,7 +147,9 @@ async function withRetry<T>(
             RETRY_CONFIG.maxDelay
         )
 
-        console.warn(`${operationName} failed, retrying in ${delay}ms (attempt ${retryCount + 1}/${RETRY_CONFIG.maxRetries}):`, error)
+        const attempt = retryCount + 1
+        console.warn('Stream webhook processing failed, retrying (delay ms, attempt, of):', delay, attempt,
+            RETRY_CONFIG.maxRetries, error)
 
         await new Promise(resolve => setTimeout(resolve, delay))
         return withRetry(operation, operationName, retryCount + 1)

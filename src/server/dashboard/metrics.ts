@@ -11,7 +11,7 @@ export async function GET() {
         return authResult.error
     }
 
-    console.log('Dashboard metrics auth successful for user:', authResult.user.email)
+    console.log('Dashboard metrics auth successful')
 
     try {
         console.log('Creating admin client...')
