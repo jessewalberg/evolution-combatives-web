@@ -10,6 +10,8 @@
 //    Every fault runs twice: Miniflare's file:// module names, and Cloudflare's bare bundle paths.
 // 4. The app's own log lines: Supabase Auth's refusals (answered inside the check), a throw in the Stripe
 //    price check and a planted user agent leave no planted text in any console line or record.
+// 5. Signed-in paths against in-process Supabase and Stream stand-ins: Stream's errorReasonText (mobile and
+//    admin video) and a checkout's request-body tiers reach no line.
 // Build a non-production stage first:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -531,8 +533,98 @@ try {
     await vendor.mf.dispose()
 }
 
+// ---- 5. Authenticated paths: Stream's vendor text and a checkout's request-body tiers ----
+// A copy of the build whose Stream API host is stream.invalid, with Supabase and Stream answered here,
+// inside this process: a signed-in caller, a published video, an entitled member, and a Stream answer
+// whose status carries errorReasonText with the planted text (README.md, "The app's own log lines").
+const streamDist = resolve(root, 'dist/check-stream')
+rmSync(streamDist, { recursive: true, force: true })
+cpSync(dist, streamDist, { recursive: true })
+let streamHostReplaced = 0
+for (const f of readdirSync(streamDist, { recursive: true }).filter((f) => f.endsWith('.js'))) {
+    const path = resolve(streamDist, f)
+    const source = readFileSync(path, 'utf8')
+    if (!source.includes('https://api.cloudflare.com')) continue
+    writeFileSync(path, source.replaceAll('https://api.cloudflare.com', 'https://stream.invalid'))
+    streamHostReplaced += 1
+}
+check('Stream API host replaced by stream.invalid in a copy of the build', streamHostReplaced > 0, `${streamHostReplaced} files`)
+const STREAM_ID = 'a'.repeat(32)
+const served = { auth: 0, stream: 0 }
+const stand = await start({
+    SUPABASE_SERVICE_ROLE_KEY: 'standin', CLOUDFLARE_ACCOUNT_ID: 'standin', CLOUDFLARE_API_TOKEN: 'standin', CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'standin',
+}, streamDist, (request) => {
+    const url = new URL(request.url)
+    if (url.host === 'supabase.invalid') {
+        if (url.pathname === '/auth/v1/user') {
+            served.auth += 1
+            return Response.json({ id: '00000000-0000-4000-8000-000000000001', email: 'someone@example.com', aud: 'authenticated', role: 'authenticated' })
+        }
+        if (url.pathname === '/rest/v1/profiles') {
+            return Response.json({ id: '00000000-0000-4000-8000-000000000001', manual_tier: 'tier3', subscription_tier: 'tier3', admin_role: 'super_admin' })
+        }
+        if (url.pathname === '/rest/v1/subscriptions') return Response.json([])
+        if (url.pathname === '/rest/v1/videos') {
+            return Response.json({ id: '00000000-0000-4000-8000-000000000002', tier_required: 'none', is_published: true, cloudflare_video_id: STREAM_ID, title: 'Planted title' })
+        }
+    }
+    if (url.host === 'stream.invalid') {
+        served.stream += 1
+        return Response.json({ success: true, result: { uid: STREAM_ID, readyToStream: false, duration: 5,
+            status: { state: 'error', pctComplete: '0', errorReasonCode: 'ERR_PLANTED', errorReasonText: TEXT } } })
+    }
+    return undefined
+})
+const TIERS = ['tier1', 'tier2']
+async function vendorPath(name, path, init, expect) {
+    const seen = stand.logs.length
+    const before = { ...served }
+    const res = await stand.worker.fetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init })
+    const body = await res.text()
+    if (!res.headers.get('x-request-id')) {
+        console.log(`FAIL ${name}: the answer did not come from the local Worker (status ${res.status}); stopping`)
+        await stand.mf.dispose()
+        process.exit(1)
+    }
+    await new Promise((r) => setTimeout(r, 300))
+    const lines = stand.logs.slice(seen)
+    const own = lines.filter((l) => !(l.message.startsWith('{') && l.message.includes('"operation":"request"')) &&
+        !l.message.startsWith('AE_POINT ') && !l.message.startsWith('CHECK_ERROR '))
+    check(`${name}: the signed-in caller reached the stand-ins`, served.auth > before.auth && (!expect.stream || served.stream > before.stream),
+        `auth ${served.auth - before.auth}, stream ${served.stream - before.stream}, status ${res.status}`)
+    const leaked = leaksIn(lines.map((l) => l.message).join('\n'))
+    check(`${name}: no planted text in any console line or record`, leaked.length === 0, leaked.join(', '))
+    for (const l of lines.filter((l) => leaksIn(l.message).length)) console.log(`  leaked at ${l.level}: ${masked(l.message)}`)
+    if (expect.noTier) {
+        const tiered = own.filter((l) => TIERS.some((t) => l.message.includes(t)))
+        check(`${name}: no tier value in any line`, tiered.length === 0, tiered.map((l) => `${l.level}: ${masked(l.message)}`).join(' | '))
+    }
+    if (expect.state) {
+        const stated = own.filter((l) => l.message.includes('Video exists in Cloudflare Stream'))
+        check(`${name}: Stream's state is logged as a word from its fixed list`, stated.length === 1 &&
+            /Video exists in Cloudflare Stream.* error$/.test(stated[0].message.trim()), stated.map((l) => masked(l.message)).join(' | '))
+    }
+    return { res, body }
+}
+try {
+    await vendorPath('mobile video with Stream errorReasonText', '/api/mobile/video/signed-url', {
+        method: 'POST', body: JSON.stringify({ videoId: STREAM_ID }),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standin', 'x-mobile-client': '1', 'user-agent': 'EvolutionCombatives-Mobile' },
+    }, { stream: true, state: true })
+    await vendorPath('admin video with Stream errorReasonText', '/api/video/signed-url', {
+        method: 'POST', body: JSON.stringify({ videoId: STREAM_ID }),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standin', 'x-csrf-token': CSRF, cookie: `__Host-csrf-token=${CSRF}` },
+    }, { stream: true, state: true })
+    await vendorPath('mobile checkout with tier1 and upgradeFromTier tier2', '/api/mobile/subscriptions/create-checkout', {
+        method: 'POST', body: JSON.stringify({ tier: 'tier1', upgradeFromTier: 'tier2' }),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standin', 'x-mobile-client': '1', 'user-agent': 'EvolutionCombatives-Mobile' },
+    }, { noTier: true })
+} finally {
+    await stand.mf.dispose()
+}
+
 // No console line of any run, from the app or its libraries, may carry a planted value.
-const everyLine = [...app.logs, ...broken.logs, ...faultLogs, ...vendor.logs].map((l) => l.message).join('\n')
+const everyLine = [...app.logs, ...broken.logs, ...faultLogs, ...vendor.logs, ...stand.logs].map((l) => l.message).join('\n')
 const leakedAnywhere = [...PLANTED, TOKEN, 'token='].filter((s) => everyLine.includes(s))
 check('no console line carries a planted value', leakedAnywhere.length === 0, leakedAnywhere.join(', '))
 // Every outbound request was answered inside this process, and each named a reserved .invalid host.
