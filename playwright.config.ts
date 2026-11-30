@@ -50,6 +50,8 @@ export default defineConfig({
     env: {
       ...process.env,
       NODE_ENV: 'production',
+      // Proof builds carry no PostHog key; without this a build takes production's from wrangler.jsonc (docs/analytics.md).
+      VITE_POSTHOG_KEY: '',
     },
   },
   projects: [

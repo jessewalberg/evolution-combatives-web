@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import * as React from 'react'
-import { HeadContent, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRouteWithContext, useRouterState } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
@@ -9,7 +9,7 @@ import { ThemeProvider } from '@/src/providers/ThemeProvider'
 import { DefaultCatchBoundary } from '@/src/components/router/DefaultCatchBoundary'
 import { NotFound } from '@/src/components/router/NotFound'
 import appCss from '@/src/styles/app.css?url'
-import '@/src/lib/analytics-client'
+import { pageShown } from '@/src/lib/analytics'
 
 export interface RouterAppContext {
     queryClient: QueryClient
@@ -42,6 +42,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     React.useEffect(() => {
         document.documentElement.dataset.hydrated = 'true'
     }, [])
+
+    // A page view for each page shown; src/lib/analytics.ts sends only the public pages' (docs/analytics.md).
+    const shownPath = useRouterState({ select: (state) => state.resolvedLocation?.pathname })
+    React.useEffect(() => {
+        if (shownPath) pageShown(shownPath)
+    }, [shownPath])
 
     return (
         <html lang="en" suppressHydrationWarning>

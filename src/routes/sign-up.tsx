@@ -7,6 +7,8 @@
  */
 
 import { useState, useEffect } from 'react'
+import { AnalyticsControl } from '@/src/components/AnalyticsControl'
+import { trackSignUp } from '@/src/lib/analytics'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
@@ -142,6 +144,9 @@ function SignUpPage() {
                 setError('root', { message: 'Registration failed. Please try again.' })
                 return
             }
+
+            // The fixed sign-up event, no fields (docs/analytics.md).
+            trackSignUp()
 
             // Show success message
             toast.success('Account created!', {
@@ -356,6 +361,7 @@ function SignUpPage() {
                     <p className="text-xs text-muted-foreground/60">
                         © 2024 Evolution Combatives. All rights reserved.
                     </p>
+                    <AnalyticsControl />
                 </div>
             </div>
         </div>

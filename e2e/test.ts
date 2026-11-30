@@ -27,7 +27,18 @@ export const test = base.extend({
       if (options?.waitUntil !== 'commit') await waitForHydration(page)
       return response
     }
+    // A proof never reaches PostHog: its hosts and the app's /ingest proxy are blocked, and a test that asked for
+    // them fails (the build carries no key, so none should; docs/analytics.md).
+    const analytics: string[] = []
+    await page.route(
+      (url) => url.hostname.endsWith('posthog.com') || (isAppOrigin(url) && url.pathname.startsWith('/ingest')),
+      (route) => {
+        analytics.push(route.request().url())
+        return route.abort()
+      }
+    )
     await use(page)
+    expect(analytics, 'requests to PostHog or /ingest').toEqual([])
   },
 })
 

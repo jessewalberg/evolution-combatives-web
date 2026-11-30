@@ -41,8 +41,11 @@ export default defineConfig(({ mode }) => {
     const wranglerVars = loadWranglerViteVars(process.env.CLOUDFLARE_ENV)
     // CI supplies the checked-out commit; local builds resolve it from Git.
     const commitSha = process.env.COMMIT_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    // posthog-js's version, set (never copied) as $lib_version by the analytics allowlist (src/lib/analytics-events.ts).
+    const posthogVersion = (JSON.parse(readFileSync(resolve(process.cwd(), 'node_modules/posthog-js/package.json'), 'utf8')) as { version: string }).version
     const define: Record<string, string> = {
         __COMMIT_SHA__: JSON.stringify(commitSha),
+        __POSTHOG_JS_VERSION__: JSON.stringify(posthogVersion),
     }
     for (const [key, value] of Object.entries(wranglerVars)) {
         if (existingEnv[key] !== undefined) continue
