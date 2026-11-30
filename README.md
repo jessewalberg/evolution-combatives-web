@@ -181,15 +181,20 @@ carries the same request ID in `X-Request-ID`.
   answer, `UnhandledError` for a throw), the request ID, the stage (`APP_ENV`) and the release (the commit).
 - **Never collected:** the URL, path or query, IP address, cookies, headers, the body, an email, a user ID or
   any error text.
-- **Failures:** a 5xx answer or a throw logs its record once with `console.error`, so Issues titles it by
-  route and tag (`health ServerError`). A throw that reaches the Worker entry is also logged once as an error
-  (below) and answers a plain `500 {"error":"Internal server error"}`.
+- **Failures: one error-level line each, the sanitized `Error` below.** Issues titles an Issue from a logged
+  string by its text (a `route tag` line gathers every failure of a route, with no stack) and from a logged
+  `Error` by "Name · message · top frame". So the record of a failing request (a 5xx answer or a throw) goes to
+  `console.warn`, with its fields, `severity: "ERROR"`, Analytics Engine row and tags unchanged, and the error-level
+  line is the `Error`: the one TanStack Start logs for a route's exception, or, for a throw that reaches the
+  Worker entry, the one `serve()` logs before it answers a plain `500 {"error":"Internal server error"}`.
 - **What a logged error holds: class names and code locations, never message text.** An `Error` passed to
   `console.error` or `console.warn` (by TanStack Start, which wraps a route's exception in `HTTPError`, or by the
   app's own catch blocks) is replaced by a new `Error` built from the error and each error in its `cause` chain
   (outermost first, at most 5, a loop ends it): the class name (`Error` when the name is not a plain identifier)
   and the stack's `at ...` frames (at most 20 per error, 300 characters each). Its name is the root cause's
-  class, its message the chain (`HTTPError <- TypeError`), and its stack each class followed by its frames. A
+  class; its message the chain (`HTTPError <- TypeError`), led by the route word and tag when the code logging it
+  knows them (`serve()` does: `health UnhandledError: TypeError <- RangeError`; the console wrapper around
+  TanStack's log does not); and its stack each class followed by its frames. A
   message, the stack's first line and every other property are dropped; a cause that is not an `Error` prints as
   its type (`[string]`); anything that fails while this is built prints `[Error]`. Strings are left as written.
   Why an `Error` and not a string: Issues counts "console logs written at error level or containing an `Error`
@@ -208,8 +213,9 @@ dataset, and the built Worker, run locally in Miniflare with every outbound requ
 allowlisted record and one data point per request while the requests carry an email, a query, a cookie, a
 token and an address. It then copies the build into `dist/check-faults/`, plants faults in the copy's health
 handler and Worker entry (two different classes at two lines, causes, loops, a bad name, a throwing getter, all
-carrying an email, a URL with a query and a 40-character token in their messages), and requires that each logged
-error keeps its classes and code locations while no console line, record or answer carries the planted text.
+carrying an email, a URL with a query and a 40-character token in their messages), and requires that each fault
+leaves exactly one error-level line, the sanitized `Error` with its classes and code locations, a warn-level record,
+and no planted text in any console line, record or answer.
 Build a non-production stage with a dummy Supabase URL first:
 
 ```bash
