@@ -190,9 +190,15 @@ carries the same request ID in `X-Request-ID`.
 - **Failures: one error-level line each, the sanitized `Error` below.** Issues titles an Issue from a logged
   string by its text (a `route tag` line gathers every failure of a route, with no stack) and from a logged
   `Error` by "Name · message · top frame". So the record of a failing request (a 5xx answer or a throw) goes to
-  `console.warn`, with its fields, `severity: "ERROR"`, Analytics Engine row and tags unchanged, and the error-level
+  `console.warn`, and its console copy says `severity: "WARN"` where the record says `"ERROR"`; every other field,
+  the tags and the Analytics Engine row (`severity` `ERROR`, positions unchanged) stay as they are. The error-level
   line is the `Error`: the one TanStack Start logs for a route's exception, or, for a throw that reaches the
   Worker entry, the one `serve()` logs before it answers a plain `500 {"error":"Internal server error"}`.
+  Cloudflare reads a JSON line's `severity` as its level even at `console.warn`: on PTAK's systems-only preview a
+  record saying `"ERROR"` opened a second, vague Issue (`ssr ServerError`) beside the sanitized `Error`'s, and with
+  `"WARN"` the same fault added an occurrence to the specific Issue only [V 2026-11-30, PTAK #73's preview, life-slack
+  `docs/plans/2026-11-30-errors-reach-owner.md` item 5; this app's own preview and other failure paths not tried].
+  This app keeps no error-level line on purpose besides the sanitized `Error`, so each failure opens one Issue.
   **One error-level line per request, ever:** `serve()` runs each request in an `AsyncLocalStorage` scope, and
   the console wrapper prints that request's first `console.error` at error level and every later one at warn
   level, reduced the same way, including lines logged after the answer has started (a streamed body's `pull()`).
@@ -261,7 +267,8 @@ carries the same request ID in `X-Request-ID`.
   record's two lines in `observability.ts` are the one exception, marked in place; their fields are allowlisted
   by `write()` and checked by `check:records`.
 - **Analytics Engine positions** (shared with the jessewalberg.com template; append, never reuse): index the
-  route; blobs environment, release, route, method, error tag, severity, request ID; doubles status, elapsed
+  route; blobs environment, release, route, method, error tag, severity (`ERROR` for a failure, though its console
+  copy says `WARN`), request ID; doubles status, elapsed
   ms, then three D1 positions that are always 0 here (this app has no D1). Analytics Engine samples busy
   index values, so an alert a person must see goes through Workers Issues, not a query.
 
@@ -274,8 +281,8 @@ from an email, an `eval` `sourceURL`, a stack replaced with text, a message reas
 `.mjs` module, a hook set and restored by other code, a chain past 16 links, a `DOMException`, a throwing getter,
 two errors from a streamed body, all carrying an email, a URL with a query and a 40-character token in their
 messages), and requires that each fault leaves exactly one error-level line, the sanitized `Error` with its
-classes and build-owned code locations, a warn-level record, and no planted text in any console line, record or
-answer. Every fault runs twice: once as Miniflare names modules (`file://` URLs), and once with each module given
+classes and build-owned code locations, a warn-level record saying `severity: "WARN"` whose Analytics Engine row
+says `ERROR`, and no planted text in any console line, record or answer. Every fault runs twice: once as Miniflare names modules (`file://` URLs), and once with each module given
 `//# sourceURL=<bundle path>`, so every call site names its module bare, as on Cloudflare. A sanitizer that
 parses stack text, or expects `file://`, keeps no frame in the second run and fails.
 It also plants text behind the app's own log lines: Supabase Auth refusing a login and a sign-up with a message
@@ -287,6 +294,11 @@ warning without the agent. Two authenticated paths run against in-process stand-
 (`stream.invalid`): a mobile and an admin video request whose Stream answer carries `errorReasonText` with the
 planted text, and a mobile checkout sending `{"tier":"tier1","upgradeFromTier":"tier2"}`. No line may carry the
 planted text or a tier value.
+For a paired base and head run, `CHECK_PAIR_OUT=<file>` writes every request's answer, records, Analytics Engine
+point and line heads with per-run values (time, request ID, release, durations) blanked;
+`CHECK_RECORD_SEVERITY=ERROR` expects a failing record's console copy to say `ERROR`, as before 2026-11-30 (only
+for a base run on an older commit); and `CHECK_PAIR_BASE=<file>` requires this run to equal a base run's file in
+everything but that console copy's `severity`, `ERROR` there and `WARN` here.
 Build a non-production stage with a dummy Supabase URL first:
 
 ```bash

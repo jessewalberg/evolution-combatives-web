@@ -347,7 +347,10 @@ async function write(about: {
             // Built from allowlisted values only; Workers Issues titles and groups an error by it.
             message: `${route} ${errorTag || status}`,
             timestamp: new Date().toISOString(),
-            severity,
+            // Cloudflare reads a JSON line's `severity` as its level even at console.warn, so a failing
+            // record's console copy says WARN; its Analytics Engine row below keeps ERROR (README.md,
+            // "Errors and request records").
+            severity: severity === 'ERROR' ? 'WARN' : severity,
             app: 'evolution-combatives-admin',
             environment,
             release,
