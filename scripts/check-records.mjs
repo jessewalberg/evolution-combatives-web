@@ -5,7 +5,8 @@
 // 2. Runtime: the built Worker runs in Miniflare with every outbound fetch refused here and
 //    REQUEST_RECORDS swapped for a printing sink. Each request must write exactly one record and
 //    one data point, allowlisted keys and values only, while it carries an email, a query, a
-//    cookie, a token and an address. A 5xx answer logs its record once with console.warn.
+//    cookie, a token and an address. A 5xx answer logs its record once with console.warn, its console copy
+//    saying severity WARN and its data point ERROR.
 // 3. Planted faults in a copy of the build: a logged error keeps classes and code locations, never text.
 //    Every fault runs twice: Miniflare's file:// module names, and Cloudflare's bare bundle paths.
 // 4. The app's own log lines: Supabase Auth's refusals (answered inside the check), a throw in the Stripe
@@ -14,6 +15,13 @@
 //    admin video) and a checkout's request-body tiers reach no line.
 // Build a non-production stage first:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
+// Paired base and head runs (the failing record's console copy at WARN, README.md):
+//   CHECK_PAIR_OUT=<file> writes every request's answer, records, data points and line heads, with per-run
+//     values (time, request ID, release, durations) blanked.
+//   CHECK_RECORD_SEVERITY=ERROR expects a failing record's console copy to say ERROR, as before the change;
+//     only for a base run on an older commit.
+//   CHECK_PAIR_BASE=<file> requires this run to equal a base run's file in everything but a failing record's
+//     console copy severity: ERROR there, WARN here.
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
@@ -56,11 +64,46 @@ check('built config keeps traces off', built.observability?.traces?.enabled === 
 // ---- 2. Runtime ----
 // A reserved name, and requests go straight to the Worker's fetcher: nothing can reach a real host.
 const ORIGIN = 'https://evolutioncombatives.invalid'
-const PLANTED = ['someone@example.com', 'example.com', 'sk_live_planted', 'planted-cookie', '203.0.113.9', 'q=planted']
+// A failing record's console copy says WARN (Cloudflare reads a JSON line's severity as its level);
+// its data point keeps ERROR in blob 6.
+const RECORD_SEVERITY = process.env.CHECK_RECORD_SEVERITY ?? 'WARN'
+const isRecord = (l) => l.message.startsWith('{') && l.message.includes('"operation":"request"')
+// Every request's observable result, per-run values blanked, for a paired base and head run.
+const pairs = []
+// Per-run values: the release, ISO times (health's timestamp, a rate-limit reset), a page's dehydrated
+// fetch times (`u:<epoch ms>`) and Supabase's random PKCE code verifier cookie.
+const blank = (text, requestId) => (requestId ? text.replaceAll(requestId, '<requestId>') : text)
+    .replace(/\b[0-9a-f]{40}\b/g, '<sha>')
+    .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b/g, '<time>')
+    .replace(/\bu:\d{13}\b/g, 'u:<ms>')
+    .replace(/(code-verifier=base64-)[A-Za-z0-9+/=_-]+/g, '$1<random>')
+function pair(name, res, body, lines) {
+    const requestId = res.headers.get('x-request-id') ?? ''
+    const headers = Object.fromEntries([...res.headers].filter(([k]) => k !== 'x-request-id'))
+    pairs.push({
+        name,
+        status: res.status,
+        body: blank(body, requestId),
+        headers: JSON.parse(blank(JSON.stringify(headers), requestId)),
+        records: lines.filter(isRecord).map((l) => {
+            const { timestamp: _t, requestId: _r, elapsedMs: _e, release: _s, ...rest } = JSON.parse(l.message)
+            return { level: l.level, ...rest }
+        }),
+        points: lines.filter((l) => l.message.startsWith('AE_POINT ')).map((l) => {
+            const point = JSON.parse(l.message.slice(9))
+            return { ...point, blobs: point.blobs.map((b, i) => (i === 1 ? '<release>' : i === 6 ? '<requestId>' : b)),
+                doubles: point.doubles.map((d, i) => (i === 1 ? '<ms>' : d)) }
+        }),
+        // Other lines by level and first line only: frames carry line and column numbers, which move with the bundle.
+        heads: lines.filter((l) => !isRecord(l) && !l.message.startsWith('AE_POINT '))
+            .map((l) => `${l.level} ${blank(l.message.split('\n')[0], requestId)}`),
+    })
+}
+const PLANTED =['someone@example.com', 'example.com', 'sk_live_planted', 'planted-cookie', '203.0.113.9', 'q=planted']
 const ALLOWED = {
     message: (v) => /^[a-z_]+ ([A-Za-z]+|\d{3})$/.test(v),
     timestamp: (v) => /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v),
-    severity: (v) => v === 'INFO' || v === 'ERROR',
+    severity: (v) => v === 'INFO' || v === RECORD_SEVERITY,
     app: (v) => v === 'evolution-combatives-admin',
     environment: (v) => ['production', 'staging', 'preview', 'local', 'unknown'].includes(v),
     release: (v) => v === 'unknown' || /^[a-f0-9]{40}$/.test(v),
@@ -139,7 +182,7 @@ async function exercise(app, name, path, init, expect) {
         ...init,
         headers: { 'cf-connecting-ip': '203.0.113.9', cookie: 'sb-access-token=planted-cookie', authorization: 'Bearer sk_live_planted', ...init?.headers },
     })
-    await res.arrayBuffer()
+    const body = await res.text()
     if (!res.headers.get('x-request-id')) {
         // Fail closed: this answer did not come from the local build.
         console.log(`FAIL ${name}: the answer did not come from the local Worker (status ${res.status}); stopping`)
@@ -148,6 +191,7 @@ async function exercise(app, name, path, init, expect) {
     }
     await new Promise((r) => setTimeout(r, 300)) // logs arrive over a pipe
     const logs = app.logs.slice(seen)
+    pair(name, res, body, logs)
     const found = logs.filter((l) => l.message.startsWith('{') && l.message.includes('"operation":"request"'))
     const points = logs.filter((l) => l.message.startsWith('AE_POINT ')).map((l) => JSON.parse(l.message.slice(9)))
     const record = found[0] ? JSON.parse(found[0].message) : {}
@@ -161,13 +205,16 @@ async function exercise(app, name, path, init, expect) {
     check(`${name}: no URL, query, address, cookie, token or email`, leaked.length === 0 && !text.includes('://') && !text.includes('@'), leaked.join(', '))
     check(`${name}: route ${expect.route}, status ${expect.status}`, record.route === expect.route && record.status === res.status && res.status === expect.status, `${record.route} ${res.status}`)
     check(`${name}: X-Request-ID matches the record`, res.headers.get('x-request-id') === record.requestId)
-    check(`${name}: data point carries the same record`, point.indexes?.[0] === record.route &&
-        JSON.stringify(point.blobs) === JSON.stringify([record.environment, record.release, record.route, record.method, record.errorTag ?? '', record.severity, record.requestId]) &&
-        JSON.stringify(point.doubles) === JSON.stringify([record.status, record.elapsedMs, 0, 0, 0]))
     const error = res.status >= 500
-    // A failure's record is a warn-level line; its error-level line is the sanitized Error.
+    // The data point keeps ERROR for a failure, whatever its console copy says.
+    check(`${name}: data point carries the same record, severity ${error ? 'ERROR' : 'INFO'} in blob 6`, point.indexes?.[0] === record.route &&
+        JSON.stringify(point.blobs) === JSON.stringify([record.environment, record.release, record.route, record.method, record.errorTag ?? '', error ? 'ERROR' : 'INFO', record.requestId]) &&
+        JSON.stringify(point.doubles) === JSON.stringify([record.status, record.elapsedMs, 0, 0, 0]), JSON.stringify(point.blobs?.[5]))
+    // A failure's record is a warn-level line saying WARN; its error-level line is the sanitized Error.
     const level = found[0]?.level
-    check(`${name}: record at ${error ? 'warn' : 'info'} level`, level === (error ? 'warn' : 'info') && (!error || (record.severity === 'ERROR' && record.errorTag)), level)
+    check(`${name}: record at ${error ? 'warn' : 'info'} level, its console copy saying ${error ? RECORD_SEVERITY : 'INFO'}`,
+        level === (error ? 'warn' : 'info') && record.severity === (error ? RECORD_SEVERITY : 'INFO') && (!error || record.errorTag),
+        `${level}, ${record.severity}`)
 }
 
 const app = await start()
@@ -344,13 +391,17 @@ async function fault(baseName, query, expect) {
     const body = await res.text()
     await new Promise((r) => setTimeout(r, 300))
     const lines = faulty.logs.slice(seen)
+    pair(name, res, body, lines)
     const atError = lines.filter((l) => l.level === 'error')
     const records = lines.filter((l) => l.message.startsWith('{') && l.message.includes('"operation":"request"'))
     const record = records[0] ? JSON.parse(records[0].message) : {}
     const fieldsOk = Object.keys(record).every((k) => k in ALLOWED && ALLOWED[k](record[k]))
-    check(`${name}: answers 500; its record is at warn level, fields as before`, res.status === 500 && records.length === 1 &&
-        records[0].level === 'warn' && fieldsOk && record.severity === 'ERROR' && record.route === 'health' && record.errorTag === expect.tag,
-    `${res.status}, ${records.length} records, ${records[0]?.level}, ${record.errorTag}`)
+    check(`${name}: answers 500; its record is at warn level saying ${RECORD_SEVERITY}, fields as before`, res.status === 500 && records.length === 1 &&
+        records[0].level === 'warn' && fieldsOk && record.severity === RECORD_SEVERITY && record.route === 'health' && record.errorTag === expect.tag,
+    `${res.status}, ${records.length} records, ${records[0]?.level}, ${record.severity}, ${record.errorTag}`)
+    const points = lines.filter((l) => l.message.startsWith('AE_POINT ')).map((l) => JSON.parse(l.message.slice(9)))
+    check(`${name}: one data point, severity ERROR in blob 6`, points.length === 1 && points[0].blobs?.[5] === 'ERROR' &&
+        points[0].blobs?.[4] === expect.tag, `${points.length} points, ${JSON.stringify(points[0]?.blobs?.[5])}`)
     const logged = atError.length === 1 ? unwrap(atError[0].message) : ''
     check(`${name}: exactly one error-level line, the sanitized Error ${expect.chain}`, atError.length === 1 && chainOf(logged) === expect.chain,
         `${atError.length}: ${atError.map((l) => masked(chainOf(l.message))).join(' | ')}`)
@@ -388,6 +439,7 @@ async function streamFault() {
     const res = await faulty.worker.fetch(`${ORIGIN}/api/health?faultStream`, { headers: { 'cf-connecting-ip': '203.0.113.9' } })
     const body = await res.text()
     await new Promise((r) => setTimeout(r, 300))
+    pair(name, res, body, faulty.logs.slice(seen))
     const lines = faulty.logs.slice(seen).filter((l) => !l.message.startsWith('CHECK_ERROR ') && !l.message.startsWith('AE_POINT '))
     const own = lines.filter((l) => !(l.message.startsWith('{') && l.message.includes('"operation":"request"')))
     check(`${name}: answers 200; the first logged Error at error level, the second at warn`,
@@ -482,6 +534,7 @@ async function visit(name, path, init, expect) {
     }
     await new Promise((r) => setTimeout(r, 300))
     const lines = vendor.logs.slice(seen)
+    pair(name, res, body, lines)
     const records = lines.filter((l) => l.message.startsWith('{') && l.message.includes('"operation":"request"'))
     const others = lines.filter((l) => !records.includes(l) && !l.message.startsWith('AE_POINT ') && !l.message.startsWith('CHECK_ERROR '))
     if (expect.vendor) check(`${name}: Supabase Auth's planted refusal was served inside the check`, vendorAnswers.length === answered + 1, `${vendorAnswers.length - answered}`)
@@ -588,6 +641,7 @@ async function vendorPath(name, path, init, expect) {
     }
     await new Promise((r) => setTimeout(r, 300))
     const lines = stand.logs.slice(seen)
+    pair(name, res, body, lines)
     const own = lines.filter((l) => !(l.message.startsWith('{') && l.message.includes('"operation":"request"')) &&
         !l.message.startsWith('AE_POINT ') && !l.message.startsWith('CHECK_ERROR '))
     check(`${name}: the signed-in caller reached the stand-ins`, served.auth > before.auth && (!expect.stream || served.stream > before.stream),
@@ -630,6 +684,36 @@ check('no console line carries a planted value', leakedAnywhere.length === 0, le
 // Every outbound request was answered inside this process, and each named a reserved .invalid host.
 check('every outbound request named a .invalid host', outbound.length > 0 && outbound.every((h) => h.endsWith('.invalid')),
     [...new Set(outbound)].join(', '))
+
+if (process.env.CHECK_PAIR_OUT) {
+    writeFileSync(process.env.CHECK_PAIR_OUT, `${JSON.stringify(pairs, null, 2)}\n`)
+    console.log(`WROTE ${pairs.length} requests to ${process.env.CHECK_PAIR_OUT}`)
+}
+if (process.env.CHECK_PAIR_BASE) {
+    const base = JSON.parse(readFileSync(process.env.CHECK_PAIR_BASE, 'utf8'))
+    check('paired runs made the same requests', JSON.stringify(pairs.map((p) => p.name)) === JSON.stringify(base.map((p) => p.name)),
+        `${pairs.length} here, ${base.length} in the base`)
+    let moved = 0
+    const differ = []
+    for (const [i, head] of pairs.entries()) {
+        const was = base[i]
+        if (!was) break
+        const records = head.records.map((record, j) => {
+            const before = was.records[j]
+            // The one allowed difference: a failing record's console copy, ERROR there, WARN here.
+            if (before && record.status >= 500) {
+                if (before.severity !== 'ERROR' || record.severity !== 'WARN') differ.push(`${head.name}: console copy ${before.severity} -> ${record.severity}`)
+                else moved += 1
+                return { ...record, severity: before.severity }
+            }
+            return record
+        })
+        // Key order included: the console line keeps its field order.
+        if (JSON.stringify({ ...head, records }) !== JSON.stringify(was)) differ.push(head.name)
+    }
+    check(`paired with the base: only failing records' console copies moved, ERROR to WARN (${moved}); every other record field, answer, header, data point and line head equal`,
+        differ.length === 0 && moved > 0, differ.slice(0, 10).join(' | '))
+}
 
 console.log(failures.length === 0 ? 'check-records: all passed' : `check-records: ${failures.length} failed`)
 process.exit(failures.length === 0 ? 0 : 1)
