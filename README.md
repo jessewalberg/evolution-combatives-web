@@ -190,13 +190,28 @@ carries the same request ID in `X-Request-ID`.
 - **What a logged error holds: class names and code locations, never message text.** An `Error` passed to
   `console.error` or `console.warn` (by TanStack Start, which wraps a route's exception in `HTTPError`, or by the
   app's own catch blocks) is replaced by a new `Error` built from the error and each error in its `cause` chain
-  (outermost first, at most 5, a loop ends it): the class name (`Error` when the name is not a plain identifier)
-  and the stack's `at ...` frames (at most 20 per error, 300 characters each). Its name is the root cause's
-  class; its message the chain (`HTTPError <- TypeError`), led by the route word and tag when the code logging it
-  knows them (`serve()` does: `health UnhandledError: TypeError <- RangeError`; the console wrapper around
-  TanStack's log does not); and its stack each class followed by its frames. A
-  message, the stack's first line and every other property are dropped; a cause that is not an `Error` prints as
-  its type (`[string]`); anything that fails while this is built prints `[Error]`. Strings are left as written.
+  (outermost first, at most 5, a loop ends it), keeping two things only:
+  - **A class label from a fixed list** (`ERROR_CLASSES` in `src/server/observability.ts`): JavaScript's built-in
+    error classes; the `DOMException` names workerd throws (`AbortError`, `TimeoutError`, `NetworkError`,
+    `DataCloneError`, `InvalidStateError`, ...; read from the installed workerd 1.20261110.1); the library
+    classes this app can meet, read from the installed packages: h3 2.0.1-rc.20's `HTTPError` (TanStack Start),
+    `@supabase/auth-js`, `postgrest-js`, `storage-js` and `functions-js` 2.112.2, `stripe` 22.4.0 (whose errors set
+    no `name`, so the class's own name is read, and only matched against the list) and `zod` 4.4.3; and this
+    app's `EvolutionCombativesError`, `CloudflareStreamError` and `CloudflareStreamUploadError`. A name that is
+    not exactly on the list is `Error`, so a class name computed from an email cannot print.
+  - **Build-owned code locations**: each `at ...` frame becomes `at <file URL>:<line>:<column>` only when the
+    file is inside this Worker's own bundle (the folder of the module that holds this code: `file:///bundle/`
+    in Cloudflare, the build's `dist/server/` locally), its path is letters, digits and `_ . / -` ending in `.js`
+    or `.mjs` (no query, fragment, `@`, other scheme, `..`, `eval` or `<anonymous>`), and line and column are
+    numbers. Function names are dropped (Cloudflare's source maps give them back); any other frame is dropped;
+    at most 20 per error. A frame from `eval` with a `sourceURL` (which can name any URL) never prints.
+
+  Its name is the root cause's label; its message the labels as a chain (`HTTPError <- TypeError`), led by the
+  route word and tag when the code logging it knows them (`serve()` does: `health UnhandledError: TypeError <-
+  RangeError`; the console wrapper around TanStack's log does not); and its stack each label followed by its
+  frames. A message, the stack's first line and every other property are dropped; a cause that is not an
+  `Error` prints as its type (`[string]`); anything that fails while this is built prints `[Error]`. Strings are
+  left as written.
   Why an `Error` and not a string: Issues counts "console logs written at error level or containing an `Error`
   object or stack trace" and shows "the detected error and a stack trace, when available"; a handled error is
   reported with `console.error(error)` ([Investigate issues](https://developers.cloudflare.com/workers/observability/issues/investigate/),
@@ -212,7 +227,8 @@ carries the same request ID in `X-Request-ID`.
 dataset, and the built Worker, run locally in Miniflare with every outbound request refused, writes exactly one
 allowlisted record and one data point per request while the requests carry an email, a query, a cookie, a
 token and an address. It then copies the build into `dist/check-faults/`, plants faults in the copy's health
-handler and Worker entry (two different classes at two lines, causes, loops, a bad name, a throwing getter, all
+handler and Worker entry (two different classes at two lines, causes, loops, a bad name, a class name computed
+from an email, frames from an `eval` `sourceURL` and other foreign places, a `DOMException`, a throwing getter, all
 carrying an email, a URL with a query and a 40-character token in their messages), and requires that each fault
 leaves exactly one error-level line, the sanitized `Error` with its classes and code locations, a warn-level record,
 and no planted text in any console line, record or answer.
