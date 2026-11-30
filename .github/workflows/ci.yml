@@ -66,3 +66,34 @@ jobs:
 
       - name: Run lint
         run: bun run lint
+
+  records:
+    # Workers Issues on in every stage, and one allowlisted request record per
+    # request on the built Worker (README.md, Errors and request records). A
+    # preview build with a dummy Supabase URL; every outbound request is
+    # refused inside the check, so nothing reaches a real host.
+    name: Request records
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ENV: preview
+      VITE_SUPABASE_URL: https://supabase.invalid
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0, reads packageManager
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build (preview env, dummy Supabase URL)
+        run: bunx vite build
+
+      - name: Check Issues config and request records
+        run: bun run check:records

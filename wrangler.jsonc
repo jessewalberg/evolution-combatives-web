@@ -22,7 +22,10 @@
 //
 // Per Wrangler v4 env inheritance, `account_id`, `compatibility_date`,
 // `compatibility_flags`, `main`, `workers_dev`, `preview_urls`, and `routes`
-// flow down. `vars` and `observability` do NOT inherit; repeat per env block.
+// flow down. `vars`, `observability` and bindings (`analytics_engine_datasets`,
+// `unsafe`) do NOT inherit; repeat per env block. Every block turns on Workers
+// Issues (`observability.issues`, Wrangler 4.134.0 or later) with invocation
+// logs off (they hold URLs), and binds REQUEST_RECORDS to its own dataset.
 // Production serves apex and www directly (no www→apex redirect). Staging
 // and preview set `routes: []` so they do not inherit those hostnames.
 //
@@ -38,7 +41,8 @@
     "account_id": "6b13f76a2d42fd29437154c35fa8a0c9",
     "compatibility_date": "2026-08-01",
     "compatibility_flags": ["nodejs_compat"],
-    "main": "@tanstack/react-start/server-entry",
+    // Our entry wraps TanStack Start's handler in the request boundary.
+    "main": "src/server.ts",
     // Production has no workers.dev route and no preview URLs (staging/preview
     // re-enable workers_dev for themselves). www is a second custom domain,
     // not a redirect: the mobile app POSTs to www.
@@ -51,14 +55,19 @@
     "observability": {
         "enabled": true,
         "head_sampling_rate": 1,
-        "logs": { "enabled": true },
-        "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+        "logs": { "enabled": true, "invocation_logs": false },
+        "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+        "issues": { "enabled": true }
     },
     // STRIPE_PUBLISHABLE_KEY is unused (web checkout was removed) and is not
     // a launch blocker.
     // VITE_* vars are injected by vite.config.ts `define` from this file at
     // build time (CLOUDFLARE_ENV selects the env block); the non-VITE_*
     // duplicates are read by server code at runtime.
+    // Request records (src/server/observability.ts): one dataset per stage.
+    "analytics_engine_datasets": [
+        { "binding": "REQUEST_RECORDS", "dataset": "evolution_combatives_requests" }
+    ],
     "unsafe": {
         "bindings": [
             { "name": "API_RATE_LIMITER", "type": "ratelimit", "namespace_id": "1001", "simple": { "limit": 100, "period": 60 } },
@@ -67,6 +76,7 @@
         ]
     },
     "vars": {
+        "APP_ENV": "production",
         "VITE_SUPABASE_URL": "https://bxpxpkiubjbcmgsnfpvp.supabase.co",
         "VITE_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ4cHhwa2l1YmpiY21nc25mcHZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTA2MDMwMDYsImV4cCI6MjA2NjE3OTAwNn0.pNu3sSNs33hMvJcJuOta_udnV-lXF3LxXJqpqqPxfYw",
         "VITE_APP_URL": "https://evolutioncombatives.com",
@@ -94,9 +104,13 @@
             "observability": {
                 "enabled": true,
                 "head_sampling_rate": 1,
-                "logs": { "enabled": true },
-                "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+                "logs": { "enabled": true, "invocation_logs": false },
+                "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+                "issues": { "enabled": true }
             },
+            "analytics_engine_datasets": [
+                { "binding": "REQUEST_RECORDS", "dataset": "evolution_combatives_requests_staging" }
+            ],
             "unsafe": {
                 "bindings": [
                     { "name": "API_RATE_LIMITER", "type": "ratelimit", "namespace_id": "2001", "simple": { "limit": 100, "period": 60 } },
@@ -105,6 +119,7 @@
                 ]
             },
             "vars": {
+                "APP_ENV": "staging",
                 "VITE_SUPABASE_URL": "https://hknjeztslvbenmlaqfqa.supabase.co",
                 "VITE_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrbmplenRzbHZiZW5tbGFxZnFhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjEyNTEyMDIsImV4cCI6MjA3NjgyNzIwMn0.AwOH_o7KqGML5qxDO_TBGmM3D28dvd5JFietLm3YkNs",
                 "VITE_APP_URL": "https://evolution-combatives-admin-staging.jesse-6b1.workers.dev",
@@ -135,9 +150,13 @@
             "observability": {
                 "enabled": true,
                 "head_sampling_rate": 1,
-                "logs": { "enabled": true },
-                "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+                "logs": { "enabled": true, "invocation_logs": false },
+                "traces": { "enabled": true, "head_sampling_rate": 0.01 },
+                "issues": { "enabled": true }
             },
+            "analytics_engine_datasets": [
+                { "binding": "REQUEST_RECORDS", "dataset": "evolution_combatives_requests_preview" }
+            ],
             "unsafe": {
                 "bindings": [
                     { "name": "API_RATE_LIMITER", "type": "ratelimit", "namespace_id": "3001", "simple": { "limit": 100, "period": 60 } },
@@ -146,6 +165,7 @@
                 ]
             },
             "vars": {
+                "APP_ENV": "preview",
                 "VITE_SUPABASE_URL": "https://hknjeztslvbenmlaqfqa.supabase.co",
                 "VITE_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrbmplenRzbHZiZW5tbGFxZnFhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjEyNTEyMDIsImV4cCI6MjA3NjgyNzIwMn0.AwOH_o7KqGML5qxDO_TBGmM3D28dvd5JFietLm3YkNs",
                 "VITE_APP_URL": "https://evolution-combatives-admin-preview.jesse-6b1.workers.dev",
