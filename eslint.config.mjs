@@ -17,6 +17,8 @@ const serverLogText = [
     { selector: `${CONSOLE} MemberExpression[object.name='user'][property.name='id']`, message: `${WHY}: no user ID.` },
     { selector: `${CONSOLE} MemberExpression[object.property.name='user'][property.name='id']`, message: `${WHY}: no user ID.` },
     { selector: `${CONSOLE} Property[key.name=/^(${REQUEST_NAMES}|${PERSON_NAMES})$/]`, message: `${WHY}: no request value or person.` },
+    // The console wrapper reduces an Error passed as an argument, not one inside an object.
+    { selector: `${CONSOLE} > ObjectExpression > Property[key.name=/^(error|err|cause)$/]`, message: `${WHY}: pass the Error as its own argument, not inside an object.` },
 ]
 
 export default defineConfig([

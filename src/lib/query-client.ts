@@ -205,10 +205,11 @@ export const staleTimeConfig = {
 } as const
 
 // Error handling for queries
-function handleQueryError(error: unknown, queryKey: QueryKey) {
+function handleQueryError(error: unknown, _queryKey: QueryKey) {
     if (process.env.NODE_ENV === 'development') {
          
-        console.error('Query error:', { error, queryKey })
+        // The Error as its own argument, so the console wrapper reduces it; a query key can hold a user id.
+        console.error('Query error:', error)
     }
 
     const err = error as QueryError
