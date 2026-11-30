@@ -364,11 +364,18 @@ async function runMode(mode, origin) {
             })
         })
         // Counts navigator.sendBeacon calls to /ingest that reach the browser. Installed before the app's code, so the
-        // app's transport gate wraps it: a beacon the gate holds back never gets here.
+        // app's transport gate wraps it: a beacon the gate holds back never gets here. Requests and console lines of
+        // an unloading page escape Playwright, so the count is kept in localStorage and read back afterwards.
         await context.addInitScript(() => {
             const beacon = navigator.sendBeacon.bind(navigator)
             navigator.sendBeacon = (url, data) => {
-                if (new URL(String(url), document.baseURI).pathname.startsWith('/ingest')) console.log(`ANALYTICS_BEACON ${url}`)
+                if (new URL(String(url), document.baseURI).pathname.startsWith('/ingest')) {
+                    try {
+                        localStorage.setItem('harness-beacons', String(Number(localStorage.getItem('harness-beacons') ?? 0) + 1))
+                    } catch {
+                        // Storage blocked: not in these runs.
+                    }
+                }
                 return beacon(url, data)
             }
         })
@@ -426,10 +433,11 @@ async function runMode(mode, origin) {
             return call.abort()
         })
         const page = await context.newPage()
-        const beacons = []
-        page.on('console', (message) => {
-            if (message.text().startsWith('ANALYTICS_BEACON ')) beacons.push({ at: Date.now(), url: message.text().slice(17) })
-        })
+        // Beacons to /ingest so far (read on a same-origin page; reading moves the page there).
+        const beacons = async () => {
+            if (!page.url().startsWith(origin)) await page.goto(`${origin}/robots.txt`)
+            return Number(await page.evaluate(() => localStorage.getItem('harness-beacons') ?? 0))
+        }
         if (process.env.ANALYTICS_CHECK_DEBUG) {
             page.on('console', (m) => console.log(`DEBUG ${name} console ${m.type()}: ${m.text().slice(0, 300)}`))
             page.on('pageerror', (e) => console.log(`DEBUG ${name} pageerror: ${e.message.slice(0, 300)}`))
@@ -535,8 +543,7 @@ async function runMode(mode, origin) {
         window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('fixed fixture') }))
         document.querySelector('button[data-consent-mode]').click()
     })
-    const afterWithdrawal = async (r, where, since, forwardedSince, { immediate = false } = {}) => {
-        const clicked = Date.now()
+    const afterWithdrawal = async (r, where, since, forwardedSince, { immediate = false, beaconsBefore = 0 } = {}) => {
         if (!immediate) await r.settle(10000)
         await r.page.goto('about:blank')
         await r.settle(3000)
@@ -544,8 +551,8 @@ async function runMode(mode, origin) {
         const late = r.ingest.slice(since)
         check(!late.length, `${mode} | ${where}: nothing leaves the page after "turn off" (${how})`,
             late.map((x) => `${x.type} ${x.path} ${x.events.map((e) => e.event).join(',')}`).join('; '))
-        const beacons = r.beacons.filter((b) => b.at >= clicked)
-        check(!beacons.length, `${mode} | ${where}: no beacon to /ingest after "turn off" (${how})`, beacons.map((b) => b.url).join(', '))
+        const beacons = (await r.beacons()) - beaconsBefore
+        check(!beacons, `${mode} | ${where}: no beacon to /ingest after "turn off" (${how})`, `${beacons} beacons`)
         check(forwarded.length === forwardedSince, `${mode} | ${where}: the proxy forwards nothing after "turn off"`, `${forwarded.length - forwardedSince} forwarded`)
     }
     await scenario('turned off in the same task', { throughWorker: true }, async (r) => {
@@ -553,15 +560,17 @@ async function runMode(mode, origin) {
         check(r.ingest.length > 0, `${mode} | turned off in the same task: analytics had started`, `${r.ingest.length} requests`)
         const since = r.ingest.length
         const forwardedSince = forwarded.length
+        const beaconsBefore = await r.beacons()
         await errorThenTurnOff(r)
-        await afterWithdrawal(r, 'turned off in the same task', since, forwardedSince)
+        await afterWithdrawal(r, 'turned off in the same task', since, forwardedSince, { beaconsBefore })
     })
     await scenario('turned off, then unloaded at once', { throughWorker: true }, async (r) => {
         await startAnalytics(r)
         const since = r.ingest.length
         const forwardedSince = forwarded.length
+        const beaconsBefore = await r.beacons()
         await errorThenTurnOff(r)
-        await afterWithdrawal(r, 'turned off, then unloaded at once', since, forwardedSince, { immediate: true })
+        await afterWithdrawal(r, 'turned off, then unloaded at once', since, forwardedSince, { immediate: true, beaconsBefore })
     })
     for (const immediate of [false, true]) {
         const name = `turned off with a retry pending${immediate ? ', then unloaded at once' : ''}`
@@ -572,20 +581,25 @@ async function runMode(mode, origin) {
             const since = r.ingest.length
             const forwardedSince = forwarded.length
             check(since > 0, `${mode} | ${name}: the first send failed`, `${since} requests`)
+            const beaconsBefore = await r.beacons()
             await errorThenTurnOff(r)
-            await afterWithdrawal(r, name, since, forwardedSince, { immediate })
+            await afterWithdrawal(r, name, since, forwardedSince, { immediate, beaconsBefore })
         })
     }
-    // The harness sees a beacon on unload: with analytics on, an event still in the batch leaves as the page unloads.
-    await scenario('unload sends the batch', {}, async (r) => {
+    // Control: the harness sees an unload send. With analytics on, an event still in the batch when the page unloads
+    // leaves by beacon and the proxy forwards it.
+    await scenario('unload sends the batch', { throughWorker: true }, async (r) => {
         await startAnalytics(r)
-        const since = r.ingest.length
+        await r.settle(4000)
+        const forwardedSince = forwarded.length
+        const beaconsBefore = await r.beacons()
         await r.page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('fixed fixture') })))
         await r.page.goto('about:blank')
         await r.settle(3000)
-        const sent = r.ingest.slice(since).flatMap((x) => x.events).filter((e) => e.event === '$exception').length
-        check(sent === 1, `${mode} | unload sends the batch: an event batched when the page unloads still leaves while analytics is on`, `${sent} sent`)
-        check(r.beacons.length > 0, `${mode} | unload sends the batch: the harness counts the SDK's unload beacon`, `${r.beacons.length} beacons`)
+        const sent = forwarded.slice(forwardedSince).flatMap((f) => f.events).filter((e) => e.event === '$exception').length
+        check(sent === 1, `${mode} | unload sends the batch: with analytics on, an event batched at unload is forwarded`, `${sent} forwarded`)
+        const beacons = (await r.beacons()) - beaconsBefore
+        check(beacons > 0, `${mode} | unload sends the batch: the harness counts the SDK's unload beacon`, `${beacons} beacons`)
     })
     // Turning it on again afterwards works, with a new anonymous id and nothing from before.
     await scenario('turned on again', {}, async (r) => {
