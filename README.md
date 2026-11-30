@@ -193,10 +193,14 @@ carries the same request ID in `X-Request-ID`.
   `console.warn`, with its fields, `severity: "ERROR"`, Analytics Engine row and tags unchanged, and the error-level
   line is the `Error`: the one TanStack Start logs for a route's exception, or, for a throw that reaches the
   Worker entry, the one `serve()` logs before it answers a plain `500 {"error":"Internal server error"}`.
+  **One error-level line per request, ever:** `serve()` runs each request in an `AsyncLocalStorage` scope, and
+  the console wrapper prints that request's first `console.error` at error level and every later one at warn
+  level, reduced the same way, including lines logged after the answer has started (a streamed body's `pull()`).
+  Nothing is dropped.
 - **What a logged error holds: class names and code locations, never message text.** An `Error` passed to
   `console.error` or `console.warn` (by TanStack Start, which wraps a route's exception in `HTTPError`, or by the
   app's own catch blocks) is replaced by a new `Error` built from the error and each error in its `cause` chain
-  (outermost first, at most 5, a loop ends it), keeping two things only:
+  (outermost first, at most 16 links, then ` <- …`; a loop ends it), keeping two things only:
   - **A class label from a fixed list** (`ERROR_CLASSES` in `src/server/observability.ts`): JavaScript's built-in
     error classes; the `DOMException` names workerd throws (`AbortError`, `TimeoutError`, `NetworkError`,
     `DataCloneError`, `InvalidStateError`, ...; read from the installed workerd 1.20261110.1); the library
@@ -205,12 +209,26 @@ carries the same request ID in `X-Request-ID`.
     no `name`, so the class's own name is read, and only matched against the list) and `zod` 4.6.7; and this
     app's `EvolutionCombativesError`, `CloudflareStreamError` and `CloudflareStreamUploadError`. A name that is
     not exactly on the list is `Error`, so a class name computed from an email cannot print.
-  - **Build-owned code locations**: each `at ...` frame becomes `at <file URL>:<line>:<column>` only when the
-    file is inside this Worker's own bundle (the folder of the module that holds this code: `file:///bundle/`
-    in Cloudflare, the build's `dist/server/` locally), its path is letters, digits and `_ . / -` ending in `.js`
-    or `.mjs` (no query, fragment, `@`, other scheme, `..`, `eval` or `<anonymous>`), and line and column are
-    numbers. Function names are dropped (Cloudflare's source maps give them back); any other frame is dropped;
-    at most 20 per error. A frame from `eval` with a `sourceURL` (which can name any URL) never prints.
+  - **Build-owned code locations, read from V8's structured call sites, never from stack text.** An error's
+    message is printed inside its stack text, and once a message is reassigned no search can tell where the
+    original header ended, so the text is never parsed. `src/server/call-sites.ts` installs
+    `Error.prepareStackTrace` once (a `Symbol.for` marker) and is the first import of `src/server.ts`, so it is in
+    place before TanStack's and the app's other modules run. V8 calls it on an error's first `.stack` read; it
+    records each call site's script name, file name, line, column and eval and native flags, and returns V8's
+    default text, so `error.stack` reads as before. React DOM's server renderer sets its own hook while it builds
+    a component stack and puts the previous one back, so this one stays.
+    The root comes from the sanitizer's own call site. **On Cloudflare a module's script name is its bare
+    bundle path** (`assets/router-….js`, equal to its file name), so the root is empty and a frame prints as
+    `at assets/router-….js:9276:61`. In local workerd, Miniflare names it by a `file://` URL ending in `/` plus
+    the file name, and the root is that folder. Otherwise no frame prints, and the labels remain.
+    A frame prints as `at <root><file>:<line>:<column>` only when its file matches
+    `^[A-Za-z0-9_][A-Za-z0-9_./-]*\.js$` with no `..`, its script name is exactly `<root><file>`, line and
+    column are positive integers, and it is neither eval nor native. Function names are dropped (Cloudflare's
+    source maps give them back). At most 20 frames a link and 100 in all, the root cause's first. A stack replaced
+    with text, or a message reassigned after the error was made, cannot become a frame. Cloudflare's naming:
+    an edge preview of a two-module Worker showed `getFileName()` and `getScriptNameOrSourceURL()` both
+    `assets/inner-….js` (Projects thread probe, 2026-11-30; the jessewalberg.com template, #133, proved the same
+    reporter on Cloudflare).
 
   Its name is the root cause's label; its message the labels as a chain (`HTTPError <- TypeError`), led by the
   route word and tag when the code logging it knows them (`serve()` does: `health UnhandledError: TypeError <-
@@ -244,10 +262,14 @@ dataset, and the built Worker, run locally in Miniflare with every outbound requ
 allowlisted record and one data point per request while the requests carry an email, a query, a cookie, a
 token and an address. It then copies the build into `dist/check-faults/`, plants faults in the copy's health
 handler and Worker entry (two different classes at two lines, causes, loops, a bad name, a class name computed
-from an email, frames from an `eval` `sourceURL` and other foreign places, a `DOMException`, a throwing getter, all
-carrying an email, a URL with a query and a 40-character token in their messages), and requires that each fault
-leaves exactly one error-level line, the sanitized `Error` with its classes and code locations, a warn-level record,
-and no planted text in any console line, record or answer.
+from an email, an `eval` `sourceURL`, a stack replaced with text, a message reassigned to look like a frame, an
+`.mjs` module, a hook set and restored by other code, a chain past 16 links, a `DOMException`, a throwing getter,
+two errors from a streamed body, all carrying an email, a URL with a query and a 40-character token in their
+messages), and requires that each fault leaves exactly one error-level line, the sanitized `Error` with its
+classes and build-owned code locations, a warn-level record, and no planted text in any console line, record or
+answer. Every fault runs twice: once as Miniflare names modules (`file://` URLs), and once with each module given
+`//# sourceURL=<bundle path>`, so every call site names its module bare, as on Cloudflare. A sanitizer that
+parses stack text, or expects `file://`, keeps no frame in the second run and fails.
 It also plants text behind the app's own log lines: Supabase Auth refusing a login and a sign-up with a message
 that carries an email, a URL with a query and a 40-character token (answered inside the check, never sent), a
 throw carrying it in the Stripe price check, and a user agent carrying it on the mobile API. No console line or
