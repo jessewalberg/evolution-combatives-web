@@ -196,7 +196,7 @@ carries the same request ID in `X-Request-ID`.
     `DataCloneError`, `InvalidStateError`, ...; read from the installed workerd 1.20261110.1); the library
     classes this app can meet, read from the installed packages: h3 2.0.1-rc.20's `HTTPError` (TanStack Start),
     `@supabase/auth-js`, `postgrest-js`, `storage-js` and `functions-js` 2.112.2, `stripe` 22.4.0 (whose errors set
-    no `name`, so the class's own name is read, and only matched against the list) and `zod` 4.4.3; and this
+    no `name`, so the class's own name is read, and only matched against the list) and `zod` 4.6.7; and this
     app's `EvolutionCombativesError`, `CloudflareStreamError` and `CloudflareStreamUploadError`. A name that is
     not exactly on the list is `Error`, so a class name computed from an email cannot print.
   - **Build-owned code locations**: each `at ...` frame becomes `at <file URL>:<line>:<column>` only when the

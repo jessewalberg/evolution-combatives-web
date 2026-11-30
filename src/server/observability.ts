@@ -115,8 +115,9 @@ const ERROR_CLASSES = new Set([
     'StripeIdempotencyError', 'StripeOAuthError', 'StripeInvalidGrantError', 'StripeInvalidClientError',
     'StripeOAuthInvalidRequestError', 'StripeInvalidScopeError', 'StripeUnsupportedGrantTypeError',
     'StripeUnsupportedResponseTypeError', 'RateLimitError', 'TemporarySessionExpiredError',
-    // zod 4.4.3.
-    'ZodError', '$ZodError', 'ZodEncodeError', '$ZodEncodeError', '$ZodAsyncError',
+    // zod 4.6.7.
+    'ZodError', '$ZodError', 'ZodEncodeError', '$ZodEncodeError', '$ZodAsyncError', 'ZodCyclicError',
+    '$ZodCyclicError', 'ZodCompileAsyncError', 'ZodCompileUnsupportedError',
     // This app (src/lib/shared/utils/supabase-errors.ts, src/services/cloudflare-stream.ts).
     'EvolutionCombativesError', 'CloudflareStreamError', 'CloudflareStreamUploadError',
 ])
