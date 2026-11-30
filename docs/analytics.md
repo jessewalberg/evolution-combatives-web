@@ -66,6 +66,7 @@ one-line change to `wrangler.jsonc` and a release.
    (`src/routes/ingest.$.ts`) to `us.i.posthog.com`. It never forwards a body as it came: it accepts only `POST` to
    the SDK's event paths (`/e/`, `/i/v0/e/`, `/batch/`), reads at most 64 KB (256 KB unpacked) of gzip, base64 form
    data or JSON, rebuilds each event with `sanitizeEvent`, drops what does not fit and posts the rest as JSON. It
+   forwards nothing from a request carrying a Supabase session cookie (an old cached bundle on an admin page),
    forwards none of the visitor's headers (no cookie, `Referer`, user agent or address), refuses flags, config,
    script and recording paths (404), and forwards nothing from a build without a key. Every browser proof intercepts `*.posthog.com` and `/ingest` (the end-to-end fixture in `e2e/test.ts`
    aborts them and fails a test that requested them).
