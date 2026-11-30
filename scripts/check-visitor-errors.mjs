@@ -1,4 +1,4 @@
-/* global URL, Response, Buffer */
+/* global URL, Response, Buffer, document */
 // A visitor never receives an error's own text (docs/visitor-errors.md; no unit tests: Jesse, 2026-10-09).
 // Ported from jessewalberg.com #134. Faults are planted in a throwaway copy of this working tree (never in the tree
 // itself), the copy is built for the preview stage with Supabase at supabase.invalid, and the built Worker runs in
@@ -517,6 +517,8 @@ try {
             answered.length = 0
             consoleLines.length = 0
             await page.click(`a[href="${path}"]`)
+            // A client navigation follows; on a loaded host networkidle can come before the router has moved.
+            await page.waitForURL((u) => new URL(u).pathname === path, { timeout: 5000 }).catch(() => {})
         } else await page.goto(`${origin}${path}`)
         await page.waitForLoadState('networkidle')
         await page.waitForTimeout(500)
@@ -556,6 +558,11 @@ try {
             const back = page.getByRole('link', { name: 'Back home' })
             if (await back.count()) {
                 await back.first().click()
+                // A client navigation follows (`/` redirects on to /dashboard): wait, bounded, for the URL to leave
+                // the failing route and the error page to go; the check below still fails a Back home that stays.
+                await page.waitForURL((u) => new URL(u).pathname !== path, { timeout: 5000 }).catch(() => {})
+                await page.waitForFunction((title) => !document.body.innerText.includes(title), fixedTitle, { timeout: 5000 })
+                    .catch(() => {})
                 await page.waitForLoadState('networkidle')
                 await page.waitForTimeout(300)
                 const home = await page.locator('body').innerText()
@@ -605,6 +612,9 @@ try {
         const before = await page.locator('body').innerText()
         const retry = page.getByRole('button', { name: 'Try again' })
         if (await retry.count()) await retry.click()
+        // The route reloads in place (no URL change): wait, bounded, for its content; the check below still fails.
+        await page.waitForFunction(() => document.body.innerText.includes('recovered content'), undefined, { timeout: 5000 })
+            .catch(() => {})
         await page.waitForLoadState('networkidle')
         await page.waitForTimeout(500)
         const after = await page.locator('body').innerText()
