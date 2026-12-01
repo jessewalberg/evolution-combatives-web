@@ -10,7 +10,8 @@ const MAX_DECODED_BYTES = 256 * 1024
 
 const notFound = () => Response.json({ error: 'Not found' }, { status: 404 })
 
-async function readCapped(stream: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array | null> {
+/** A fresh copy on its own ArrayBuffer (never a SharedArrayBuffer), so it is a BlobPart under TypeScript 5.9's DOM types. */
+async function readCapped(stream: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
     if (!stream) return new Uint8Array()
     const reader = stream.getReader()
     const chunks: Uint8Array[] = []
