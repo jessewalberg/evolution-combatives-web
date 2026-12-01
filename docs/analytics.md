@@ -156,10 +156,12 @@ the gate (a wrapper installed before the app's code counts the calls that reach 
 harness sees an unload beacon while analytics is on. Turning it on again afterwards must send, with a new
 `distinct_id` and nothing captured before the click. Posts to `/ingest` carrying `Sec-GPC: 1` or `DNT: 1` must get a
 204 and forward nothing. It first builds production (which must carry the production token), and preview, staging and the end-to-end build (which
-must carry none).
+must carry none). The Worker takes a free port outside 47000–47999 and logs it.
 
 `ANALYTICS_CHECK_REMOVE=ids` loosens the id check to a character class (as PTAK #76 had) and
 `ANALYTICS_CHECK_REMOVE=url` keeps the incoming `$current_url` without the URL guard; `ANALYTICS_CHECK_REMOVE=gate`
 lets the transport gate pass everything. Each run must fail, and did
 on 2026-11-30 (ids: the forged name, street and parcel reached PostHog; url: the planted query, hash and token URL
-did, from the browser and from forged posts).
+did, from the browser and from forged posts; gate: every withdrawal case sent after "turn off", by fetch, by beacon
+on unload and through the proxy). On #60's reviewed head (c70fc43) the withdrawal, re-opt-in and `Sec-GPC`/`DNT`
+cases fail the same way.
