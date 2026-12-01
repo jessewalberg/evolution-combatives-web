@@ -42,8 +42,10 @@ unload handler sends both by beacon. Read 2026-11-30. So the app gates the trans
 - Each time analytics starts, it is a new named instance (`posthog.init(token, config, name)`, the documented way
   to run more than one instance, `lib/src/posthog-core.d.ts`) whose `api_host` is `/ingest/g<n>`. Turning
   analytics off moves to the next number, so requests the old instance still holds can never leave, even after
-  the visitor turns it on again. The new instance starts with a new anonymous id, in memory only. The proxy accepts
-  `/ingest/g<n>/` in front of the event paths.
+  the visitor turns it on again. The new instance starts with a new anonymous id, in memory only: posthog-js keeps
+  its memory store per page and keys it by `persistence_name` ("The name for the super properties persistent
+  store", `@posthog/types` `dist/posthog-config.d.ts`), so each instance gets its own, `ec_analytics_g<n>`. The
+  proxy accepts `/ingest/g<n>/` in front of the event paths.
 
 ## The rule
 
