@@ -12,7 +12,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import { forgotPasswordSchema, type ForgotPasswordFormData } from '@/src/lib/form-schemas/forgot-password'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
 import { Button } from '@/src/components/ui/button'
@@ -20,17 +20,6 @@ import { ThemeToggle } from '@/src/providers/ThemeProvider'
 
 // Icons
 import { Shield, ArrowLeft, Mail, CheckCircle } from 'lucide-react'
-
-// Form validation schema
-const forgotPasswordSchema = z.object({
-    email: z
-        .string()
-        .min(1, 'Email is required')
-        .email('Please enter a valid email address')
-        .transform(val => val.toLowerCase().trim())
-})
-
-type ForgotPasswordFormData = z.infer<typeof forgotPasswordSchema>
 
 function ForgotPasswordPage() {
     const navigate = useNavigate()

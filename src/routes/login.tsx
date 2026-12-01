@@ -12,7 +12,7 @@ import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import { loginSchema, type LoginFormData } from '@/src/lib/form-schemas/login'
 import { toast } from 'sonner'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
@@ -23,22 +23,6 @@ import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Icons
 import { Shield, Eye, EyeOff, AlertTriangle } from 'lucide-react'
-
-// Form validation schema
-const loginSchema = z.object({
-    email: z
-        .string()
-        .min(1, 'Email is required')
-        .email('Please enter a valid email address')
-        .transform(val => val.toLowerCase().trim()),
-    password: z
-        .string()
-        .min(1, 'Password is required')
-        .min(8, 'Password must be at least 8 characters'),
-    rememberMe: z.boolean().optional().default(false)
-})
-
-type LoginFormData = z.infer<typeof loginSchema>
 
 // Rate limiting storage
 interface LoginAttempt {

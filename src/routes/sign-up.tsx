@@ -13,7 +13,7 @@ import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import { signUpSchema, type SignUpFormData } from '@/src/lib/form-schemas/sign-up'
 import { toast } from 'sonner'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
@@ -24,35 +24,6 @@ import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Icons
 import { Shield, Eye, EyeOff, AlertTriangle } from 'lucide-react'
-
-// Form validation schema
-const signUpSchema = z.object({
-    fullName: z
-        .string()
-        .min(1, 'Full name is required')
-        .min(2, 'Full name must be at least 2 characters')
-        .max(100, 'Full name must not exceed 100 characters'),
-    email: z
-        .string()
-        .min(1, 'Email is required')
-        .email('Please enter a valid email address')
-        .transform(val => val.toLowerCase().trim()),
-    password: z
-        .string()
-        .min(1, 'Password is required')
-        .min(8, 'Password must be at least 8 characters')
-        .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-        .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-        .regex(/[0-9]/, 'Password must contain at least one number'),
-    confirmPassword: z
-        .string()
-        .min(1, 'Please confirm your password')
-}).refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords don't match",
-    path: ["confirmPassword"],
-})
-
-type SignUpFormData = z.infer<typeof signUpSchema>
 
 function SignUpPage() {
     const navigate = useNavigate()
