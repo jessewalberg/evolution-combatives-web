@@ -181,6 +181,8 @@ async function load(): Promise<void> {
         api_transport: 'fetch',
         ui_host: 'https://us.posthog.com',
         persistence: 'memory',
+        // The memory store is keyed by this name: a new instance gets a new id, never the retired one's.
+        persistence_name: `ec_analytics_g${generation}`,
         person_profiles: 'never',
         autocapture: false,
         capture_pageview: false,

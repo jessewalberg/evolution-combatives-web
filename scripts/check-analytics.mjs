@@ -510,8 +510,9 @@ async function runMode(mode, origin) {
         await r.goto('/login')
         await r.settle()
         if (mode === 'opt-in') {
+            // Long enough for the after-paint start and the first batch flush.
             await r.page.getByRole('button', { name: /turn on/ }).click()
-            await r.settle(4000)
+            await r.settle()
         }
         const off = r.page.getByRole('button', { name: /Analytics on · turn off/ })
         check(await off.count() === 1, `${mode} | turned off: the footer offers "Analytics on · turn off"`)
