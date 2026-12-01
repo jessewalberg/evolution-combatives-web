@@ -78,7 +78,7 @@ export default defineConfig([
             'src/routes/dashboard/content/videos/index.tsx'],
         ignores: [
             // Run only in the browser: PostHog start-up, Supabase realtime and browser auth, the upload form's queue.
-            'src/lib/analytics-client.ts', 'src/lib/shared/services/realtime.ts', 'src/lib/shared/services/auth.ts',
+            'src/lib/analytics.ts', 'src/lib/shared/services/realtime.ts', 'src/lib/shared/services/auth.ts',
             'src/services/video-processing-service.ts',
         ],
         plugins: { local },

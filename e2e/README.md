@@ -40,8 +40,6 @@ Required fields (same names as app env / GitHub Actions secrets):
 | `CLOUDFLARE_ACCOUNT_ID` |
 | `CLOUDFLARE_CUSTOMER_SUBDOMAIN` |
 | `VITE_MOBILE_APP_SCHEME` |
-| `VITE_POSTHOG_KEY` |
-| `VITE_POSTHOG_HOST` |
 | `VITE_APP_URL` |
 | `VITE_ADMIN_URL` |
 

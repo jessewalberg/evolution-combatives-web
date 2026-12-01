@@ -39,8 +39,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_CUSTOMER_SUBDOMAIN: ${{ secrets.CLOUDFLARE_CUSTOMER_SUBDOMAIN }}
       VITE_MOBILE_APP_SCHEME: ${{ secrets.VITE_MOBILE_APP_SCHEME }}
-      VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
-      VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
+      # Proof builds carry no PostHog key (docs/analytics.md).
+      VITE_POSTHOG_KEY: ''
       VITE_APP_URL: ${{ secrets.VITE_APP_URL }}
       VITE_ADMIN_URL: ${{ secrets.VITE_ADMIN_URL }}
       E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
@@ -123,8 +123,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_CUSTOMER_SUBDOMAIN: ${{ secrets.CLOUDFLARE_CUSTOMER_SUBDOMAIN }}
       VITE_MOBILE_APP_SCHEME: ${{ secrets.VITE_MOBILE_APP_SCHEME }}
-      VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
-      VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
+      # Proof builds carry no PostHog key (docs/analytics.md).
+      VITE_POSTHOG_KEY: ''
       VITE_APP_URL: ${{ secrets.VITE_APP_URL }}
       VITE_ADMIN_URL: ${{ secrets.VITE_ADMIN_URL }}
       E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}

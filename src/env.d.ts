@@ -3,6 +3,9 @@
 /** Git commit embedded by Vite at build time, not a runtime binding. */
 declare const __COMMIT_SHA__: string
 
+/** The installed posthog-js version, embedded by Vite at build time (vite.config.ts). */
+declare const __POSTHOG_JS_VERSION__: string
+
 /**
  * Typed Vite env exposed via `import.meta.env.VITE_*`. Values come from
  * `.env.local` in dev and the wrangler.jsonc `vars` block at build time.
@@ -17,6 +20,8 @@ interface ImportMetaEnv {
     readonly VITE_MOBILE_APP_SCHEME?: string
     readonly VITE_POSTHOG_KEY?: string
     readonly VITE_POSTHOG_HOST?: string
+    /** PostHog consent: "on" (default) or "opt-in" (docs/analytics.md). */
+    readonly VITE_ANALYTICS_CONSENT?: string
 }
 
 interface ImportMeta {

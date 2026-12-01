@@ -107,8 +107,6 @@ The Preview environment is used by both the preview deploy workflow and E2E test
 | `STRIPE_ADVANCED_PRICE_ID` | Stripe test-mode price ID | E2E test tier |
 | `CLOUDFLARE_CUSTOMER_SUBDOMAIN` | Non-production Stream subdomain | E2E test video |
 | `VITE_MOBILE_APP_SCHEME` | `evolutioncombatives` | E2E test deep links |
-| `VITE_POSTHOG_KEY` | PostHog project key | E2E test analytics |
-| `VITE_POSTHOG_HOST` | PostHog host URL | E2E test analytics |
 | `VITE_APP_URL` | Preview Worker URL | E2E test base URL |
 | `VITE_ADMIN_URL` | Preview Worker URL | E2E test admin URL |
 | `E2E_ADMIN_EMAIL` | E2E test admin user email | E2E test login |
@@ -380,7 +378,7 @@ Stripe test-mode webhooks and Cloudflare Stream webhooks to staging and preview 
 ## 11. PostHog & Sentry Configuration
 
 ### PostHog
-No changes required - already configured via `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST` in `wrangler.jsonc`.
+Production only: `VITE_POSTHOG_KEY` and the consent setting `VITE_ANALYTICS_CONSENT` (`on` by default) are in the production `vars` of `wrangler.jsonc`; staging, preview and the end-to-end build carry no key. Public pages only, fixed events (`docs/analytics.md`).
 
 ### Sentry (if used)
 Update allowed domains if Sentry integration exists.

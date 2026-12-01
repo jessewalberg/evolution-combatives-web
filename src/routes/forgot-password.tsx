@@ -7,6 +7,7 @@
  */
 
 import { useState } from 'react'
+import { AnalyticsControl } from '@/src/components/AnalyticsControl'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
@@ -266,6 +267,7 @@ function ForgotPasswordPage() {
                     <p className="text-xs text-muted-foreground/60">
                         © 2024 Evolution Combatives. All rights reserved.
                     </p>
+                    <AnalyticsControl />
                 </div>
             </div>
         </div>
