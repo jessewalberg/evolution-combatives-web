@@ -138,21 +138,20 @@ export function ThemeProvider({ children, defaultTheme = 'system' }: ThemeProvid
         toggleTheme,
     }
 
-    // Prevent hydration mismatch by showing dark theme as default
-    if (!mounted) {
-        return (
-            <div className="dark" data-theme="dark" style={{
-                backgroundColor: 'rgb(15, 23, 42)',
-                color: 'rgb(248, 250, 252)'
-            }}>
-                {children}
-            </div>
-        )
-    }
-
+    // Prevent hydration mismatch by showing dark theme as default. The wrapper stays the same block element before
+    // and after mount; only its dark class and colours go once the document root carries the theme. Swapping it for a
+    // bare provider made React discard and re-create the whole page once hydrated, and changing its `display` makes
+    // the browser lay the page out anew: either way the page counts as painted twice, and its Largest Contentful
+    // Paint waits for all the JavaScript.
     return (
         <ThemeContext.Provider value={value}>
-            {children}
+            <div
+                className={mounted ? undefined : 'dark'}
+                data-theme={mounted ? undefined : 'dark'}
+                style={mounted ? undefined : { backgroundColor: 'rgb(15, 23, 42)', color: 'rgb(248, 250, 252)' }}
+            >
+                {children}
+            </div>
         </ThemeContext.Provider>
     )
 }
