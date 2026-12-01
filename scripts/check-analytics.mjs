@@ -15,7 +15,7 @@
 // URL-shaped value, no marker.
 //
 // Run: TMPDIR=/var/tmp/... bun scripts/check-analytics.mjs (never /tmp on the HP). ANALYTICS_CHECK_MODES=on,opt-in
-// picks the consent settings to run (both by default). Ports are free ports (0). ANALYTICS_CHECK_REMOVE=ids|url|gate
+// picks the consent settings to run (both by default). The Worker takes a free port outside 47000-47999 and logs it. ANALYTICS_CHECK_REMOVE=ids|url|gate
 // plants a regression in the copy (ids: a loose character check for the SDK's ids, as PTAK #76 had; url: the incoming
 // $current_url kept and the URL guard removed; gate: the transport gate lets everything through); the run must then
 // fail. The withdrawal cases (#60's review) send event posts on through the Worker's real /ingest proxy, so what it
@@ -23,7 +23,7 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { request as httpRequest } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -159,7 +159,22 @@ function supabaseAnswer(url, method, accept = '') {
 const outbound = []
 const forwarded = []
 const dist = join(app, 'dist/server')
-function startWorker() {
+// A free port for the Worker, never in 47000-47999 (other local services use that range).
+async function freePort() {
+    for (;;) {
+        const port = await new Promise((done, failed) => {
+            const server = createServer()
+            server.on('error', failed)
+            server.listen(0, '127.0.0.1', () => {
+                const { port: picked } = server.address()
+                server.close(() => done(picked))
+            })
+        })
+        if (port < 47000 || port > 47999) return port
+    }
+}
+
+async function startWorker() {
     // The proxy's PostHog origins become reserved names, so the Worker can never reach PostHog.
     for (const file of files(dist).filter((f) => f.endsWith('.js'))) {
         const text = readFileSync(file, 'utf8')
@@ -172,7 +187,7 @@ function startWorker() {
     const entry = join(dist, 'index.js')
     return new Miniflare(convertV4MiniflareOptions({
         host: '127.0.0.1',
-        port: 0,
+        port: await freePort(),
         workers: [{
             ...workerOptions,
             name: 'app',
@@ -327,8 +342,9 @@ try {
         const bundle = files(join(app, 'dist/client')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(f, 'utf8')).join('\n')
         const others = tokensIn(bundle).filter((t) => t !== STANDIN_TOKEN)
         check(!others.length, `${mode}: the proof build carries only the stand-in token`, others.join(', '))
-        const worker = startWorker()
+        const worker = await startWorker()
         const origin = (await worker.ready).origin
+        console.log(`INFO ${mode}: Worker at ${origin}`)
         try {
             await runMode(mode, origin)
             await forgedPosts(mode, origin)
