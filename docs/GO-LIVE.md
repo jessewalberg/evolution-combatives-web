@@ -352,6 +352,14 @@ Staging and preview Workers are protected by Cloudflare Access. This was configu
 - Policy: `non_identity` (both applications)
 - Stored as **Preview** environment secrets: `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` (see Section 2)
 
+**Verifier Service Token** (added 2026-12-01 by the life system's projects agent, for proofs on the preview such as
+`docs/browser-errors.md`, "Is it on?"):
+- Name: `evolution-combatives-preview-verifier`
+- Expires: 2027-12-01
+- Policy: `Verifier service token`, `non_identity`, the **Preview** application only (staging unchanged)
+- Its secret is not stored anywhere: each proof rotates it through the Cloudflare API and holds the new secret in memory, so CI's
+  `evolution-combatives-ci` token is never rotated for a proof
+
 ### Known Limitation (Accepted)
 
 Stripe test-mode webhooks and Cloudflare Stream webhooks to staging and preview URLs are blocked by Access. There is no bypass configured — this is by design. Test webhooks locally or use the production endpoint.
