@@ -157,10 +157,11 @@ function ResetPasswordPage() {
         }
     }
 
-    // Loading state while validating token
+    // Loading state while validating token. Its own key makes the state that follows mount as new elements: reused,
+    // this spinner's box would grow into the next state's full-page background and count as a layout shift.
     if (isValidToken === null) {
         return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
+            <div key="validating" className="min-h-screen bg-background flex items-center justify-center">
                 <div className="text-center">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
                     <p className="text-muted-foreground">Validating reset link...</p>
