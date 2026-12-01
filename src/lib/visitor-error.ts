@@ -11,6 +11,9 @@ import { createMiddleware } from '@tanstack/react-start'
 /** The only error text a visitor receives. */
 export const VISITOR_ERROR_TEXT = 'Something went wrong'
 
+/** The fixed Errors the adapter made in this browser. */
+const serverFailures = new WeakSet<object>()
+
 // Every Error that would leave the server is replaced here: a page's dehydrated state (a failed loader's
 // `match.error`, an Error inside loader data) and every server-function answer. Start turns this adapter into a
 // Seroval plugin that runs before TanStack's own ShallowErrorPlugin, which would have written the error's
@@ -20,8 +23,18 @@ export const visitorErrorAdapter = createSerializationAdapter({
     key: 'visitor-error',
     test: (value): value is Error => value instanceof Error,
     toSerializable: () => 0 as const,
-    fromSerializable: () => new Error(VISITOR_ERROR_TEXT),
+    fromSerializable: () => {
+        const error = new Error(VISITOR_ERROR_TEXT)
+        serverFailures.add(error)
+        return error
+    },
 })
+
+/**
+ * Whether a value is the fixed Error a server failure became in the browser: the server reports its own failures,
+ * so browser errors leave this one out (docs/browser-errors.md). Told by its origin, never by reading its text.
+ */
+export const isServerFailure = (value: unknown) => typeof value === 'object' && value !== null && serverFailures.has(value)
 
 /**
  * A thrown value as it may leave the server: an Error (the adapter replaces it), a Response (a redirect or a

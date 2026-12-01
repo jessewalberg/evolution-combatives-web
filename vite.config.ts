@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
@@ -32,6 +32,31 @@ function loadWranglerViteVars(cloudflareEnv: string | undefined): Record<string,
         }
     }
     return viteVars
+}
+
+/**
+ * This build's own client files, for the Worker (docs/browser-errors.md, "A frame's file"): a forged envelope may
+ * name only a file the build made. TanStack Start builds the client before the Worker, so the names are known when
+ * the Worker's bundle imports `virtual:client-assets`. A Worker build that finds none stops. In `vite dev`, and in
+ * the browser's own build (which never imports it), there is no list.
+ */
+function clientAssets(): Plugin {
+    const VIRTUAL = 'virtual:client-assets'
+    const files = new Set<string>()
+    return {
+        name: 'ec-web-client-assets',
+        generateBundle(_, bundle) {
+            if (this.environment.name !== 'client') return
+            for (const name of Object.keys(bundle)) if (/^assets\/[^/]+\.m?js$/.test(name)) files.add(`/${name}`)
+        },
+        resolveId: (id) => (id === VIRTUAL ? `\0${VIRTUAL}` : undefined),
+        load(id) {
+            if (id !== `\0${VIRTUAL}`) return undefined
+            if (this.environment.config.command === 'serve' || this.environment.name === 'client') return 'export default null;'
+            if (files.size === 0) throw new Error('virtual:client-assets: the client was not built before the Worker')
+            return `export default ${JSON.stringify([...files].sort())};`
+        },
+    }
 }
 
 export default defineConfig(({ mode }) => {
@@ -74,6 +99,7 @@ export default defineConfig(({ mode }) => {
                 router: { routeFileIgnorePattern: '\\.(test|spec)\\.' },
             }),
             viteReact(),
+            clientAssets(),
         ],
     }
 })

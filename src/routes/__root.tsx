@@ -8,14 +8,29 @@ import { Toaster } from 'sonner'
 import { ThemeProvider } from '@/src/providers/ThemeProvider'
 import { DefaultCatchBoundary } from '@/src/components/router/DefaultCatchBoundary'
 import { NotFound } from '@/src/components/router/NotFound'
+import { createIsomorphicFn } from '@tanstack/react-start'
 import appCss from '@/src/styles/app.css?url'
 import { pageShown } from '@/src/lib/analytics'
+import { BrowserErrors } from '@/src/components/BrowserErrors'
+import { rememberedConfig } from '@/src/lib/browser-errors'
+import { browserErrorsConfig } from '@/src/server/sentry-dsn'
 
 export interface RouterAppContext {
     queryClient: QueryClient
 }
 
+/**
+ * Browser errors (docs/browser-errors.md): the server tells the page Sentry's DSN, the stage and the release, only
+ * when the stage has a valid DSN. In the browser (a reload by router.invalidate) the answer it already had stands:
+ * no server call, so a signed-out page never meets the session guard.
+ */
+const errorsConfig = createIsomorphicFn()
+    .server(() => browserErrorsConfig())
+    .client(() => rememberedConfig())
+
 export const Route = createRootRouteWithContext<RouterAppContext>()({
+    loader: () => ({ errors: errorsConfig() }),
+    staleTime: Infinity,
     head: () => ({
         meta: [
             { charSet: 'utf-8' },
@@ -35,6 +50,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
     const { queryClient } = Route.useRouteContext()
+    const { errors } = Route.useLoaderData()
 
     // Marks the document once React has hydrated it (the router loads the matched routes' chunks before hydrating, so
     // this runs after every form on the page has attached its handlers). End-to-end tests wait for it before typing:
@@ -63,6 +79,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                     </QueryClientProvider>
                 </ThemeProvider>
                 <TanStackRouterDevtools position="bottom-right" />
+                <BrowserErrors config={errors} />
                 <Scripts />
             </body>
         </html>

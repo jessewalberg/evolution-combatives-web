@@ -21,7 +21,7 @@ const ROUTES = [
     'page_home', 'page_auth', 'page_subscription', 'page_dashboard', 'page_content', 'page_users',
     'page_qa', 'page_analytics', 'health', 'api_auth', 'api_admin', 'api_content', 'api_dashboard',
     'api_mobile', 'api_video', 'api_video_processing', 'api_upload', 'api_thumbnail', 'api_csrf',
-    'api_other', 'webhook_stripe', 'webhook_stream', 'ingest', 'server_fn', 'asset', 'other',
+    'api_other', 'webhook_stripe', 'webhook_stream', 'ingest', 'errors', 'server_fn', 'asset', 'other',
 ] as const
 type Route = (typeof ROUTES)[number]
 type ErrorTag = 'UnhandledError' | 'ServerError'
@@ -36,6 +36,8 @@ const EXACT: Readonly<Record<string, Route>> = {
     '/qa': 'page_qa', '/analytics': 'page_analytics', '/health': 'health', '/api/health': 'health',
     '/api/csrf-token': 'api_csrf', '/api/qa-video-thumbnail': 'api_thumbnail',
     '/api/webhooks/stripe': 'webhook_stripe', '/api/webhooks/cloudflare': 'webhook_stream',
+    // Browser errors' tunnel to Sentry (docs/browser-errors.md).
+    '/errors': 'errors',
 }
 
 // First match wins, so a longer prefix comes before a shorter one.

@@ -51,6 +51,7 @@ Evolution Combatives Admin Dashboard is a professional-grade content management 
 - **Payments**: Stripe
 - **State Management**: TanStack Query
 - **Analytics**: PostHog, public pages only, production only (`docs/analytics.md`)
+- **Browser errors**: Sentry, every page, fixed-shape events only, production only, through the app's own `/errors` (`docs/browser-errors.md`)
 - **Deployment**: Cloudflare Workers via @cloudflare/vite-plugin + wrangler (production/staging/preview envs in wrangler.jsonc; GitHub Actions ci/deploy/preview workflows)
 
 ## 📦 Installation
@@ -315,6 +316,17 @@ in the code and marked with `shown()`. The rule, the messages kept for the phone
 [docs/visitor-errors.md](docs/visitor-errors.md); `bun run check:visitor-errors` (with `TMPDIR` on a disk path)
 plants faults in a throwaway copy and searches every answer.
 
+### Browser errors
+
+An error thrown in a browser on a page of the app reaches the Sentry project `evolution-combatives-web` through the
+app's own `POST /errors`, which forwards only envelopes for the bound DSN, only to that DSN's host, each event rebuilt
+from an allowlist: the class, the route pattern (`/users/:id`, never an id), the release and the stage; from the
+content admin's pages also fixed message text and the built file, line and column. Never message text, a function
+name, a user, an address, breadcrumbs, replay or logs. Only the production deploy passes `SENTRY_DSN` (the GitHub
+`production` environment's variable); without it no Sentry code loads and `/errors` answers 404. The rule, the pages
+and the proof are in [docs/browser-errors.md](docs/browser-errors.md); `bun run check:sentry` (with `TMPDIR` on a disk
+path) runs it against a stand-in Sentry on `127.0.0.1`.
+
 ## 📊 Key Features Deep Dive
 
 ### Content Management Workflow
@@ -362,6 +374,7 @@ bun run typecheck    # Run TypeScript type checking
 bun run test:e2e     # Run Playwright end-to-end tests
 bun run check:records  # Issues config + request records on a built Worker (see Errors and request records)
 bun run check:visitor-errors  # No error text reaches a visitor (docs/visitor-errors.md)
+bun run check:sentry          # Browser errors through /errors to a stand-in Sentry (docs/browser-errors.md)
 ```
 
 ### Code Quality

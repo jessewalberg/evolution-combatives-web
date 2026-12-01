@@ -6,6 +6,7 @@ import { createQueryClient } from './lib/query-client'
 import { DefaultCatchBoundary } from './components/router/DefaultCatchBoundary'
 import { NotFound } from './components/router/NotFound'
 import { guardRouteErrors } from './lib/visitor-error'
+import { reportCaughtError } from './lib/browser-errors'
 
 export function getRouter() {
     const queryClient = createQueryClient()
@@ -19,6 +20,9 @@ export function getRouter() {
         // Fixed text, never the error's own (docs/visitor-errors.md).
         defaultErrorComponent: DefaultCatchBoundary,
         defaultNotFoundComponent: () => <NotFound />,
+        // What a route's boundary caught in the browser goes to Sentry, when the stage has a DSN
+        // (docs/browser-errors.md).
+        defaultOnCatch: reportCaughtError,
         scrollRestoration: true,
     })
 
