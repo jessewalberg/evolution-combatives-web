@@ -76,6 +76,8 @@ bun run test:e2e            # Playwright. No unit tests [J 2026-10-09].
 No personal data (emails, names, addresses) in event properties.
 This app: PostHog on the public pages only, never a signed-in page, fixed events and allowlisted properties
 (`docs/analytics.md`; check with `bun scripts/check-analytics.mjs`).
+Browser errors: Sentry on every page through the app's own `/errors`, fixed-shape events only, route patterns only,
+the DSN from the production deploy alone (`docs/browser-errors.md`; check with `bun scripts/check-sentry.mjs`).
 
 ## Where things are
 - `src/routes/` pages and API routes · `src/server/` Worker API handlers and authorization · `src/services/` business logic
