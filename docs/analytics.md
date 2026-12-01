@@ -16,7 +16,7 @@ name for the rule's `ANALYTICS_CONSENT`). Vite inlines it at build time like the
 | `on` (the default, and any value other than `opt-in`) | On a public page the SDK loads after paint and sends the fixed events without asking. The small control in the page footer ("Analytics on · turn off") is how a visitor turns it off; that choice is stored in `localStorage` (`ec-analytics-consent`) and wins. |
 | `opt-in` | Nothing loads or sends until the visitor turns analytics on with the same control ("Analytics off · turn on"). |
 
-[J 2026-11-30, Jesse's Claude Code session, recorded in life-slack #887] "Turn it on it’s our full analytics solutions so you know how to grow our projects isn’t that in the initial instructions for our whole system if not add it"
+[J 2026-11-30, Jesse's Claude Code session, recorded in life-slack #887, "Turn it on it’s our full analytics solutions so you know how to grow our projects isn’t that in the initial instructions for our whole system if not add it"]
 
 [Decided 2026-11-30, the Projects and income thread, carrying out the line above] So `on` is the default. Either
 way a browser privacy signal (Global Privacy Control, or Do Not Track `1`) keeps it off, and the control says so.
