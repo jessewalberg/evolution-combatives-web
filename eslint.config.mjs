@@ -73,12 +73,12 @@ export default defineConfig([
         // Code the Worker runs: its entry, middleware, handlers, what they import, and the two components whose
         // console calls run during server rendering. A new file under src/lib or src/services is covered until it
         // is shown to run only in the browser.
-        files: ['src/server.ts', 'src/start.ts', 'src/server/**/*.ts', 'src/routes/api/**/*.ts', 'src/routes/ingest.$.ts',
+        files: ['src/server.ts', 'src/start.ts', 'src/server/**/*.ts', 'src/routes/api/**/*.ts', 'src/routes/ingest.$.ts', 'src/routes/errors.ts',
             'src/lib/**/*.ts', 'src/services/**/*.ts', 'src/components/router/DefaultCatchBoundary.tsx',
             'src/routes/dashboard/content/videos/index.tsx'],
         ignores: [
-            // Run only in the browser: PostHog start-up, Supabase realtime and browser auth, the upload form's queue.
-            'src/lib/analytics.ts', 'src/lib/shared/services/realtime.ts', 'src/lib/shared/services/auth.ts',
+            // Run only in the browser: PostHog and Sentry start-up, Supabase realtime and browser auth, the upload form's queue.
+            'src/lib/analytics.ts', 'src/lib/sentry.ts', 'src/lib/shared/services/realtime.ts', 'src/lib/shared/services/auth.ts',
             'src/services/video-processing-service.ts',
         ],
         plugins: { local },

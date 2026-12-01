@@ -229,7 +229,7 @@ checks:
    signed in, users and a user's page. Each error, the bundle's own `TypeError` and the planted messages among them,
    arrives as its class and the route, with the release and environment and no frame or mechanism.
 5. **Pages that send nothing.** A missing page sends 0; with the SDK loaded, errors at a missing page, `/api/health`
-   and `/` send 0 requests to `/errors`.
+   and `/dashboard/content` send 0 requests to `/errors` (a forged event from `/` is dropped too, in 6).
 6. **The tunnel, forged.** The browser's own envelope replayed goes once, to the stage's host only, and the Supabase
    session cookie and visitor headers sent with it are not forwarded; an envelope for another host, key or project,
    Sentry's real host, a host outside Sentry, or none, is 400 and calls nothing; one asking Sentry to infer an address,

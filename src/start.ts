@@ -35,7 +35,9 @@ const ROUTE_CONFIG = {
         '/sitemap.xml',
         '/.well-known*',
         '/assets*',
-        '/ingest*'
+        '/ingest*',
+        // Browser errors' tunnel to Sentry (docs/browser-errors.md): errors from every page, signed in or not.
+        '/errors'
     ],
 
     // Role-based route access (super_admin passes hasRouteAccess
