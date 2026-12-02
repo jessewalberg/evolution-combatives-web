@@ -151,14 +151,14 @@ The trigger `protect_profile_admin_role` refuses any other change with error `42
 | `admin_role` | super admins | it grants the admin dashboard |
 | `manual_tier` | super admins | the comp grant; signed video URLs read it |
 | `is_active` | super admins | an admin's suspension from the user page |
-| `subscription_tier` | no one else | derived from Stripe and `manual_tier`; admin screens show it as the plan |
+| `subscription_tier` | no one else | derived from Stripe and `manual_tier`; the Q&A screens show it as the plan |
 | `stripe_reconcile_version` | no one else | the Stripe webhook's version check |
 
 After signup, `subscription_tier` and `stripe_reconcile_version` are written only by `reconcile_stripe_entitlement`, a
 `SECURITY DEFINER` function owned by `postgres` that only `service_role` may execute. The Stripe webhook
 (`src/server/webhooks/stripe.ts`) calls it, and it sets the tier to the higher of the Stripe tier and `manual_tier`.
-Signed video URLs never read `subscription_tier` (`src/server/video/entitlement.ts`). A new column that grants access
-joins this trigger in its own migration.
+Signed video URLs never read `subscription_tier` (`src/server/video/entitlement.ts`), and the admin user list shows
+the same effective tier they grant. A new column that grants access joins this trigger in its own migration.
 
 Why a trigger and not a policy or column grant:
 

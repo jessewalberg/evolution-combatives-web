@@ -39,6 +39,7 @@ export const adminProfileFixture = {
   rank: null,
   avatar_url: null,
   subscription_tier: null,
+  manual_tier: 'none',
   last_active: FIXTURE_TS,
 }
 
@@ -56,6 +57,7 @@ export const regularUserFixture = {
   rank: 'Officer',
   avatar_url: null,
   subscription_tier: 'tier2',
+  manual_tier: 'none',
   last_active: FIXTURE_TS,
 }
 
@@ -200,6 +202,7 @@ export const subscriptionFixture = {
   user_id: FIXTURE_IDS.regularUser,
   tier: 'tier2',
   status: 'active',
+  platform: 'stripe',
   current_period_start: '2024-01-01T00:00:00.000Z',
   current_period_end: '2024-02-01T00:00:00.000Z',
   created_at: '2024-01-01T00:00:00.000Z',

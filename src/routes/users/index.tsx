@@ -22,6 +22,7 @@ import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { queryKeys } from '@/src/lib/query-client'
 import { downloadCsv } from '@/src/lib/csv'
 import type { Profile } from 'shared/types/database'
+import { SUBSCRIPTION_TIER_HIERARCHY, type SubscriptionTier } from '@/src/lib/shared/constants/subscriptionTiers'
 
 // Icons
 import {
@@ -73,8 +74,24 @@ interface SubscriptionData {
     id: string
     tier: string
     status: string
+    platform: string
     current_period_end: string
     user_id: string
+}
+
+// The plan shown is the tier signed video URLs grant (src/server/video/entitlement.ts): the higher of the manual
+// grant and every active or trialing Stripe subscription. profiles.subscription_tier is only the webhook's last copy.
+function effectiveTier(manualTier: string | null, subscriptions: SubscriptionData[]): SubscriptionTier {
+    let tier: SubscriptionTier = 'none'
+    const candidates = [manualTier, ...subscriptions
+        .filter(s => s.platform === 'stripe' && (s.status === 'active' || s.status === 'trialing'))
+        .map(s => s.tier)]
+    for (const candidate of candidates) {
+        if (typeof candidate !== 'string' || !(candidate in SUBSCRIPTION_TIER_HIERARCHY)) continue
+        const next = candidate as SubscriptionTier
+        if (SUBSCRIPTION_TIER_HIERARCHY[next] > SUBSCRIPTION_TIER_HIERARCHY[tier]) tier = next
+    }
+    return tier
 }
 
 interface ProgressData {
@@ -158,7 +175,7 @@ interface ProfileListRow {
     full_name: string | null
     admin_role: 'super_admin' | 'content_admin' | 'support_admin' | null
     created_at: string
-    subscription_tier: string | null
+    manual_tier: string | null
     last_active: string | null
 }
 
@@ -274,13 +291,13 @@ function UsersPage() {
             const [profilesResult, subscriptionsResult] = await Promise.all([
                 supabase
                     .from('profiles')
-                    .select('id, email, full_name, admin_role, created_at, subscription_tier, last_active')
+                    .select('id, email, full_name, admin_role, created_at, manual_tier, last_active')
                     .order('created_at', { ascending: false })
                     .limit(50),
 
                 supabase
                     .from('subscriptions')
-                    .select('id, tier, status, current_period_end, user_id')
+                    .select('id, tier, status, platform, current_period_end, user_id')
             ])
 
             if (profilesResult.error) throw profilesResult.error
@@ -302,11 +319,10 @@ function UsersPage() {
             return profiles.map(profile => {
                 const userSubscriptions = subscriptionMap.get(profile.id) || []
 
-                // Get the active subscription or the most recent one, but also check profile.subscription_tier
+                // Get the active subscription or the most recent one
                 const subscription = userSubscriptions.find((s: SubscriptionData) => s.status === 'active') || userSubscriptions[0] || null
 
-                // Use subscription_tier from profile if available
-                const subscriptionTier = profile.subscription_tier || subscription?.tier || null
+                const subscriptionTier = effectiveTier(profile.manual_tier, userSubscriptions)
 
                 // No progress data for now since user_progress table relationship is unclear
                 const progress: ProgressData[] = []
@@ -350,7 +366,7 @@ function UsersPage() {
                     firstName,
                     lastName,
                     avatarUrl: undefined, // avatar_url not in current schema
-                    subscriptionTier: subscriptionTier as 'beginner' | 'intermediate' | 'advanced' | null,
+                    subscriptionTier,
                     adminRole: profile.admin_role,
                     status: userStatus,
                     activityStatus,
