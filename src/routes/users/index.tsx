@@ -551,7 +551,7 @@ function UsersPage() {
             email: user.email,
             firstName: user.firstName,
             lastName: user.lastName,
-            subscriptionTier: user.subscriptionTier ?? 'None',
+            subscriptionTier: user.subscriptionTier && user.subscriptionTier !== 'none' ? user.subscriptionTier : 'None',
             status: user.status,
             joinDate: user.joinDate,
             lastActive: user.lastActive,
