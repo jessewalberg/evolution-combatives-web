@@ -4,7 +4,7 @@
  * One allowlisted record per request, to the console (live tail, Workers
  * Issues) and to Workers Analytics Engine (binding REQUEST_RECORDS, one dataset
  * per stage). Adapted from the jessewalberg.com template (docs/app-defaults.md,
- * "Request records"); this app has no D1 and no scheduled run.
+ * "Request records"); this app has no D1, and its one scheduled run (the hourly fill) is recorded by runScheduled().
  *
  * A record holds only: route word, method, status, elapsed time, error tag,
  * request ID, stage and release. Never a URL, path, query, address, cookie,
