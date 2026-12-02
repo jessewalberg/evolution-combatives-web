@@ -58,8 +58,8 @@ export function routeWord(pathname: string): Route {
 
 /**
  * Error text stays out of the logs, and what is needed to fix an error stays in.
- * TanStack Start prints a thrown route error (wrapped in HTTPError) with
- * console.error, and the app's catch blocks pass errors along; a message can hold
+ * TanStack Start prints a thrown route error with console.error (since 1.169,
+ * the error itself), and the app's catch blocks pass errors along; a message can hold
  * a URL, an email or a token. Installed once per isolate by the Worker entry: an
  * Error given to console.error or console.warn becomes safeError(error). An
  * error-shaped object that is not an Error prints its code or `[error]`. Strings
@@ -114,7 +114,9 @@ const MAX_ALL_FRAMES = 100
 /**
  * The only class labels a logged error may carry (README.md, "What a logged
  * error holds"); any other name prints as `Error`, so a class named from a
- * string (an email, say) cannot print. Read 2026-11-30 from the installed code.
+ * string (an email, say) cannot print. Read 2026-11-30 from the installed code; the library classes again
+ * 2026-12-01 (supabase-js 2.119.2's are unchanged; stripe 22.6.2 adds HttpClientRuntimeError, thrown only by
+ * its Stripe Script client, which this app does not use, so it is not listed).
  */
 const ERROR_CLASSES = new Set([
     // JavaScript's built-in error classes.
@@ -123,19 +125,17 @@ const ERROR_CLASSES = new Set([
     'AbortError', 'TimeoutError', 'NetworkError', 'DataCloneError', 'NotFoundError', 'NotSupportedError',
     'InvalidStateError', 'InvalidCharacterError', 'InvalidAccessError', 'TypeMismatchError', 'DataError',
     'OperationError', 'QuotaExceededError',
-    // h3 2.0.1-rc.20 (TanStack Start wraps a route's exception in it).
-    'HTTPError',
-    // @supabase/auth-js 2.112.2.
+    // @supabase/auth-js 2.119.2.
     'AuthError', 'AuthApiError', 'AuthUnknownError', 'CustomAuthError', 'AuthSessionMissingError',
     'AuthInvalidTokenResponseError', 'AuthInvalidCredentialsError', 'AuthImplicitGrantRedirectError',
     'AuthPKCEGrantCodeExchangeError', 'AuthPKCECodeVerifierMissingError', 'AuthRetryableFetchError',
     'AuthWeakPasswordError', 'AuthInvalidJwtError', 'AuthRefreshDiscardedError', 'LockAcquireTimeoutError',
     'NavigatorLockAcquireTimeoutError', 'ProcessLockAcquireTimeoutError', 'WebAuthnError', 'WebAuthnUnknownError',
-    // @supabase/postgrest-js, storage-js and functions-js 2.112.2.
+    // @supabase/postgrest-js, storage-js and functions-js 2.119.2.
     'PostgrestError', 'StorageError', 'StorageApiError', 'StorageUnknownError', 'StorageVectorsError',
     'StorageVectorsApiError', 'StorageVectorsUnknownError', 'FunctionsError', 'FunctionsFetchError',
     'FunctionsHttpError', 'FunctionsRelayError',
-    // stripe 22.4.0 (cjs/Error.js; these set no name, so the class's own name is matched).
+    // stripe 22.6.2 (cjs/Error.js; these set no name, so the class's own name is matched).
     'StripeError', 'StripeCardError', 'StripeInvalidRequestError', 'StripeAPIError', 'StripeAuthenticationError',
     'StripePermissionError', 'StripeRateLimitError', 'StripeConnectionError', 'StripeSignatureVerificationError',
     'StripeIdempotencyError', 'StripeOAuthError', 'StripeInvalidGrantError', 'StripeInvalidClientError',

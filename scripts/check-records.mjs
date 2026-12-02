@@ -360,12 +360,13 @@ const masked = (text) => text.split('\n').map((l) => l.trim()).join(' ').replace
     .replaceAll('someone@example.com', '<email>').replace(/https:\/\/evolutioncombatives\.invalid\/a\?token=<token>/g, '<url?token>')
     .slice(0, 400)
 // workerd prints a logged Error as its stack: each class alone on a line, then its frames. Two display
-// forms are undone first: a stack with no frame prints in brackets (`[HTTPError\nTypeError]`), and a
+// forms are undone first: a stack with no frame prints in brackets (`[Error\nTypeError]`), and a
 // one-class stack prints its first line as `Error [TypeError]`.
 const unwrap = (logged) => {
     // Only a multi-line stack: the string `[Error]` (a reduction that failed) prints as written.
     const text = /^\[[^\n]*\n[\s\S]*\]$/.test(logged) && !/\n\s*at /.test(logged) ? logged.slice(1, -1) : logged
-    return text.replace(/^Error \[([A-Za-z]+)\](?=\n|$)/, '$1')
+    // A one-class stack with no frame prints on one line in both forms at once: `[Error [TypeError]]`.
+    return text.replace(/^\[Error \[([A-Za-z]+)\]\]$/, '$1').replace(/^Error \[([A-Za-z]+)\](?=\n|$)/, '$1')
 }
 const chainOf = (logged) => unwrap(logged).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('at ')).join(' <- ')
 const FILE = /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.js$/
@@ -431,7 +432,7 @@ const locationOf = (logged, cls) => {
     return at >= 0 ? (lines.slice(at + 1).find((l) => l.trim().startsWith('at '))?.trim() ?? '') : ''
 }
 // workerd refuses code generation from strings, so eval throws its own EvalError before the sourceURL frame exists.
-const expectEval = 'HTTPError <- EvalError'
+const expectEval = 'EvalError'
 // Errors logged from a streamed body after the answer started: one error-level line per request, ever.
 async function streamFault() {
     const name = `[${naming}] two errors from a streamed body`
@@ -450,7 +451,7 @@ async function streamFault() {
     check(`${name}: no planted text in any console line, record or answer`, leaked.length === 0, leaked.join(', '))
 }
 const ROOT = { rootFrame: true }
-const deepest = ['HTTPError', ...Array(15).fill('Error')].join(' <- ')
+const deepest = Array(16).fill('Error').join(' <- ')
 async function runFaults(bare) {
     naming = bare ? 'bare' : 'file'
     faulty = await start({}, faultDist, () => undefined, bare)
@@ -458,38 +459,39 @@ async function runFaults(bare) {
         // A server-rendered page first: React DOM's renderer may set and restore Error.prepareStackTrace.
         const page = await faulty.worker.fetch(`${ORIGIN}/login`)
         await page.arrayBuffer()
-        const a = await fault('fault A', 'faultA', { ...ROOT, chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
-        const b = await fault('fault B', 'faultB', { ...ROOT, chain: 'HTTPError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'HTTPError <- RangeError' })
+        const a = await fault('fault A', 'faultA', { ...ROOT, chain: 'TypeError', tag: 'ServerError', name: 'TypeError', message: 'TypeError' })
+        const b = await fault('fault B', 'faultB', { ...ROOT, chain: 'RangeError', tag: 'ServerError', name: 'RangeError', message: 'RangeError' })
         const whereA = locationOf(a, 'TypeError')
         const whereB = locationOf(b, 'RangeError')
         check(`[${naming}] faults A and B keep different classes and code locations`, ownFrame(whereA) && ownFrame(whereB) && whereA !== whereB, `${whereA || 'none'} / ${whereB || 'none'}`)
-        await fault('cause chain', 'faultCause', { ...ROOT, chain: 'HTTPError <- Error <- SyntaxError', tag: 'ServerError', name: 'SyntaxError', message: 'HTTPError <- Error <- SyntaxError' })
-        await fault('name with a space and an email', 'faultName', { ...ROOT, chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
-        await fault('cause loop', 'faultLoop', { ...ROOT, chain: 'HTTPError <- TypeError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'HTTPError <- TypeError <- RangeError' })
-        // TanStack reads the name first and fails; the getter's own Error then reaches serve().
-        await fault('throwing name getter in a route', 'faultGetter', { chain: 'Error', tag: 'UnhandledError', name: 'Error', message: 'health UnhandledError: Error' })
+        await fault('cause chain', 'faultCause', { ...ROOT, chain: 'Error <- SyntaxError', tag: 'ServerError', name: 'SyntaxError', message: 'Error <- SyntaxError' })
+        await fault('name with a space and an email', 'faultName', { ...ROOT, chain: 'Error', tag: 'ServerError', name: 'Error', message: 'Error' })
+        await fault('cause loop', 'faultLoop', { ...ROOT, chain: 'TypeError <- RangeError', tag: 'ServerError', name: 'RangeError', message: 'TypeError <- RangeError' })
+        // TanStack Start 1.169+ logs the route's error itself (no h3 HTTPError reading its name first): the console
+        // wrapper's reduction fails on the getter and prints `[Error]`, and the answer is Start's own 500.
+        await fault('throwing name getter in a route', 'faultGetter', { chain: '[Error]', tag: 'ServerError' })
         await fault('throwing name getter at the entry', 'faultEntryGetter', { chain: '[Error]', tag: 'UnhandledError' })
-        await fault('class name computed from an email', 'faultComputedName', { ...ROOT, chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
+        await fault('class name computed from an email', 'faultComputedName', { ...ROOT, chain: 'Error', tag: 'ServerError', name: 'Error', message: 'Error' })
         await fault('eval with a sourceURL holding a token', 'faultEval', { chain: expectEval, tag: 'ServerError' })
         const text = await fault('a stack replaced with text', 'faultStackText',
-            { chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
+            { chain: 'TypeError', tag: 'ServerError', name: 'TypeError', message: 'TypeError' })
         const textFrames = text.split('\n').slice(text.split('\n').findIndex((l) => l.trim() === 'TypeError') + 1).map((l) => l.trim()).filter(Boolean)
         check(`[${naming}] a stack replaced with text: no frame is read from it`, textFrames.length === 0, textFrames.join(' | '))
-        await fault('a message reassigned to look like frames', 'faultReassigned', { ...ROOT, chain: 'HTTPError <- Error', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error' })
-        await fault('a throw from an .mjs module', 'faultMjs', { chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
-        await fault('a hook set and restored by other code', 'faultRestore', { ...ROOT, chain: 'HTTPError <- TypeError', tag: 'ServerError', name: 'TypeError', message: 'HTTPError <- TypeError' })
-        await fault('DOMException AbortError', 'faultDomException', { chain: 'HTTPError <- AbortError', tag: 'ServerError', name: 'AbortError', message: 'HTTPError <- AbortError' })
-        await fault('a cause chain of 8 links', 'faultDeep', { ...ROOT, chain: 'HTTPError <- Error <- Error <- Error <- Error <- Error <- Error <- URIError', tag: 'ServerError', name: 'URIError',
-            message: 'HTTPError <- Error <- Error <- Error <- Error <- Error <- Error <- URIError' })
+        await fault('a message reassigned to look like frames', 'faultReassigned', { ...ROOT, chain: 'Error', tag: 'ServerError', name: 'Error', message: 'Error' })
+        await fault('a throw from an .mjs module', 'faultMjs', { chain: 'TypeError', tag: 'ServerError', name: 'TypeError', message: 'TypeError' })
+        await fault('a hook set and restored by other code', 'faultRestore', { ...ROOT, chain: 'TypeError', tag: 'ServerError', name: 'TypeError', message: 'TypeError' })
+        await fault('DOMException AbortError', 'faultDomException', { chain: 'AbortError', tag: 'ServerError', name: 'AbortError', message: 'AbortError' })
+        await fault('a cause chain of 8 links', 'faultDeep', { ...ROOT, chain: 'Error <- Error <- Error <- Error <- Error <- Error <- URIError', tag: 'ServerError', name: 'URIError',
+            message: 'Error <- Error <- Error <- Error <- Error <- Error <- URIError' })
         const deep = await fault('a cause chain of 22 links', 'faultDeeper', { chain: deepest, tag: 'ServerError', name: 'Error', message: `${deepest} <- …` })
         const perLink = deep.split('\n').reduce((counts, l) => (l.trim().startsWith('at ') ? (counts[counts.length - 1] += 1) : counts.push(0), counts), [])
         const total = perLink.reduce((s, n) => s + n, 0)
-        // HTTPError carries no call sites of its own; the 15 Errors have 10 each, so the 100 cap binds and
-        // the root cause (the last link printed) keeps its frames.
+        // The 16 Errors printed have 10 call sites each, so the 100 cap binds and the root cause (the last link
+        // printed) keeps its frames.
         check(`[${naming}] a cause chain of 22 links: 16 links, at most 20 frames a link, 100 in all, the root cause's kept`,
             perLink.length === 16 && Math.max(...perLink) <= 20 && total === 100 && perLink[15] > 0,
             `${perLink.length} links, ${total} frames, max ${Math.max(...perLink)}, root ${perLink[15]}`)
-        await fault('cause that is not an Error', 'faultStringCause', { chain: 'HTTPError <- Error <- [string]', tag: 'ServerError', name: 'Error', message: 'HTTPError <- Error <- [string]' })
+        await fault('cause that is not an Error', 'faultStringCause', { chain: 'Error <- [string]', tag: 'ServerError', name: 'Error', message: 'Error <- [string]' })
         const entry = await fault('throw in the Worker entry', 'faultEntry', { ...ROOT, chain: 'TypeError <- RangeError', tag: 'UnhandledError', name: 'RangeError', message: 'health UnhandledError: TypeError <- RangeError' })
         const whereEntry = locationOf(entry, 'TypeError')
         check(`[${naming}] throw in the Worker entry: code location kept`,

@@ -131,7 +131,7 @@ export function safeMessage(text: unknown, type: string): string {
     return SHAPES.find((shape) => shape.matches(trimmed))?.text ?? type
 }
 
-/** The SDK's own mechanism names (11.12.0); any other is left out. */
+/** The SDK's own mechanism names (11.17.0, unchanged since 11.12.0); any other is left out. */
 const MECHANISMS = new Set([
     'generic', 'chained',
     'auto.browser.global_handlers.onerror', 'auto.browser.global_handlers.onunhandledrejection',
@@ -181,7 +181,7 @@ export interface CleanErrorEvent {
 
 /** The pinned SDK's own name and version (package.json: @sentry/browser). */
 const SDK_NAME = 'sentry.javascript.browser'
-const SDK_VERSION = '11.12.0'
+const SDK_VERSION = '11.17.0'
 
 /** What only the Worker knows: this build's own client files, and the stage's own release and environment. */
 export interface WorkerFacts {

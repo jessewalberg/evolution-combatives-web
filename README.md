@@ -206,14 +206,15 @@ carries the same request ID in `X-Request-ID`.
   level, reduced the same way, including lines logged after the answer has started (a streamed body's `pull()`).
   Nothing is dropped.
 - **What a logged error holds: class names and code locations, never message text.** An `Error` passed to
-  `console.error` or `console.warn` (by TanStack Start, which wraps a route's exception in `HTTPError`, or by the
-  app's own catch blocks) is replaced by a new `Error` built from the error and each error in its `cause` chain
+  `console.error` or `console.warn` (by TanStack Start, which logs a route's exception itself since 1.169, where
+  1.168 wrapped it in h3's `HTTPError`, or by the app's own catch blocks) is replaced by a new `Error` built from
+  the error and each error in its `cause` chain
   (outermost first, at most 16 links, then ` <- …`; a loop ends it), keeping two things only:
   - **A class label from a fixed list** (`ERROR_CLASSES` in `src/server/observability.ts`): JavaScript's built-in
     error classes; the `DOMException` names workerd throws (`AbortError`, `TimeoutError`, `NetworkError`,
     `DataCloneError`, `InvalidStateError`, ...; read from the installed workerd 1.20261110.1); the library
-    classes this app can meet, read from the installed packages: h3 2.0.1-rc.20's `HTTPError` (TanStack Start),
-    `@supabase/auth-js`, `postgrest-js`, `storage-js` and `functions-js` 2.112.2, `stripe` 22.4.0 (whose errors set
+    classes this app can meet, read from the installed packages: `@supabase/auth-js`, `postgrest-js`,
+    `storage-js` and `functions-js` 2.119.2, `stripe` 22.6.2 (whose errors set
     no `name`, so the class's own name is read, and only matched against the list) and `zod` 4.6.7; and this
     app's `EvolutionCombativesError`, `CloudflareStreamError` and `CloudflareStreamUploadError`. A name that is
     not exactly on the list is `Error`, so a class name computed from an email cannot print.
@@ -238,7 +239,7 @@ carries the same request ID in `X-Request-ID`.
     `assets/inner-….js` (Projects thread probe, 2026-11-30; the jessewalberg.com template, #133, proved the same
     reporter on Cloudflare).
 
-  Its name is the root cause's label; its message the labels as a chain (`HTTPError <- TypeError`), led by the
+  Its name is the root cause's label; its message the labels as a chain (`Error <- TypeError`), led by the
   route word and tag when the code logging it knows them (`serve()` does: `health UnhandledError: TypeError <-
   RangeError`; the console wrapper around TanStack's log does not); and its stack each label followed by its
   frames. A message, the stack's first line and every other property are dropped; a cause that is not an

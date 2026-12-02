@@ -113,7 +113,7 @@ makes at most one call, to Sentry, whose own quotas apply.
 
 ## What is sent, and what never is
 
-- **Errors only.** `@sentry/browser` 11.12.0, loaded lazily after hydration on the first page that sends, in its own
+- **Errors only.** `@sentry/browser` 11.17.0, loaded lazily after hydration on the first page that sends, in its own
   chunk (`/assets/sentry-*.js`); the Worker's bundle does not carry it. Global handlers, browser API errors, linked
   errors and dedupe; no replay, tracing, profiling, feedback, logs, sessions, client reports or breadcrumbs.
 - **Uncaught errors, and what a route's boundary catches.** The global handlers see uncaught errors and rejections. An
@@ -127,7 +127,8 @@ makes at most one call, to Sentry, whose own quotas apply.
   `dataCollection`, which controls each category of collected data separately", and "In v11, an unset
   `dataCollection` collects everything by default" ([migration guide](https://docs.sentry.io/platforms/javascript/migration/v10-to-v11/),
   as quoted in along-195 #81; the option names were read in the installed package's
-  `@sentry/core/build/types/types/datacollection.d.ts` and `options.d.ts`, 2026-12-01). Every category is off.
+  `@sentry/core/build/types/types/datacollection.d.ts` and `options.d.ts`, 2026-12-01, both unchanged from 11.12.0 to
+  11.17.0). Every category is off.
   `userInfo: false` is the old `sendDefaultPii: false`; with it the SDK marks each event `sdk.settings.infer_ip:
   "never"` (`@sentry/browser` `build/npm/esm/prod/client.js`), so Sentry stores no address, and the Worker refuses any
   event without that mark. `enhanceFetchErrorMessages` is off, so the SDK never rewrites a message with a request's
@@ -171,7 +172,7 @@ makes at most one call, to Sentry, whose own quotas apply.
     Vite's form; on the Worker it must also be one of this build's own client files. `vite.config.ts` collects their
     names as the client is built, which TanStack Start does before the Worker, and gives the Worker the list
     (`virtual:client-assets`); a Worker build that finds none fails.
-  - **The SDK's name and version** are `sentry.javascript.browser` and `11.12.0`, the pinned SDK's, or left out.
+  - **The SDK's name and version** are `sentry.javascript.browser` and `11.17.0`, the pinned SDK's, or left out.
   - **The release and the environment** are the stage's own on the Worker (the build's commit and `APP_ENV`), whatever
     an envelope says.
   - The id is 32 hexadecimal digits and the time a number, as the SDK makes them; the level, the mechanism type, the
