@@ -97,3 +97,9 @@ jobs:
 
       - name: Check Issues config and request records
         run: bun run check:records
+
+      # The app's share pages read nothing and the admin stays guarded (docs/share-links.md); no browser here.
+      - name: Check share pages
+        run: bun run check:share-pages
+        env:
+          SHARE_CHECK_BROWSER: '0'
