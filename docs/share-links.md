@@ -37,8 +37,11 @@ answer 404.
 1. **Four public pages that read nothing.** `src/routes/video.$id.tsx`, `category.$id.tsx`, `discipline.$id.tsx` and
    `instructor.$id.tsx` render one shared component (`src/components/share/SharePage.tsx`) with fixed text per kind.
    No loader, no Supabase client, no Stream, no session, no cookie. The id from the URL goes only into the "Open in
-   the app" link, encoded, and only if it is 1 to 64 letters, digits, `-` or `_` (a UUID or a slug); anything else is
-   the site's 404 page.
+   the app" link, encoded, and only if it is a UUID, the form of every id the app shares (the `videos`, `categories`,
+   `disciplines` and `instructors` tables all key on `uuid`); anything else is the site's 404 page. A looser test
+   would pass the app's own route words: `evolutioncombatives://instructor/tools` opens the app's instructor dashboard,
+   and `content`, `upload`, `analytics`, `students` and `qa` open other instructor screens, never a profile (review of
+   #65, 2026-12-02).
 2. **"Open in the app"** is a plain link to the app's scheme (`VITE_MOBILE_APP_SCHEME`, `evolutioncombatives` in every
    stage of `wrangler.jsonc`, the same setting `/subscription-success` uses) and the same path. No automatic redirect:
    Safari shows an error dialog when no app answers a scheme, so the visitor taps it.
@@ -50,7 +53,9 @@ answer 404.
    with those segments, so every existing route meets the same guard as before; API routes authenticate themselves
    and are untouched.
 5. **No new tracking.** PostHog loads only on `PUBLIC_ANALYTICS_PATHS` (`docs/analytics.md`), which does not change.
-   The pages carry the site's existing browser-errors reporting like every page (`docs/browser-errors.md`). Each
+   A browser error on these pages is dropped, not reported: the browser-errors sanitizer (`routePattern` in
+   `src/lib/browser-errors.ts`, `docs/browser-errors.md`) forwards errors only from the pages it names, and these
+   pages are not among them. Each
    request already writes one request record (README.md, "Errors and request records"); these pages' records say
    `page_share` instead of `other`, so opened share links can be counted without any new data.
 6. **Not indexed.** Each page says `noindex`: it holds nothing but a link.
