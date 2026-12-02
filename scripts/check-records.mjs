@@ -713,7 +713,7 @@ const rowId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const sid = (n) => n.toString(16).padStart(32, 'b')
 const seedRows = () => Array.from({ length: 36 }, (_, i) => {
     const n = i + 1
-    const kept = n >= 31 && n <= 34
+    const kept = n <= 4
     return {
         id: rowId(n), cloudflare_video_id: sid(n), title: `Row ${n} ${TEXT}`, created_at: `2026-11-${String(n % 28 + 1).padStart(2, '0')}T00:00:00Z`,
         processing_status: n === 35 ? 'processing' : 'ready', is_published: n !== 35 && n !== 36,
@@ -721,7 +721,9 @@ const seedRows = () => Array.from({ length: 36 }, (_, i) => {
     }
 })
 let rows = seedRows()
-const failing = { duration: sid(2), still: sid(3) }
+const failing = { duration: sid(6), still: sid(7) }
+// Rows 1-4 have both values and come first in id order, where a fill that ignored them would reach them at once.
+const keepIds = new Set([1, 2, 3, 4, 35].map(rowId))
 const fillSeen = { writes: [], uploads: [], stream: [] }
 const test = (row, col, expr) => {
     const [op, ...rest] = expr.split('.')
@@ -817,6 +819,8 @@ async function scheduledRun(name, expect) {
     check(`${name}: no line carries a row id, a Stream id, a title or Stream's text`, named.length === 0, named.map((l) => masked(l.message).slice(0, 120)).join(' | '))
     const writes = fillSeen.writes.slice(was.writes)
     const calls = fillSeen.stream.slice(was.stream)
+    check(`${name}: no row that has its values, and not the processing row, written`, !writes.some((w) => keepIds.has(w.id)),
+        writes.filter((w) => keepIds.has(w.id)).map((w) => `${w.id.slice(-2)} ${w.fields}`).join(', '))
     check(`${name}: at most 25 stills and 20 lengths written, 70 Stream API calls`, writes.filter((w) => w.fields === 'thumbnail_url').length <= 25 &&
         writes.filter((w) => w.fields.includes('duration_seconds')).length <= 20 && calls.length <= 70,
     `${writes.filter((w) => w.fields === 'thumbnail_url').length} stills, ${writes.filter((w) => w.fields.includes('duration_seconds')).length} lengths, ${calls.length} calls`)
@@ -826,7 +830,7 @@ async function scheduledRun(name, expect) {
     return writes
 }
 const filled = (key) => rows.filter((row) => key === 'duration_seconds' ? row.duration_seconds === 93 : row.thumbnail_url?.startsWith('https://supabase.invalid/'))
-const untouched = () => rows.filter((row) => /^0{8}-0{4}-4000-8000-0{10}3[1-5]$/.test(row.id)).every((row) => JSON.stringify(row) === JSON.stringify(before.get(row.id)))
+const untouched = () => rows.filter((row) => keepIds.has(row.id)).every((row) => JSON.stringify(row) === JSON.stringify(before.get(row.id)))
 try {
     // Sync Status first, on the seeded rows, so a paired base run (CHECK_PRESS_OUT) sees the same state.
     const press = (headers) => fill.worker.fetch(`${ORIGIN}/api/video-processing/sync-all`, { method: 'POST', body: '{}', headers: {
@@ -862,7 +866,7 @@ try {
     check('hourly run 3: every missing value filled; the unpublished row got its length and no still', filled('duration_seconds').length === 31 &&
         filled('thumbnail_url').length === 30 && rows.find((row) => row.id === rowId(36)).thumbnail_url === null)
     check('rows with a length or a still, and the processing row, never written', untouched() &&
-        !fillSeen.writes.some((w) => /3[1-5]$/.test(w.id)), fillSeen.writes.filter((w) => /3[1-5]$/.test(w.id)).map((w) => w.id).join(', '))
+        !fillSeen.writes.some((w) => keepIds.has(w.id)), fillSeen.writes.filter((w) => keepIds.has(w.id)).map((w) => w.id.slice(-2)).join(', '))
     writes = await scheduledRun('hourly run 4 (nothing left)', { status: 200 })
     check('hourly run 4: writes nothing', writes.length === 0, `${writes.length} writes`)
     check('every still upload was one row\'s <id>.jpg', fillSeen.uploads.every((f) => /^0{8}-0{4}-4000-8000-\d{12}\.jpg$/.test(f)), fillSeen.uploads.length)
