@@ -32,12 +32,21 @@ export async function POST({ request }: { request: Request }) {
     const rawBody: unknown = await request.json().catch(() => null)
     const rawCursor = rawBody && typeof rawBody === 'object' ? (rawBody as { durationCursor?: unknown }).durationCursor : null
     const cursor = typeof rawCursor === 'string' && UUID_RE.test(rawCursor) ? rawCursor.toLowerCase() : null
+    const answer = await syncVideos({ cursor, checkStatuses: true })
+    return json(answer.body, answer.status === 500 ? { status: 500 } : {})
+}
 
+/**
+ * Sync Status's work, shared with the production Worker's hourly run (src/server.ts, docs/video-processing.md), which
+ * passes `checkStatuses: false`: it fills missing stills and lengths only and leaves processing rows alone.
+ * Never reached by HTTP except through POST above, after its content.write check.
+ */
+export async function syncVideos({ cursor, checkStatuses }: { cursor: string | null; checkStatuses: boolean }) {
     try {
         const supabase = createAdminClient()
 
         // Get all videos currently in processing status
-        const { data: processingVideos, error } = await supabase
+        const { data: processingVideos, error } = !checkStatuses ? { data: [], error: null } : await supabase
             .from('videos')
             .select('id, cloudflare_video_id, title, processing_status, created_at')
             .eq('processing_status', 'processing')
@@ -45,10 +54,7 @@ export async function POST({ request }: { request: Request }) {
 
         if (error) {
             console.error('Failed to fetch processing videos:', error)
-            return json(
-                { success: false, error: 'Failed to fetch processing videos' },
-                { status: 500 }
-            )
+            return { status: 500, body: { success: false, error: 'Failed to fetch processing videos' } } as const
         }
 
         type VideoDetail = {
@@ -289,7 +295,7 @@ export async function POST({ request }: { request: Request }) {
                     break
                 }
                 if (updateError) {
-                    console.error('Failed to save duration for video:', video.id, updateError)
+                    console.error('Failed to save a video duration:', updateError)
                     results.errors++
                     results.details.push({ videoId: video.id, title: video.title, error: 'Failed to save duration' })
                 } else if ((written || []).length > 0) {
@@ -303,7 +309,7 @@ export async function POST({ request }: { request: Request }) {
                     break
                 }
                 lastDone = video.id
-                console.error('Error reading duration for video:', video.id, error)
+                console.error('Error reading a video duration:', error)
                 results.errors++
                 results.details.push({
                     videoId: video.id,
@@ -343,21 +349,12 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        // Counts and per-video errors stay in the answer; each failed video already logged its id above.
+        // Counts and per-video errors stay in the answer; the fill's lines carry no row id.
         console.log('Sync finished')
 
-        return json({
-            success: true,
-            results
-        })
+        return { status: 200, body: { success: true, results } } as const
     } catch (error) {
         console.error('Video processing sync API error:', error)
-        return json(
-            {
-                success: false,
-                error: shownText(error, 'Unknown error')
-            },
-            { status: 500 }
-        )
+        return { status: 500, body: { success: false, error: shownText(error, 'Unknown error') } } as const
     }
 }

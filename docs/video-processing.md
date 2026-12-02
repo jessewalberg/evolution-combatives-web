@@ -83,4 +83,10 @@ live and the schedule is not.
 
 `bun run check:records` (section 6) runs the built Worker's scheduled handler in Miniflare against stand-ins for
 Supabase and Stream answered inside the check, with every other host refused, and checks the config: one hourly
-schedule at a fixed minute in production, an explicit empty list in staging and preview.
+schedule at a fixed minute in production, an explicit empty list in staging and preview. With more rows missing a value
+than one run may fill, and one row's length lookup and another's still failing, each run must fill only empty values
+within the caps, never write a row that has its value, a processing row or an unpublished row's still, leave one record
+and (when a row failed) one error-level line, and name no row id, Stream id or title in any line. It also checks that
+only the scheduled handler and Sync Status (after its `content.write` check) call `syncVideos`, and that Sync Status
+refuses a caller without a session and answers a signed-in admin with the same fields.
+`CHECK_PRESS_OUT=<file>` writes Sync Status's answer on the seeded rows, for a paired run against an older build.

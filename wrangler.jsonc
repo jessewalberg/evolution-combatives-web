@@ -53,6 +53,9 @@
         { "pattern": "www.evolutioncombatives.com", "custom_domain": true }
     ],
     "preview_urls": false,
+    // The hourly fill of missing video stills and lengths, production only (docs/video-processing.md). `triggers`
+    // inherits into env blocks, so staging and preview set an empty list; an empty list removes every schedule.
+    "triggers": { "crons": ["17 * * * *"] },
     "observability": {
         "enabled": true,
         "head_sampling_rate": 1,
@@ -104,6 +107,7 @@
             "workers_dev": true,
             "preview_urls": false,
             "routes": [],
+            "triggers": { "crons": [] },
             "observability": {
                 "enabled": true,
                 "head_sampling_rate": 1,
@@ -145,6 +149,7 @@
             "name": "evolution-combatives-admin-preview",
             "workers_dev": true,
             "routes": [],
+            "triggers": { "crons": [] },
             // PR previews upload versions of this Worker via `wrangler
             // versions upload`; preview_urls gives each version its own
             // workers.dev URL.
