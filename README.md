@@ -352,8 +352,7 @@ warning without the agent. Two authenticated paths run against in-process stand-
 (`stream.invalid`): a mobile and an admin video request whose Stream answer carries `errorReasonText` with the
 planted text, and a mobile checkout sending `{"tier":"tier1","upgradeFromTier":"tier2"}`. No line may carry the
 planted text or a tier value.
-Section 6 runs the hourly fill's scheduled handler against stand-ins and checks its schedule is production's only
-([docs/video-processing.md](docs/video-processing.md), Proof).
+Section 6 checks the hourly fill's scheduled handler and schedule ([docs/video-processing.md](docs/video-processing.md), Proof).
 For a paired base and head run, `CHECK_PAIR_OUT=<file>` writes every request's answer, records, Analytics Engine
 point and line heads with per-run values (time, request ID, release, durations) blanked;
 `CHECK_RECORD_SEVERITY=ERROR` expects a failing record's console copy to say `ERROR`, as before 2026-11-30 (only
