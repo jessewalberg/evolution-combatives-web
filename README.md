@@ -106,8 +106,8 @@ full list. In deployed environments these are wrangler.jsonc `vars` plus
 
 4. **Set up database**
 ```bash
-# Apply migrations to a local or staging Supabase project; see docs/GO-LIVE.md for production cutover
-supabase db push   # migrations live in supabase/migrations/
+# Apply migrations to a local or staging Supabase project; see docs/GO-LIVE.md, Supabase migrations
+supabase db push   # migrations live in supabase/migrations/; --remote targets the linked project
 ```
 
 5. **Start development server**
@@ -132,6 +132,59 @@ The application will be available at `http://localhost:3000`
 ### Subscription Tiers
 
 The current tier and feature definitions live in `src/lib/shared/constants/subscriptionTiers.ts`. Stripe price IDs are configured per Worker environment.
+
+### Profile row rules
+
+A signed-in member may update their own `profiles` row (policy "Users can update own profile", `auth.uid() = id`), and a
+super admin may update any row ("Admins can update profiles"). Members have no insert or delete policy; `handle_new_user`
+creates the row at signup with `subscription_tier = 'none'`.
+
+Members change their own `full_name`, `bio`, `avatar_url` and `updated_at` (ec-mobile's profile screen), `last_login_at`
+(sign-in) and `last_activity_at` (session refresh), and may change `badge_number`, `department`, `rank`, `phone` and
+`email`. None of these grants access.
+
+The trigger `protect_profile_admin_role` refuses any other change with error `42501`, unless the database role is
+`postgres`, `service_role` or `supabase_admin`:
+
+| Column | Also allowed for | Why it is guarded |
+|---|---|---|
+| `admin_role` | super admins | it grants the admin dashboard |
+| `manual_tier` | super admins | the comp grant; signed video URLs read it |
+| `is_active` | super admins | an admin's suspension from the user page |
+| `subscription_tier` | no one else | derived from Stripe and `manual_tier`; admin screens show it as the plan |
+| `stripe_reconcile_version` | no one else | the Stripe webhook's version check |
+
+After signup, `subscription_tier` and `stripe_reconcile_version` are written only by `reconcile_stripe_entitlement`, a
+`SECURITY DEFINER` function owned by `postgres` that only `service_role` may execute. The Stripe webhook
+(`src/server/webhooks/stripe.ts`) calls it, and it sets the tier to the higher of the Stripe tier and `manual_tier`.
+Signed video URLs never read `subscription_tier` (`src/server/video/entitlement.ts`). A new column that grants access
+joins this trigger in its own migration.
+
+Why a trigger and not a policy or column grant:
+
+- A row policy cannot see the old row. PostgreSQL's `WITH CHECK` "is evaluated against the proposed new contents of the
+  row, not the original contents"
+  ([CREATE POLICY](https://www.postgresql.org/docs/current/sql-createpolicy.html), read 2026-12-02). It cannot tell a
+  member changing the tier from a member leaving it alone.
+- Column privileges belong to a database role
+  ([Supabase, column-level security](https://supabase.com/docs/guides/database/postgres/column-level-security):
+  `grant update (title, content) on table public.posts to authenticated;`). Members and admins are both
+  `authenticated`, so a column grant cannot let a super admin suspend a member while stopping the member. Supabase also
+  says "We do not recommend using column-level privileges for most users", and a restricted role can no longer use
+  `select *`, which `useAuth` and ec-mobile do on `profiles`.
+- A `BEFORE UPDATE OF` trigger "will fire when any of its columns are listed as targets in the `UPDATE` command's `SET`
+  list" ([CREATE TRIGGER](https://www.postgresql.org/docs/current/sql-createtrigger.html)), with `OLD` and `NEW` in hand
+  ([PL/pgSQL trigger functions](https://www.postgresql.org/docs/current/plpgsql-trigger.html)), and `RAISE EXCEPTION`
+  aborts the update. `UPDATE ... SET x = x` also fires it, so the function compares `OLD` and `NEW` and lets an
+  unchanged value through.
+
+Inside `reconcile_stripe_entitlement` the trigger sees `current_user = 'postgres'`, because a `SECURITY DEFINER`
+function "is to be executed with the privileges of the user that owns it"
+([CREATE FUNCTION](https://www.postgresql.org/docs/current/sql-createfunction.html)). A Supabase secret key reaches
+the database as `service_role`, which has `bypassrls`
+([Supabase, row level security](https://supabase.com/docs/guides/database/postgres/row-level-security)).
+
+Migrations reach each Supabase project by hand. See [docs/GO-LIVE.md, Supabase migrations](docs/GO-LIVE.md#supabase-migrations).
 
 ## 🎨 UI Components
 

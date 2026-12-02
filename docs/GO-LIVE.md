@@ -405,6 +405,29 @@ bun run deploy:production
 bun run deploy:staging
 ```
 
+### Supabase migrations
+
+No workflow applies migrations: `deploy.yml` builds and deploys the Worker only, and `ci.yml`, `e2e.yml` and
+`preview.yml` never reach a database. Jesse applies each new file in `supabase/migrations/` by hand with the Supabase
+CLI, staging (`hknjeztslvbenmlaqfqa`) first, then production (`bxpxpkiubjbcmgsnfpvp`). The repo has no
+`supabase/config.toml`, so link the project first:
+
+```bash
+supabase link hknjeztslvbenmlaqfqa       # then bxpxpkiubjbcmgsnfpvp for production
+supabase db push --remote --dry-run      # lists the migrations it would apply
+supabase db push --remote
+```
+
+Passing `--remote` "targets the linked project, so it must be linked first"
+([supabase link](https://supabase.com/docs/reference/cli/supabase-link), read 2026-12-02). `db push` skips migrations
+already recorded in `supabase_migrations.schema_migrations`
+([supabase db push](https://supabase.com/docs/reference/cli/supabase-db-push)). If the dry run lists files older than
+the one you mean to apply, stop: that project's history does not match the repo.
+
+A migration that touches only the database, such as `20261202000000_protect_subscription_tier.sql`, does not depend
+on the Worker build, so it can be applied before or after the merge. After applying it, sign in as a test member on
+staging and confirm an update of your own `subscription_tier` is refused with `42501`.
+
 ### Verify Deployment
 ```bash
 # Health check
