@@ -57,17 +57,9 @@ answer 404.
 
 ## Proof
 
-`bun run check:share-pages` (`scripts/check-share-pages.mjs`) runs the built Worker in Miniflare with every outbound
-request refused and counted, and Chromium reaching only the Worker. For each kind it requires: 200 for an
-unauthenticated GET, no `Set-Cookie`, no outbound request from the Worker, no request from the browser to any other
-origin and no cookie in the browser afterwards, and the link exactly `evolutioncombatives://<kind>/<id>`. A bad id is
-404. Unauthenticated `/dashboard` still answers 302 to `/login?redirectTo=%2Fdashboard`, and `/api/content/videos` 401.
-Build first, as for `check:records`:
-
-```sh
-CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
-bun run check:share-pages   # SHARE_CHECK_BROWSER=0 skips the Chromium half, as CI does
-```
+`bun run check:share-pages` (`scripts/check-share-pages.mjs`; its header says what it requires and how to build
+first) runs the built Worker with every outbound request refused, and Chromium reaching only the Worker. CI runs it
+without the browser, after `check:records`.
 
 ## Follow-up: universal links (not in this change)
 
