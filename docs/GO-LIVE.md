@@ -407,10 +407,20 @@ bun run deploy:staging
 
 ### Supabase migrations
 
-No workflow applies migrations: `deploy.yml` builds and deploys the Worker only, and `ci.yml`, `e2e.yml` and
-`preview.yml` never reach a database. Jesse applies each new file in `supabase/migrations/` by hand with the Supabase
-CLI, staging (`hknjeztslvbenmlaqfqa`) first, then production (`bxpxpkiubjbcmgsnfpvp`). The repo has no
-`supabase/config.toml`, so link the project first:
+No GitHub Actions workflow applies migrations: `deploy.yml` builds and deploys the Worker only, and `ci.yml`,
+`e2e.yml` and `preview.yml` never reach a database.
+
+The Supabase GitHub integration is connected to the production project (`bxpxpkiubjbcmgsnfpvp`). On each pull
+request it creates a preview branch and runs the new migrations there (the "Supabase Preview" check). It also runs
+on every merge to `main`, against the production project: the merges of #31 (2026-08-08), #41 (2026-10-13) and #62
+(2026-12-02) each show a successful "Supabase Preview" run linked to it. Supabase applies new migrations to
+production on merge when the integration's **Deploy to production** option is enabled
+([GitHub integration](https://supabase.com/docs/guides/deployment/branching/github-integration), read 2026-12-02).
+That option is set in the Supabase dashboard and cannot be seen from this repo. **Treat a merge that adds a
+migration as a production database change.**
+
+If Deploy to production is off, apply each new file by hand with the Supabase CLI, staging
+(`hknjeztslvbenmlaqfqa`) first, then production. The repo has no `supabase/config.toml`, so link the project first:
 
 ```bash
 supabase link hknjeztslvbenmlaqfqa       # then bxpxpkiubjbcmgsnfpvp for production
@@ -425,8 +435,9 @@ already recorded in `supabase_migrations.schema_migrations`
 the one you mean to apply, stop: that project's history does not match the repo.
 
 A migration that touches only the database, such as `20261202000000_protect_subscription_tier.sql`, does not depend
-on the Worker build, so it can be applied before or after the merge. After applying it, sign in as a test member on
-staging and confirm an update of your own `subscription_tier` is refused with `42501`.
+on the Worker build, so it is safe whether the integration applies it at the merge or you apply it by hand. After it
+is applied, sign in as a test member and confirm that updating your own `subscription_tier` is refused with
+`42501`.
 
 ### Verify Deployment
 ```bash

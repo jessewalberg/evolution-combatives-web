@@ -184,7 +184,8 @@ function "is to be executed with the privileges of the user that owns it"
 the database as `service_role`, which has `bypassrls`
 ([Supabase, row level security](https://supabase.com/docs/guides/database/postgres/row-level-security)).
 
-Migrations reach each Supabase project by hand. See [docs/GO-LIVE.md, Supabase migrations](docs/GO-LIVE.md#supabase-migrations).
+How migrations reach each Supabase project, including the Supabase GitHub integration that runs on every merge to
+`main`: [docs/GO-LIVE.md, Supabase migrations](docs/GO-LIVE.md#supabase-migrations).
 
 ## 🎨 UI Components
 
