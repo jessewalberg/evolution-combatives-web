@@ -391,8 +391,8 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                 filtered = filtered.filter(user => filters.status.includes(user.status))
             }
             if (filters.tier.length > 0) {
-                const tierValues = filters.tier.map(t => t === 'none' ? null : t)
-                filtered = filtered.filter(user => tierValues.includes(user.subscriptionTier))
+                // No plan reads 'none' or null; Free matches both.
+                filtered = filtered.filter(user => filters.tier.includes(user.subscriptionTier ?? 'none'))
             }
             if (filters.adminRole.length > 0) {
                 filtered = filtered.filter(user =>
