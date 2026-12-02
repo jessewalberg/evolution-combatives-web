@@ -158,7 +158,8 @@ After signup, `subscription_tier` and `stripe_reconcile_version` are written onl
 `SECURITY DEFINER` function owned by `postgres` that only `service_role` may execute. The Stripe webhook
 (`src/server/webhooks/stripe.ts`) calls it, and it sets the tier to the higher of the Stripe tier and `manual_tier`.
 Signed video URLs never read `subscription_tier` (`src/server/video/entitlement.ts`), and the admin user list shows
-the same effective tier they grant. A new column that grants access joins this trigger in its own migration.
+the same effective tier they grant. Its Free filter matches a member with no plan whether that tier reads `'none'` or
+is missing, and its CSV export writes `None` for them. A new column that grants access joins this trigger in its own migration.
 
 Why a trigger and not a policy or column grant:
 

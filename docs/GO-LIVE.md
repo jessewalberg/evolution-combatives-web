@@ -439,6 +439,73 @@ on the Worker build, so it is safe whether the integration applies it at the mer
 is applied, sign in as a test member and confirm that updating your own `subscription_tier` is refused with
 `42501`.
 
+#### How `20261202000000_protect_subscription_tier.sql` fails closed
+
+"Branching runs each migration file inside a single transaction"
+([GitHub integration](https://supabase.com/docs/guides/deployment/branching/github-integration)), so any error rolls
+the whole file back and leaves the previous guard in place. The file sets `lock_timeout = '5s'` for that transaction, then:
+
+1. It refuses unless the server is PostgreSQL 14 or later (`CREATE OR REPLACE TRIGGER` needs 14) and
+   `reconcile_stripe_entitlement` is owned by `postgres` or `supabase_admin`. The guard lets the tier change only
+   for those roles and `service_role`, and inside that `SECURITY DEFINER` function the role is its owner. Under any
+   other owner, every Stripe webhook would be refused after the release. This step reads only the catalog.
+2. `CREATE OR REPLACE FUNCTION public.protect_profile_admin_role()` takes no lock on `profiles`.
+3. `CREATE OR REPLACE TRIGGER ... ON public.profiles` takes `SHARE ROW EXCLUSIVE` on `profiles`. That lock does not
+   block reads, so sign-in and profile reads continue. It waits for open inserts, updates or deletes on `profiles`,
+   and blocks new ones while it waits. After 5 seconds it gives up, and the file rolls back unchanged. Apply it
+   again when the table is quiet.
+
+The earlier `DROP TRIGGER` plus `CREATE TRIGGER` took `ACCESS EXCLUSIVE`, which blocks reads too and had no timeout.
+
+#### Rolling back `20261202000000_protect_subscription_tier.sql`
+
+A Git revert does not undo an applied migration: the database keeps the new guard, and
+`supabase_migrations.schema_migrations` keeps its version. To restore the guard from `20261012100000` (members and
+non-super-admins refused on `admin_role` and `manual_tier` only), run this by hand in the SQL editor or `psql`
+against the project:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE OR REPLACE FUNCTION public.protect_profile_admin_role()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+    IF NEW.admin_role IS DISTINCT FROM OLD.admin_role
+        AND current_user NOT IN ('postgres', 'service_role', 'supabase_admin')
+        AND NOT public.current_user_has_admin_role(ARRAY['super_admin']) THEN
+        RAISE EXCEPTION 'Only super admins can change admin roles'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.manual_tier IS DISTINCT FROM OLD.manual_tier
+        AND current_user NOT IN ('postgres', 'service_role', 'supabase_admin')
+        AND NOT public.current_user_has_admin_role(ARRAY['super_admin']) THEN
+        RAISE EXCEPTION 'Only super admins can change manual tier'
+            USING ERRCODE = '42501';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER protect_profile_admin_role
+BEFORE UPDATE OF admin_role, manual_tier ON public.profiles
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_profile_admin_role();
+
+COMMIT;
+```
+
+The function's grants are unchanged by `CREATE OR REPLACE`. If the migration file is also removed from the repo,
+mark its version reverted so the next `db push` does not stop on a version it cannot find locally:
+`supabase migration repair --status reverted 20261202000000 --remote` (after `supabase link`), which deletes that
+version's history record ([supabase migration repair](https://supabase.com/docs/reference/cli/supabase-migration-repair)).
+It does not change the schema; the SQL above does.
+
 ### Verify Deployment
 ```bash
 # Health check
