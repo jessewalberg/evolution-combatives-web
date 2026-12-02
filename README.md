@@ -464,7 +464,7 @@ User administration is available in the dashboard under `/users`.
 - Both endpoints return a Stream playback URL with the signed token in place of the video ID.
 - `GET /api/video-processing/get-processing` - Check processing status
 - `POST /api/video-processing/update-status` - Update a video's processing status; values outside `VIDEO_PROCESSING_FLOW` in `src/lib/shared/types/database.ts` return HTTP 400
-- `POST /api/video-processing/sync-all` - Sync with Cloudflare. Besides statuses and missing lengths, it makes and stores the still of up to 25 published, ready videos whose `thumbnail_url` is empty (Video thumbnails, below), and reports `thumbnailsFilled`, `thumbnailsFailed` and `thumbnailsRemaining`. A set `thumbnail_url` is never overwritten, so a second press writes nothing new.
+- `POST /api/video-processing/sync-all` - Sync with Cloudflare. Besides statuses and missing lengths, it makes and stores the still of up to 25 published, ready videos whose `thumbnail_url` is empty (Video thumbnails, below), and reports `thumbnailsFilled`, `thumbnailsFailed` and `thumbnailsRemaining`. A set `thumbnail_url` is never overwritten, so a second press writes nothing new. The production Worker runs the same stills and lengths fill once an hour without the status check ([docs/video-processing.md](docs/video-processing.md)).
 
 ### Video thumbnails
 - Each video's still is made **once** and stored in the public Supabase Storage bucket `video-thumbnails` as `<video row id>.jpg`. `thumbnail_url` holds that object's public URL (`<SUPABASE_URL>/storage/v1/object/public/video-thumbnails/<id>.jpg`). Members' cards load it straight from Supabase Storage. No public request reaches this Worker or causes a Cloudflare API call.
