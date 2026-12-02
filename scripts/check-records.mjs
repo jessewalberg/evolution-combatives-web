@@ -1,4 +1,4 @@
-/* global URL, Response, setTimeout, Buffer */
+/* global URL, Response, setTimeout, Buffer, performance */
 // Workers Issues and request records check (README.md, "Errors and request records").
 // 1. Config: every stage in wrangler.jsonc turns on Issues, keeps invocation logs and traces off, names
 //    itself in APP_ENV and binds REQUEST_RECORDS to its own dataset; Wrangler is 4.134.0+.
@@ -13,7 +13,7 @@
 //    price check and a planted user agent leave no planted text in any console line or record.
 // 5. Signed-in paths against in-process Supabase and Stream stand-ins: Stream's errorReasonText (mobile and
 //    admin video) and a checkout's request-body tiers reach no line.
-// 6. The hourly fill: the scheduled handler fills only missing values within its caps and leaves one record;
+// 6. The hourly fill: only missing values, within its caps and budgets (slow vendors too), one record a run;
 //    Sync Status refuses a caller without a session (docs/video-processing.md).
 // Build a non-production stage first:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
@@ -725,6 +725,9 @@ const failing = { duration: sid(6), still: sid(7) }
 // Rows 1-4 have both values and come first in id order, where a fill that ignored them would reach them at once.
 const keepIds = new Set([1, 2, 3, 4, 35].map(rowId))
 const fillSeen = { writes: [], uploads: [], stream: [] }
+// Slow vendors (end of this section): a stalled call answers after 31 s, past either phase's budget.
+const stall = { bucket: false, upload: '', token: '', lookup: '' }
+const stalled = (on) => on && new Promise((r) => setTimeout(r, 31_000))
 const test = (row, col, expr) => {
     const [op, ...rest] = expr.split('.')
     const value = rest.join('.')
@@ -767,8 +770,10 @@ async function fillVendor(request) {
             return new Response(request.method === 'HEAD' ? null : JSON.stringify(project(page, p.get('select'))),
                 { headers: { 'content-type': 'application/json', 'content-range': range } })
         }
-        if (url.pathname === '/storage/v1/bucket/video-thumbnails') return Response.json({ id: 'video-thumbnails', name: 'video-thumbnails', public: true })
+        if (url.pathname === '/storage/v1/bucket/video-thumbnails') return await stalled(stall.bucket) || Response.json({ id: 'video-thumbnails', name: 'video-thumbnails', public: true })
         if (url.pathname.startsWith('/storage/v1/object/video-thumbnails/') && request.method === 'POST') {
+            if (stall.bucket) return Response.json({ statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' }, { status: 400 })
+            await stalled(stall.upload && url.pathname.endsWith(stall.upload))
             fillSeen.uploads.push(url.pathname.split('/').pop())
             return Response.json({ Key: `video-thumbnails/${url.pathname.split('/').pop()}`, Id: 'standin' })
         }
@@ -777,8 +782,9 @@ async function fillVendor(request) {
         const [, streamId, sub] = url.pathname.match(/^\/client\/v4\/accounts\/standin\/stream\/([a-f0-9]{32})(?:\/(token))?$/) ?? []
         if (!streamId) return undefined
         fillSeen.stream.push({ streamId, call: sub ?? request.method })
-        if (sub === 'token') return Response.json({ success: true, result: { token: `tok-${streamId}` } })
+        if (sub === 'token') return await stalled(streamId === stall.token) || Response.json({ success: true, result: { token: `tok-${streamId}` } })
         if (request.method === 'POST') return Response.json({ success: true, result: { uid: streamId, requireSignedURLs: true } })
+        if (request.method === 'GET') await stalled(streamId === stall.lookup)
         if (streamId === failing.duration) return Response.json({ success: false, errors: [{ code: 10000, message: TEXT }] }, { status: 500 })
         const state = rows.find((row) => row.cloudflare_video_id === streamId)?.processing_status === 'processing' ? 'inprogress' : 'ready'
         return Response.json({ success: true, result: { uid: streamId, duration: 93.4, status: { state, pctComplete: '100' } } })
@@ -824,8 +830,8 @@ async function scheduledRun(name, expect) {
     check(`${name}: at most 25 stills and 20 lengths written, 70 Stream API calls`, writes.filter((w) => w.fields === 'thumbnail_url').length <= 25 &&
         writes.filter((w) => w.fields.includes('duration_seconds')).length <= 20 && calls.length <= 70,
     `${writes.filter((w) => w.fields === 'thumbnail_url').length} stills, ${writes.filter((w) => w.fields.includes('duration_seconds')).length} lengths, ${calls.length} calls`)
-    check(`${name}: two Stream API calls per still, none about the processing row`, calls.filter((c) => c.call !== 'GET').length ===
-        2 * writes.filter((w) => w.fields === 'thumbnail_url').length + (expect.stillFails ? 2 : 0) && !calls.some((c) => c.streamId === sid(35)),
+    check(`${name}: two Stream API calls per still, none about the processing row`, (expect.slow || calls.filter((c) => c.call !== 'GET').length ===
+        2 * writes.filter((w) => w.fields === 'thumbnail_url').length + (expect.stillFails ? 2 : 0)) && !calls.some((c) => c.streamId === sid(35)),
     `${calls.filter((c) => c.call !== 'GET').length} still calls`)
     return writes
 }
@@ -870,6 +876,19 @@ try {
     writes = await scheduledRun('hourly run 4 (nothing left)', { status: 200 })
     check('hourly run 4: writes nothing', writes.length === 0, `${writes.length} writes`)
     check('every still upload was one row\'s <id>.jpg', fillSeen.uploads.every((f) => /^0{8}-0{4}-4000-8000-\d{12}\.jpg$/.test(f)), fillSeen.uploads.length)
+    // Slow vendors: each run ends within its budgets (10 s stills, then 20 s lengths), the other phase completes, the record says 500.
+    for (const [name, set, stills, lengths] of [['a missing bucket whose check stalls', { bucket: true }, 0, 20],
+        ['a stalled upload and a stalled Stream signing call', { upload: `${rowId(5)}.jpg`, token: sid(6) }, 23, 20],
+        ['a stalled length lookup', { lookup: sid(5) }, 25, 19]]) {
+        rows = seedRows()
+        Object.assign(stall, { bucket: false, upload: '', token: '', lookup: '' }, set)
+        const started = performance.now()
+        await scheduledRun(`slow vendor, ${name}`, { status: 500, slow: true })
+        const ms = Math.round(performance.now() - started)
+        const got = [filled('thumbnail_url').length, filled('duration_seconds').length]
+        check(`slow vendor, ${name}: ended within 12 s, ${stills} stills and ${lengths} lengths filled`, ms < 12_000 &&
+            got[0] === stills && got[1] === lengths, `${ms} ms, ${got[0]} stills, ${got[1]} lengths`)
+    }
 } finally {
     await fill.mf.dispose()
 }

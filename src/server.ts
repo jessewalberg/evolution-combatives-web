@@ -28,7 +28,8 @@ export default {
         await runScheduled('scheduled_fill', async () => {
             const { syncVideos } = await import('./server/video-processing/sync-all')
             const answer = await syncVideos({ cursor: null, checkStatuses: false })
-            return answer.body.success && answer.body.results.errors === 0
+            // A row's failure or a phase cut short by its budget makes the run's record 500 (docs/video-processing.md).
+            return answer.body.success && answer.body.results.errors === 0 && !answer.body.results.durationsPaused
         })
     },
 }

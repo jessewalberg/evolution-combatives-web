@@ -4,7 +4,6 @@ import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
 import {
     EMPTY_THUMBNAIL_FILTER,
-    ensureThumbnailBucket,
     storeVideoThumbnail,
     tryStoreVideoThumbnail,
 } from '@/src/lib/video-thumbnail'
@@ -21,6 +20,11 @@ const THUMBNAIL_BUDGET_MS = 10_000
 const STILLS_PER_PRESS = 25
 const THUMBNAIL_CONCURRENCY = 5
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// Settles with `work`, or rejects once `signal` aborts: a stalled Storage or Stream call cannot hold a phase past its budget.
+const until = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason)
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+})])
 
 export async function POST({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('content.write')
@@ -190,12 +194,11 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
                 .abortSignal(thumbnailDeadline)
             if (thumbnailError) throw thumbnailError
             const queue = (rows || []).filter((row) => row.cloudflare_video_id && isValidStreamVideoId(row.cloudflare_video_id))
-            if (queue.length > 0) await ensureThumbnailBucket(supabase)
             const fillNext = async () => {
                 while (queue.length > 0 && !thumbnailDeadline.aborted) {
                     const row = queue.shift()!
                     try {
-                        if (await storeVideoThumbnail(supabase, row, thumbnailDeadline)) results.thumbnailsFilled++
+                        if (await until(storeVideoThumbnail(supabase, row, thumbnailDeadline), thumbnailDeadline)) results.thumbnailsFilled++
                     } catch (error) {
                         if (thumbnailDeadline.aborted) return
                         results.thumbnailsFailed++
@@ -210,6 +213,8 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
             }
             await Promise.all(Array.from({ length: THUMBNAIL_CONCURRENCY }, fillNext))
             if (typeof count === 'number') results.thumbnailsRemaining = Math.max(0, count - results.thumbnailsFilled)
+            // Cut short by its budget (a stalled Storage or Stream call): reported as the phase failing.
+            if (thumbnailDeadline.aborted) throw thumbnailDeadline.reason
         } catch {
             console.error('Failed to fill video stills')
             results.errors++

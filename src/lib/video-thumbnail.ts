@@ -72,9 +72,12 @@ export async function storeVideoThumbnail(
     }
     if (bytes.byteLength === 0 || bytes.byteLength > MAX_STILL_BYTES) throw shown(new Error('Stream still has the wrong size'))
 
-    const { error: uploadError } = await supabase.storage
+    const upload = () => supabase.storage
         .from(THUMBNAIL_BUCKET)
         .upload(objectPath, bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: '604800' })
+    let { error: uploadError } = await upload()
+    // The bucket is made on the first failed upload, not checked before each fill: one call less on every run.
+    if (uploadError) ({ error: uploadError } = await ensureThumbnailBucket(supabase).then(upload))
     if (uploadError) throw shown(new Error('Still could not be stored'))
     const publicUrl = supabase.storage.from(THUMBNAIL_BUCKET).getPublicUrl(objectPath).data.publicUrl
 
@@ -102,7 +105,6 @@ export async function tryStoreVideoThumbnail(supabase: AdminClient, videoRowId: 
             .eq('id', videoRowId)
             .maybeSingle()
         if (error || !row || row.thumbnail_url) return
-        await ensureThumbnailBucket(supabase)
         await storeVideoThumbnail(supabase, row)
     } catch {
         console.error('Could not store the still for video', videoRowId)
