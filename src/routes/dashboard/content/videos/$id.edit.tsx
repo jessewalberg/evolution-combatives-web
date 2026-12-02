@@ -11,7 +11,7 @@ import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import * as z from 'zod'
+import { videoEditSchema, type VideoEditFormValues } from '@/src/lib/form-schemas/video-edit'
 import { toast } from 'sonner'
 import Image from '@/src/components/compat/image'
 
@@ -41,19 +41,6 @@ import {
     XCircleIcon,
     ClockIcon
 } from '@heroicons/react/24/outline'
-
-// Form validation schema
-const videoEditSchema = z.object({
-    title: z.string().min(3, 'Title must be at least 3 characters long.').max(100, 'Title must be 100 characters or less.'),
-    description: z.string().min(10, 'Description must be at least 10 characters long.').max(1000, 'Description must be 1000 characters or less.'),
-    categoryId: z.string().uuid('Please select a valid category.'),
-    subscriptionTierRequired: z.enum(['none', 'tier1', 'tier2', 'tier3']),
-    isPublished: z.boolean(),
-    tags: z.string().optional(),
-    customThumbnail: z.instanceof(File).optional(),
-})
-
-type VideoEditFormValues = z.infer<typeof videoEditSchema>
 
 // Custom Textarea Component
 const CustomTextarea = ({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (

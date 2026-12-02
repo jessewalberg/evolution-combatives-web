@@ -8,7 +8,7 @@
 
 'use client'
 
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 type Theme = 'light' | 'dark' | 'system'
 
@@ -21,35 +21,43 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined)
 
+// The server-rendered page's dark colours until the document root carries the theme (ThemeProvider's wrapper).
+const DARK_WRAPPER_STYLE = { backgroundColor: 'rgb(15, 23, 42)', color: 'rgb(248, 250, 252)' }
+
 interface ThemeProviderProps {
     children: React.ReactNode
     defaultTheme?: Theme
 }
 
-export function ThemeProvider({ children, defaultTheme = 'system' }: ThemeProviderProps) {
-    const [theme, setTheme] = useState<Theme>(defaultTheme)
-    const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('dark')
-    const [mounted, setMounted] = useState(false)
+/** The saved theme, in the browser; the server has none. */
+function savedTheme(): Theme | null {
+    if (typeof window === 'undefined') return null
+    try {
+        const saved = localStorage.getItem('evolution-combatives-theme') as Theme
+        return saved && ['light', 'dark', 'system'].includes(saved) ? saved : null
+    } catch {
+        return null
+    }
+}
 
-    // Get theme from localStorage or use default
-    useEffect(() => {
-        const savedTheme = localStorage.getItem('evolution-combatives-theme') as Theme
-        if (savedTheme && ['light', 'dark', 'system'].includes(savedTheme)) {
-            setTheme(savedTheme)
-        }
-        setMounted(true)
-    }, [])
+function resolveTheme(theme: Theme): 'light' | 'dark' {
+    if (theme !== 'system') return theme
+    if (typeof window === 'undefined') return 'dark'
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+export function ThemeProvider({ children, defaultTheme = 'system' }: ThemeProviderProps) {
+    // The saved theme is read on the browser's first render, not in an effect: nothing the server renders depends on
+    // it (ThemeToggle shows its placeholder until mounted), so hydration cannot mismatch, and mounting needs no
+    // re-render (see the comment on the wrapper below).
+    const [theme, setTheme] = useState<Theme>(() => savedTheme() ?? defaultTheme)
+    const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => resolveTheme(theme))
+    const wrapper = useRef<HTMLDivElement>(null)
 
     // Resolve theme based on system preference
     useEffect(() => {
         const updateResolvedTheme = () => {
-            let resolved: 'light' | 'dark'
-
-            if (theme === 'system') {
-                resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-            } else {
-                resolved = theme
-            }
+            const resolved = resolveTheme(theme)
 
             setResolvedTheme(resolved)
 
@@ -103,11 +111,18 @@ export function ThemeProvider({ children, defaultTheme = 'system' }: ThemeProvid
                 root.style.setProperty('--input', '226 232 240') // neutral-200
                 root.style.setProperty('--ring', '37 130 246') // primary-500
             }
+
+            // The document root now carries the theme, so the server-rendered dark wrapper below has done its job.
+            // Its attributes are removed here, not through a re-render: see the comment on the wrapper.
+            const el = wrapper.current
+            if (el) {
+                el.removeAttribute('class')
+                el.removeAttribute('data-theme')
+                el.removeAttribute('style')
+            }
         }
 
-        if (mounted) {
-            updateResolvedTheme()
-        }
+        updateResolvedTheme()
 
         // Listen for system theme changes
         const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
@@ -119,7 +134,7 @@ export function ThemeProvider({ children, defaultTheme = 'system' }: ThemeProvid
 
         mediaQuery.addEventListener('change', handleChange)
         return () => mediaQuery.removeEventListener('change', handleChange)
-    }, [theme, mounted])
+    }, [theme])
 
     const handleSetTheme = (newTheme: Theme) => {
         setTheme(newTheme)
@@ -138,21 +153,17 @@ export function ThemeProvider({ children, defaultTheme = 'system' }: ThemeProvid
         toggleTheme,
     }
 
-    // Prevent hydration mismatch by showing dark theme as default
-    if (!mounted) {
-        return (
-            <div className="dark" data-theme="dark" style={{
-                backgroundColor: 'rgb(15, 23, 42)',
-                color: 'rgb(248, 250, 252)'
-            }}>
-                {children}
-            </div>
-        )
-    }
-
+    // Prevent hydration mismatch by showing dark theme as default. The wrapper is the same block element before and
+    // after mount, and its props never change; the theme effect above removes its dark class and colours once the
+    // document root carries the theme. Swapping it for a bare provider after mount made React discard and re-create
+    // the whole page once hydrated, changing its `display` makes the browser lay the page out anew (either way the
+    // page counts as painted twice, and its Largest Contentful Paint waits for all the JavaScript), and a re-render
+    // just to drop the attributes makes an error page's route error throw again mid-update (React error #520).
     return (
         <ThemeContext.Provider value={value}>
-            {children}
+            <div ref={wrapper} className="dark" data-theme="dark" style={DARK_WRAPPER_STYLE}>
+                {children}
+            </div>
         </ThemeContext.Provider>
     )
 }

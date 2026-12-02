@@ -10,7 +10,7 @@ import { useState, useEffect } from 'react'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import { resetPasswordSchema, type ResetPasswordFormData } from '@/src/lib/form-schemas/reset-password'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
 import { Button } from '@/src/components/ui/button'
@@ -19,23 +19,6 @@ import { authErrorText } from '@/src/lib/auth-error-text'
 
 // Icons
 import { Shield, Eye, EyeOff, CheckCircle, AlertTriangle, ArrowLeft } from 'lucide-react'
-
-// Form validation schema
-const resetPasswordSchema = z.object({
-    password: z
-        .string()
-        .min(8, 'Password must be at least 8 characters')
-        .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-        .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-        .regex(/[0-9]/, 'Password must contain at least one number')
-        .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
-    confirmPassword: z.string().min(1, 'Please confirm your password')
-}).refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords don't match",
-    path: ["confirmPassword"]
-})
-
-type ResetPasswordFormData = z.infer<typeof resetPasswordSchema>
 
 function ResetPasswordPage() {
     const navigate = useNavigate()
@@ -174,10 +157,11 @@ function ResetPasswordPage() {
         }
     }
 
-    // Loading state while validating token
+    // Loading state while validating token. Its own key makes the state that follows mount as new elements: reused,
+    // this spinner's box would grow into the next state's full-page background and count as a layout shift.
     if (isValidToken === null) {
         return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
+            <div key="validating" className="min-h-screen bg-background flex items-center justify-center">
                 <div className="text-center">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
                     <p className="text-muted-foreground">Validating reset link...</p>
