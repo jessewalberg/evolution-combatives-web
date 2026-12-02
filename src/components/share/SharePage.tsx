@@ -9,8 +9,11 @@ import type { ReactNode } from 'react'
 
 export type ShareKind = 'video' | 'category' | 'discipline' | 'instructor'
 
-/** A UUID or a slug, nothing else: the id is passed on, never looked up. */
-const SHARE_ID = /^[A-Za-z0-9_-]{1,64}$/
+/**
+ * A UUID, nothing else: the form of every id the app shares (docs/share-links.md). The id is passed on, never looked
+ * up. A looser test would pass the app's own route words, and `instructor/tools` opens its instructor dashboard.
+ */
+const SHARE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function validShareId(id: string): boolean {
     return SHARE_ID.test(id)

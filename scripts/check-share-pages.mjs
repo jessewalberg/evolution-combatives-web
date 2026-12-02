@@ -115,7 +115,11 @@ try {
         }
     }
 
-    for (const [name, path] of [['an id with a quote', '/video/abc%22onclick%3D1'], ['a 65-character id', `/category/${'a'.repeat(65)}`], ['a deeper path', `/video/${ID}/x`]]) {
+    // Not a UUID: a slug, and the app's own instructor route words, which would open its instructor screens, not a
+    // profile (docs/share-links.md).
+    const notUuid = [['a slug', '/discipline/bjj'], ...['tools', 'content', 'upload', 'analytics', 'students', 'qa']
+        .map((word) => [`the app's route word ${word}`, `/instructor/${word}`])]
+    for (const [name, path] of [['an id with a quote', '/video/abc%22onclick%3D1'], ['a 65-character id', `/category/${'a'.repeat(65)}`], ['a deeper path', `/video/${ID}/x`], ...notUuid]) {
         const { res, body, out } = await get(path)
         check(`${name}: 404, no link, no outbound`, res.status === 404 && !body.includes('evolutioncombatives://') && out.length === 0, `${res.status}`)
     }
