@@ -19,7 +19,7 @@ import { callSitesOf } from './call-sites'
 // A record names one of these words, never a part of the path.
 const ROUTES = [
     'page_home', 'page_auth', 'page_subscription', 'page_dashboard', 'page_content', 'page_users',
-    'page_qa', 'page_analytics', 'health', 'api_auth', 'api_admin', 'api_content', 'api_dashboard',
+    'page_qa', 'page_analytics', 'page_share', 'health', 'api_auth', 'api_admin', 'api_content', 'api_dashboard',
     'api_mobile', 'api_video', 'api_video_processing', 'api_upload', 'api_thumbnail', 'api_csrf',
     'api_other', 'webhook_stripe', 'webhook_stream', 'ingest', 'errors', 'server_fn', 'asset', 'other',
 ] as const
@@ -47,7 +47,8 @@ const PREFIXES: ReadonlyArray<readonly [string, Route]> = [
     ['/api/video-processing/', 'api_video_processing'], ['/api/video/', 'api_video'],
     ['/api/cloudflare/', 'api_upload'], ['/api/', 'api_other'], ['/auth/', 'page_auth'],
     ['/dashboard/content/', 'page_content'], ['/dashboard/', 'page_dashboard'], ['/users/', 'page_users'],
-    ['/qa/', 'page_qa'], ['/ingest/', 'ingest'], ['/_serverFn/', 'server_fn'], ['/assets/', 'asset'],
+    ['/qa/', 'page_qa'], ['/video/', 'page_share'], ['/category/', 'page_share'], ['/discipline/', 'page_share'],
+    ['/instructor/', 'page_share'], ['/ingest/', 'ingest'], ['/_serverFn/', 'server_fn'], ['/assets/', 'asset'],
 ]
 
 /** What a request for this path is recorded as, from the fixed list. */

@@ -37,7 +37,13 @@ const ROUTE_CONFIG = {
         '/assets*',
         '/ingest*',
         // Browser errors' tunnel to Sentry (docs/browser-errors.md): errors from every page, signed in or not.
-        '/errors'
+        '/errors',
+        // Links shared from the app (docs/share-links.md): pages that read nothing. No admin or API route starts
+        // with these segments.
+        '/video*',
+        '/category*',
+        '/discipline*',
+        '/instructor*'
     ],
 
     // Role-based route access (super_admin passes hasRouteAccess
