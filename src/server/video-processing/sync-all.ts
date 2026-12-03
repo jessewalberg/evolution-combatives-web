@@ -4,7 +4,6 @@ import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
 import {
     EMPTY_THUMBNAIL_FILTER,
-    ensureThumbnailBucket,
     storeVideoThumbnail,
     tryStoreVideoThumbnail,
 } from '@/src/lib/video-thumbnail'
@@ -21,6 +20,11 @@ const THUMBNAIL_BUDGET_MS = 10_000
 const STILLS_PER_PRESS = 25
 const THUMBNAIL_CONCURRENCY = 5
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// Settles with `work`, or rejects once `signal` aborts: a stalled Storage or Stream call cannot hold a phase past its budget.
+const until = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason)
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+})])
 
 export async function POST({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('content.write')
@@ -32,12 +36,21 @@ export async function POST({ request }: { request: Request }) {
     const rawBody: unknown = await request.json().catch(() => null)
     const rawCursor = rawBody && typeof rawBody === 'object' ? (rawBody as { durationCursor?: unknown }).durationCursor : null
     const cursor = typeof rawCursor === 'string' && UUID_RE.test(rawCursor) ? rawCursor.toLowerCase() : null
+    const answer = await syncVideos({ cursor, checkStatuses: true })
+    return json(answer.body, answer.status === 500 ? { status: 500 } : {})
+}
 
+/**
+ * Sync Status's work, shared with the production Worker's hourly run (src/server.ts, docs/video-processing.md), which
+ * passes `checkStatuses: false`: it fills missing stills and lengths only and leaves processing rows alone.
+ * Never reached by HTTP except through POST above, after its content.write check.
+ */
+export async function syncVideos({ cursor, checkStatuses }: { cursor: string | null; checkStatuses: boolean }) {
     try {
         const supabase = createAdminClient()
 
         // Get all videos currently in processing status
-        const { data: processingVideos, error } = await supabase
+        const { data: processingVideos, error } = !checkStatuses ? { data: [], error: null } : await supabase
             .from('videos')
             .select('id, cloudflare_video_id, title, processing_status, created_at')
             .eq('processing_status', 'processing')
@@ -45,10 +58,7 @@ export async function POST({ request }: { request: Request }) {
 
         if (error) {
             console.error('Failed to fetch processing videos:', error)
-            return json(
-                { success: false, error: 'Failed to fetch processing videos' },
-                { status: 500 }
-            )
+            return { status: 500, body: { success: false, error: 'Failed to fetch processing videos' } } as const
         }
 
         type VideoDetail = {
@@ -184,12 +194,11 @@ export async function POST({ request }: { request: Request }) {
                 .abortSignal(thumbnailDeadline)
             if (thumbnailError) throw thumbnailError
             const queue = (rows || []).filter((row) => row.cloudflare_video_id && isValidStreamVideoId(row.cloudflare_video_id))
-            if (queue.length > 0) await ensureThumbnailBucket(supabase)
             const fillNext = async () => {
                 while (queue.length > 0 && !thumbnailDeadline.aborted) {
                     const row = queue.shift()!
                     try {
-                        if (await storeVideoThumbnail(supabase, row, thumbnailDeadline)) results.thumbnailsFilled++
+                        if (await until(storeVideoThumbnail(supabase, row, thumbnailDeadline), thumbnailDeadline)) results.thumbnailsFilled++
                     } catch (error) {
                         if (thumbnailDeadline.aborted) return
                         results.thumbnailsFailed++
@@ -204,6 +213,8 @@ export async function POST({ request }: { request: Request }) {
             }
             await Promise.all(Array.from({ length: THUMBNAIL_CONCURRENCY }, fillNext))
             if (typeof count === 'number') results.thumbnailsRemaining = Math.max(0, count - results.thumbnailsFilled)
+            // Cut short by its budget (a stalled Storage or Stream call): reported as the phase failing.
+            if (thumbnailDeadline.aborted) throw thumbnailDeadline.reason
         } catch {
             console.error('Failed to fill video stills')
             results.errors++
@@ -289,7 +300,7 @@ export async function POST({ request }: { request: Request }) {
                     break
                 }
                 if (updateError) {
-                    console.error('Failed to save duration for video:', video.id, updateError)
+                    console.error('Failed to save a video duration:', updateError)
                     results.errors++
                     results.details.push({ videoId: video.id, title: video.title, error: 'Failed to save duration' })
                 } else if ((written || []).length > 0) {
@@ -303,7 +314,7 @@ export async function POST({ request }: { request: Request }) {
                     break
                 }
                 lastDone = video.id
-                console.error('Error reading duration for video:', video.id, error)
+                console.error('Error reading a video duration:', error)
                 results.errors++
                 results.details.push({
                     videoId: video.id,
@@ -343,21 +354,12 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        // Counts and per-video errors stay in the answer; each failed video already logged its id above.
+        // Counts and per-video errors stay in the answer; the fill's lines carry no row id.
         console.log('Sync finished')
 
-        return json({
-            success: true,
-            results
-        })
+        return { status: 200, body: { success: true, results } } as const
     } catch (error) {
         console.error('Video processing sync API error:', error)
-        return json(
-            {
-                success: false,
-                error: shownText(error, 'Unknown error')
-            },
-            { status: 500 }
-        )
+        return { status: 500, body: { success: false, error: shownText(error, 'Unknown error') } } as const
     }
 }

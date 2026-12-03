@@ -4,7 +4,7 @@
  * One allowlisted record per request, to the console (live tail, Workers
  * Issues) and to Workers Analytics Engine (binding REQUEST_RECORDS, one dataset
  * per stage). Adapted from the jessewalberg.com template (docs/app-defaults.md,
- * "Request records"); this app has no D1 and no scheduled run.
+ * "Request records"); this app has no D1, and its one scheduled run (the hourly fill) is recorded by runScheduled().
  *
  * A record holds only: route word, method, status, elapsed time, error tag,
  * request ID, stage and release. Never a URL, path, query, address, cookie,
@@ -22,6 +22,8 @@ const ROUTES = [
     'page_qa', 'page_analytics', 'page_share', 'health', 'api_auth', 'api_admin', 'api_content', 'api_dashboard',
     'api_mobile', 'api_video', 'api_video_processing', 'api_upload', 'api_thumbnail', 'api_csrf',
     'api_other', 'webhook_stripe', 'webhook_stream', 'ingest', 'errors', 'server_fn', 'asset', 'other',
+    // Not a path: the production Worker's hourly run (runScheduled below, docs/video-processing.md).
+    'scheduled_fill',
 ] as const
 type Route = (typeof ROUTES)[number]
 type ErrorTag = 'UnhandledError' | 'ServerError'
@@ -323,6 +325,26 @@ async function boundary(request: Request, handle: () => Promise<Response>): Prom
     const result = new Response(response.body, { status: response.status, statusText: response.statusText, headers })
     await write({ route, method: request.method, status: result.status, elapsedMs: performance.now() - started, errorTag, requestId })
     return result
+}
+
+/**
+ * The boundary of a scheduled run (docs/video-processing.md): one record per run, like serve() for a request, with
+ * method OTHER and status 200, or 500 when `task` reports a failure (ServerError) or throws (UnhandledError). Every
+ * console.error inside the run prints at warn level; a failed run then logs its one error-level line, a sanitized
+ * Error led by the route word and tag. It never throws.
+ */
+export async function runScheduled(route: Route, task: () => Promise<boolean>): Promise<void> {
+    const started = performance.now()
+    let errorTag: ErrorTag | undefined
+    try {
+        if (!(await requestScope.run({ errorLines: 1 }, task))) errorTag = 'ServerError'
+    } catch (thrown) {
+        errorTag = 'UnhandledError'
+        console.error(safeError(thrown, { route, errorTag }))
+    }
+    if (errorTag === 'ServerError') console.error(safeError(new Error(), { route, errorTag }))
+    const status = errorTag ? 500 : 200
+    await write({ route, method: 'OTHER', status, elapsedMs: performance.now() - started, errorTag, requestId: crypto.randomUUID() })
 }
 
 /** Best effort: a broken sink never changes an answer. */

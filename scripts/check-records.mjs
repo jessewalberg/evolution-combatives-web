@@ -1,4 +1,4 @@
-/* global URL, Response, setTimeout */
+/* global URL, Response, setTimeout, Buffer, performance */
 // Workers Issues and request records check (README.md, "Errors and request records").
 // 1. Config: every stage in wrangler.jsonc turns on Issues, keeps invocation logs and traces off, names
 //    itself in APP_ENV and binds REQUEST_RECORDS to its own dataset; Wrangler is 4.134.0+.
@@ -13,6 +13,8 @@
 //    price check and a planted user agent leave no planted text in any console line or record.
 // 5. Signed-in paths against in-process Supabase and Stream stand-ins: Stream's errorReasonText (mobile and
 //    admin video) and a checkout's request-body tiers reach no line.
+// 6. The hourly fill: only missing values, within its caps and budgets (slow vendors too), one record a run;
+//    Sync Status refuses a caller without a session (docs/video-processing.md).
 // Build a non-production stage first:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
 // Paired base and head runs (the failing record's console copy at WARN, README.md):
@@ -60,6 +62,17 @@ const built = JSON.parse(readFileSync(resolve(dist, 'wrangler.json'), 'utf8'))
 check('built config keeps Issues and the dataset binding', built.observability?.issues?.enabled === true &&
     built.analytics_engine_datasets?.some((d) => d.binding === 'REQUEST_RECORDS'))
 check('built config keeps traces off', built.observability?.traces?.enabled === false, JSON.stringify(built.observability?.traces))
+// The hourly fill (docs/video-processing.md): production only, once an hour at a fixed minute that is not :00.
+// `triggers` inherits into env blocks, so staging and preview must say so with an empty list.
+const crons = (block) => block?.triggers?.crons
+check('production: one hourly schedule at a fixed minute, not :00', crons(config)?.length === 1 &&
+    /^([1-9]|[1-5]\d) \* \* \* \*$/.test(crons(config)[0]), JSON.stringify(crons(config)))
+for (const stage of ['staging', 'preview']) {
+    check(`${stage}: no schedule (an explicit empty list)`, Array.isArray(crons(config.env?.[stage])) && crons(config.env[stage]).length === 0,
+        JSON.stringify(crons(config.env?.[stage])))
+}
+check('built config (not production): no schedule', built.vars?.APP_ENV !== 'production' && Array.isArray(crons(built)) && crons(built).length === 0,
+    `${built.vars?.APP_ENV} ${JSON.stringify(crons(built))}`)
 
 // ---- 2. Runtime ----
 // A reserved name, and requests go straight to the Worker's fetcher: nothing can reach a real host.
@@ -136,7 +149,10 @@ import './check-records-console.js'
 import app from './index.js'
 const sink = { writeDataPoint(point) { console.log('AE_POINT ' + JSON.stringify(point)) } }
 const checked = { ...env, REQUEST_RECORDS: sink }
-export default { fetch: (request, e, ctx) => withEnv(checked, () => app.fetch(request, e, ctx)) }
+export default {
+    fetch: (request, e, ctx) => withEnv(checked, () => app.fetch(request, e, ctx)),
+    scheduled: (controller, e, ctx) => withEnv(checked, () => app.scheduled?.(controller, e, ctx)),
+}
 `
 // Module naming: Miniflare names each module by a file:// URL. With `bare`, each module carries
 // `//# sourceURL=<bundle path>`, so every call site names its module as Cloudflare does
@@ -680,8 +696,205 @@ try {
     await stand.mf.dispose()
 }
 
+// ---- 6. The hourly fill (docs/video-processing.md) ----
+// The build's scheduled handler against stand-ins answered here: a small PostgREST over in-memory rows (its filters
+// decide what a write reaches), Storage, the Stream API and a stills host. More rows lack a value than one run may
+// fill; rows with values, a processing row and an unpublished row must keep theirs; one row's length lookup and
+// another's still fail. Then Sync Status: refused without a session, and its answer's fields with one.
+// No other HTTP way starts it: only Sync Status, after its content.write check, and the scheduled handler call it.
+const fillCallers = readdirSync(resolve(root, 'src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f))
+    .filter((f) => /\bsyncVideos\b/.test(readFileSync(resolve(root, 'src', f), 'utf8'))).map((f) => f.split('\\').join('/')).sort()
+const pressSource = readFileSync(resolve(root, 'src/server/video-processing/sync-all.ts'), 'utf8').split('export async function POST')[1] ?? ''
+check('the fill starts only from the scheduled handler and Sync Status, after its content.write check',
+    JSON.stringify(fillCallers) === JSON.stringify(['server.ts', 'server/video-processing/sync-all.ts']) &&
+    /^[^]*?validateApiAuthWithSession\('content\.write'\)\s+if \('error' in authResult\) \{\s+return authResult\.error\s+\}[^]*?syncVideos\(/.test(pressSource),
+    fillCallers.join(', '))
+const rowId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const sid = (n) => n.toString(16).padStart(32, 'b')
+const seedRows = () => Array.from({ length: 36 }, (_, i) => {
+    const n = i + 1
+    const kept = n <= 4
+    return {
+        id: rowId(n), cloudflare_video_id: sid(n), title: `Row ${n} ${TEXT}`, created_at: `2026-11-${String(n % 28 + 1).padStart(2, '0')}T00:00:00Z`,
+        processing_status: n === 35 ? 'processing' : 'ready', is_published: n !== 35 && n !== 36,
+        duration_seconds: kept ? 120 : n % 2 ? null : 0, thumbnail_url: kept ? 'https://kept.invalid/still.jpg' : n % 2 ? '' : null,
+    }
+})
+let rows = seedRows()
+const failing = { duration: sid(6), still: sid(7) }
+// Rows 1-4 have both values and come first in id order, where a fill that ignored them would reach them at once.
+const keepIds = new Set([1, 2, 3, 4, 35].map(rowId))
+const fillSeen = { writes: [], uploads: [], stream: [] }
+// Slow vendors (end of this section): a stalled call answers after 31 s, past either phase's budget.
+const stall = { bucket: false, upload: '', token: '', lookup: '' }
+const stalled = (on) => on && new Promise((r) => setTimeout(r, 31_000))
+const test = (row, col, expr) => {
+    const [op, ...rest] = expr.split('.')
+    const value = rest.join('.')
+    const v = row[col]
+    if (op === 'not') return !test(row, col, value)
+    if (op === 'is' && value === 'null') return v === null
+    if (op === 'eq') return v !== null && String(v) === value
+    if (op === 'gt') return v !== null && String(v) > value
+    if (op === 'match') return v !== null && new RegExp(value).test(String(v))
+    throw new Error(`stand-in: unknown filter ${col}=${expr}`)
+}
+const matching = (params) => rows.filter((row) => [...params].every(([key, expr]) => {
+    if (['select', 'order', 'limit'].includes(key)) return true
+    if (key === 'or') return expr.slice(1, -1).split(',').some((part) => test(row, part.split('.')[0], part.split('.').slice(1).join('.')))
+    return test(row, key, expr)
+}))
+const project = (list, select) => list.map((row) => (select && select !== '*' ? Object.fromEntries(select.split(',').map((c) => [c, row[c]])) : row))
+async function fillVendor(request) {
+    const url = new URL(request.url)
+    const p = url.searchParams
+    if (url.host === 'supabase.invalid') {
+        if (url.pathname === '/auth/v1/user') {
+            return request.headers.get('authorization') === 'Bearer standin-access'
+                ? Response.json({ id: '00000000-0000-4000-8000-000000000001', email: 'someone@example.com', aud: 'authenticated', role: 'authenticated' })
+                : Response.json({ code: 401, msg: 'invalid token' }, { status: 401 })
+        }
+        if (url.pathname === '/rest/v1/profiles') return Response.json({ admin_role: 'super_admin', last_login_at: null })
+        if (url.pathname === '/rest/v1/videos') {
+            const found = matching(p)
+            if (request.method === 'PATCH') {
+                const fields = await request.json()
+                for (const row of found) Object.assign(row, fields)
+                fillSeen.writes.push(...found.map((row) => ({ id: row.id, fields: Object.keys(fields).sort().join(',') })))
+                return Response.json(project(found, p.get('select')))
+            }
+            const [col, dir] = (p.get('order') ?? 'id.asc').split('.')
+            const sorted = [...found].sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : 1) * (dir === 'desc' ? -1 : 1))
+            const page = sorted.slice(0, p.has('limit') ? Number(p.get('limit')) : undefined)
+            const range = page.length ? `0-${page.length - 1}/${found.length}` : `*/${found.length}`
+            return new Response(request.method === 'HEAD' ? null : JSON.stringify(project(page, p.get('select'))),
+                { headers: { 'content-type': 'application/json', 'content-range': range } })
+        }
+        if (url.pathname === '/storage/v1/bucket/video-thumbnails') return await stalled(stall.bucket) || Response.json({ id: 'video-thumbnails', name: 'video-thumbnails', public: true })
+        if (url.pathname.startsWith('/storage/v1/object/video-thumbnails/') && request.method === 'POST') {
+            if (stall.bucket) return Response.json({ statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' }, { status: 400 })
+            await stalled(stall.upload && url.pathname.endsWith(stall.upload))
+            fillSeen.uploads.push(url.pathname.split('/').pop())
+            return Response.json({ Key: `video-thumbnails/${url.pathname.split('/').pop()}`, Id: 'standin' })
+        }
+    }
+    if (url.host === 'stream.invalid') {
+        const [, streamId, sub] = url.pathname.match(/^\/client\/v4\/accounts\/standin\/stream\/([a-f0-9]{32})(?:\/(token))?$/) ?? []
+        if (!streamId) return undefined
+        fillSeen.stream.push({ streamId, call: sub ?? request.method })
+        if (sub === 'token') return await stalled(streamId === stall.token) || Response.json({ success: true, result: { token: `tok-${streamId}` } })
+        if (request.method === 'POST') return Response.json({ success: true, result: { uid: streamId, requireSignedURLs: true } })
+        if (request.method === 'GET') await stalled(streamId === stall.lookup)
+        if (streamId === failing.duration) return Response.json({ success: false, errors: [{ code: 10000, message: TEXT }] }, { status: 500 })
+        const state = rows.find((row) => row.cloudflare_video_id === streamId)?.processing_status === 'processing' ? 'inprogress' : 'ready'
+        return Response.json({ success: true, result: { uid: streamId, duration: 93.4, status: { state, pctComplete: '100' } } })
+    }
+    if (url.host === 'stills.invalid') {
+        if (url.pathname === `/tok-${failing.still}/thumbnails/thumbnail.jpg`) return new Response('no', { status: 500 })
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { headers: { 'content-type': 'image/jpeg' } })
+    }
+    return undefined
+}
+const fill = await start({
+    SUPABASE_SERVICE_ROLE_KEY: 'standin', CLOUDFLARE_ACCOUNT_ID: 'standin', CLOUDFLARE_API_TOKEN: 'standin',
+    CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'stills.invalid', CLOUDFLARE_STREAM_SIGNING_KEY_ID: 'standin', CLOUDFLARE_STREAM_SIGNING_KEY: 'standin',
+}, streamDist, fillVendor)
+const before = new Map(seedRows().map((row) => [row.id, row]))
+const ids = new Set(seedRows().flatMap((row) => [row.id, row.cloudflare_video_id]))
+const fillLines = []
+async function scheduledRun(name, expect) {
+    const seen = fill.logs.length
+    const was = { writes: fillSeen.writes.length, stream: fillSeen.stream.length }
+    await fill.worker.scheduled({ cron: '17 * * * *', scheduledTime: new Date() })
+    await new Promise((r) => setTimeout(r, 300))
+    const lines = fill.logs.slice(seen)
+    fillLines.push(...lines)
+    const records = lines.filter(isRecord).map((l) => ({ level: l.level, ...JSON.parse(l.message) }))
+    const points = lines.filter((l) => l.message.startsWith('AE_POINT ')).map((l) => JSON.parse(l.message.slice(9)))
+    check(`${name}: one record, scheduled_fill OTHER ${expect.status}`, records.length === 1 && records[0].route === 'scheduled_fill' &&
+        records[0].method === 'OTHER' && records[0].status === expect.status && (expect.status === 200 ? !records[0].errorTag : records[0].errorTag === 'ServerError') &&
+        Object.entries(records[0]).every(([k, v]) => k === 'level' || ALLOWED[k]?.(v)), JSON.stringify(records))
+    check(`${name}: one data point, index scheduled_fill`, points.length === 1 && points[0].indexes[0] === 'scheduled_fill' &&
+        points[0].doubles[0] === expect.status, JSON.stringify(points))
+    const errorLevel = lines.filter((l) => l.level === 'error')
+    const reported = lines.filter((l) => l.message.startsWith('CHECK_ERROR ')).map((l) => JSON.parse(l.message.slice(12))).filter((e) => e.level === 'error')
+    check(`${name}: ${expect.status === 200 ? 'no error-level line' : 'one error-level line, the sanitized Error led by scheduled_fill ServerError'}`,
+        expect.status === 200 ? errorLevel.length === 0 : errorLevel.length === 1 && reported.length === 1 &&
+            reported[0].message === 'scheduled_fill ServerError: Error', errorLevel.map((l) => masked(l.message).slice(0, 120)).join(' | '))
+    const named = lines.filter((l) => [...ids].some((id) => l.message.includes(id)) || leaksIn(l.message).length)
+    check(`${name}: no line carries a row id, a Stream id, a title or Stream's text`, named.length === 0, named.map((l) => masked(l.message).slice(0, 120)).join(' | '))
+    const writes = fillSeen.writes.slice(was.writes)
+    const calls = fillSeen.stream.slice(was.stream)
+    check(`${name}: no row that has its values, and not the processing row, written`, !writes.some((w) => keepIds.has(w.id)),
+        writes.filter((w) => keepIds.has(w.id)).map((w) => `${w.id.slice(-2)} ${w.fields}`).join(', '))
+    check(`${name}: at most 25 stills and 20 lengths written, 70 Stream API calls`, writes.filter((w) => w.fields === 'thumbnail_url').length <= 25 &&
+        writes.filter((w) => w.fields.includes('duration_seconds')).length <= 20 && calls.length <= 70,
+    `${writes.filter((w) => w.fields === 'thumbnail_url').length} stills, ${writes.filter((w) => w.fields.includes('duration_seconds')).length} lengths, ${calls.length} calls`)
+    check(`${name}: two Stream API calls per still, none about the processing row`, (expect.slow || calls.filter((c) => c.call !== 'GET').length ===
+        2 * writes.filter((w) => w.fields === 'thumbnail_url').length + (expect.stillFails ? 2 : 0)) && !calls.some((c) => c.streamId === sid(35)),
+    `${calls.filter((c) => c.call !== 'GET').length} still calls`)
+    return writes
+}
+const filled = (key) => rows.filter((row) => key === 'duration_seconds' ? row.duration_seconds === 93 : row.thumbnail_url?.startsWith('https://supabase.invalid/'))
+const untouched = () => rows.filter((row) => keepIds.has(row.id)).every((row) => JSON.stringify(row) === JSON.stringify(before.get(row.id)))
+try {
+    // Sync Status first, on the seeded rows, so a paired base run (CHECK_PRESS_OUT) sees the same state.
+    const press = (headers) => fill.worker.fetch(`${ORIGIN}/api/video-processing/sync-all`, { method: 'POST', body: '{}', headers: {
+        'content-type': 'application/json', 'x-csrf-token': CSRF, cookie: `__Host-csrf-token=${CSRF}`, ...headers } })
+    const refused = await press({})
+    check('Sync Status without a session: refused, nothing written, no Stream call', refused.status === 401 && fillSeen.writes.length === 0 &&
+        fillSeen.stream.length === 0, `${refused.status} ${await refused.text()}`)
+    const session = { access_token: 'standin-access', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+        refresh_token: 'standin-refresh', user: { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated' } }
+    const answer = await press({ cookie: `__Host-csrf-token=${CSRF}; sb-supabase-auth-token=base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}` })
+    const body = await answer.json()
+    check('Sync Status signed in: 200 with the same fields as before', answer.status === 200 && body.success === true &&
+        JSON.stringify(Object.keys(body.results)) === JSON.stringify(['checked', 'updated', 'errors', 'durationsFilled', 'durationsUnknown',
+            'durationsRemaining', 'durationCursor', 'durationsPaused', 'thumbnailsFilled', 'thumbnailsFailed', 'thumbnailsRemaining', 'details']),
+    `${answer.status} ${JSON.stringify({ ...body.results, details: body.results?.details?.length })}`)
+    if (process.env.CHECK_PRESS_OUT) {
+        body.results.details.sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)
+        writeFileSync(process.env.CHECK_PRESS_OUT, `${JSON.stringify({ status: answer.status, body, writes: fillSeen.writes.length, stream: fillSeen.stream.length }, null, 2)}\n`)
+    }
+
+    // The hourly run, on fresh rows: 31 rows lack a length (20 a run), 30 published rows lack a still (25 a run).
+    rows = seedRows()
+    fillSeen.writes.length = 0
+    fillSeen.stream.length = 0
+    let writes = await scheduledRun('hourly run 1', { status: 500, stillFails: true })
+    check('hourly run 1: 19 lengths and 24 stills filled; the failing rows did not stop the others', filled('duration_seconds').length === 19 &&
+        filled('thumbnail_url').length === 24 && writes.length === 43, `${filled('duration_seconds').length} lengths, ${filled('thumbnail_url').length} stills`)
+    writes = await scheduledRun('hourly run 2', { status: 500, stillFails: true })
+    check('hourly run 2: the rest, but the two failing rows', filled('duration_seconds').length === 30 && filled('thumbnail_url').length === 29,
+        `${filled('duration_seconds').length} lengths, ${filled('thumbnail_url').length} stills`)
+    failing.duration = failing.still = 'none'
+    await scheduledRun('hourly run 3 (failures mended)', { status: 200 })
+    check('hourly run 3: every missing value filled; the unpublished row got its length and no still', filled('duration_seconds').length === 31 &&
+        filled('thumbnail_url').length === 30 && rows.find((row) => row.id === rowId(36)).thumbnail_url === null)
+    check('rows with a length or a still, and the processing row, never written', untouched() &&
+        !fillSeen.writes.some((w) => keepIds.has(w.id)), fillSeen.writes.filter((w) => keepIds.has(w.id)).map((w) => w.id.slice(-2)).join(', '))
+    writes = await scheduledRun('hourly run 4 (nothing left)', { status: 200 })
+    check('hourly run 4: writes nothing', writes.length === 0, `${writes.length} writes`)
+    check('every still upload was one row\'s <id>.jpg', fillSeen.uploads.every((f) => /^0{8}-0{4}-4000-8000-\d{12}\.jpg$/.test(f)), fillSeen.uploads.length)
+    // Slow vendors: each run ends within its budgets (10 s stills, then 20 s lengths), the other phase completes, the record says 500.
+    for (const [name, set, stills, lengths] of [['a missing bucket whose check stalls', { bucket: true }, 0, 20],
+        ['a stalled upload and a stalled Stream signing call', { upload: `${rowId(5)}.jpg`, token: sid(6) }, 23, 20],
+        ['a stalled length lookup', { lookup: sid(5) }, 25, 19]]) {
+        rows = seedRows()
+        Object.assign(stall, { bucket: false, upload: '', token: '', lookup: '' }, set)
+        const started = performance.now()
+        await scheduledRun(`slow vendor, ${name}`, { status: 500, slow: true })
+        const ms = Math.round(performance.now() - started)
+        const got = [filled('thumbnail_url').length, filled('duration_seconds').length]
+        check(`slow vendor, ${name}: ended within 12 s, ${stills} stills and ${lengths} lengths filled`, ms < 12_000 &&
+            got[0] === stills && got[1] === lengths, `${ms} ms, ${got[0]} stills, ${got[1]} lengths`)
+    }
+} finally {
+    await fill.mf.dispose()
+}
+
 // No console line of any run, from the app or its libraries, may carry a planted value.
-const everyLine = [...app.logs, ...broken.logs, ...faultLogs, ...vendor.logs, ...stand.logs].map((l) => l.message).join('\n')
+const everyLine = [...app.logs, ...broken.logs, ...faultLogs, ...vendor.logs, ...stand.logs, ...fill.logs].map((l) => l.message).join('\n')
 const leakedAnywhere = [...PLANTED, TOKEN, 'token='].filter((s) => everyLine.includes(s))
 check('no console line carries a planted value', leakedAnywhere.length === 0, leakedAnywhere.join(', '))
 // Every outbound request was answered inside this process, and each named a reserved .invalid host.
