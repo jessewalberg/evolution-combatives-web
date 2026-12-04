@@ -15,9 +15,10 @@
 // URL-shaped value, no marker.
 //
 // Run: TMPDIR=/var/tmp/... bun scripts/check-analytics.mjs (never /tmp on the HP). ANALYTICS_CHECK_MODES=on,opt-in
-// picks the consent settings to run (both by default). The Worker takes a free port outside 47000-47999 and logs it. ANALYTICS_CHECK_REMOVE=ids|url|gate
+// picks the consent settings to run (both by default). The Worker takes a free port outside 47000-47999 and logs it. ANALYTICS_CHECK_REMOVE=ids|url|gate|geoip
 // plants a regression in the copy (ids: a loose character check for the SDK's ids, as PTAK #76 had; url: the incoming
-// $current_url kept and the URL guard removed; gate: the transport gate lets everything through); the run must then
+// $current_url kept and the URL guard removed; gate: the transport gate lets everything through; geoip: no
+// $geoip_disable on the rebuilt event); the run must then
 // fail. The withdrawal cases (#60's review) send event posts on through the Worker's real /ingest proxy, so what it
 // forwards after the visitor turns analytics off is counted too.
 import { spawnSync } from 'node:child_process'
@@ -100,7 +101,8 @@ if (removal === 'ids') edit(allowlist, /const SDK_ID = .*$/m, 'const SDK_ID = /^
 else if (removal === 'url') {
     edit(allowlist, 'properties.$pathname = pathOf(kind)', 'properties.$pathname = pathOf(kind)\n        properties.$current_url = incoming.$current_url', 'keep the incoming URL')
     edit(allowlist, /\n\s*if \(Object\.values\(properties\)\.some\(\(value\) => typeof value === 'string' && URL_SHAPED\.test\(value\)\)\) return null/, '', 'remove the URL guard')
-} else if (removal === 'gate') edit('src/lib/analytics.ts', /return readConsent\(\) === 'granted' && pathname\.startsWith\(`\$\{ingestHost\(\)\}\/`\)/, 'return true', 'open the transport gate')
+} else if (removal === 'geoip') edit(allowlist, /\n\s*\$geoip_disable: true,/, '', 'take out $geoip_disable')
+else if (removal === 'gate') edit('src/lib/analytics.ts', /return readConsent\(\) === 'granted' && pathname\.startsWith\(`\$\{ingestHost\(\)\}\/`\)/, 'return true', 'open the transport gate')
 else if (removal) throw new Error(`Unknown ANALYTICS_CHECK_REMOVE=${removal}`)
 if (removal) console.log(`INFO planted regression "${removal}" in the copy's allowlist: this run must fail`)
 const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).stdout.trim()
@@ -236,7 +238,7 @@ function decode(url, buffer) {
 
 // ---- 3. The browser runs, per consent setting ----
 const EVENTS = new Set(['$pageview', 'signup', '$exception'])
-const SDK_KEYS = new Set(['token', 'distinct_id', '$lib', '$lib_version', '$time', '$process_person_profile'])
+const SDK_KEYS = new Set(['token', 'distinct_id', '$lib', '$lib_version', '$time', '$process_person_profile', '$geoip_disable'])
 const OWN = { $pageview: new Set(['page', '$pathname']), signup: new Set(), $exception: new Set(['$exception_list']) }
 const BASE = new Set(['app', 'environment', 'release'])
 const PAGES = { '/login': 'login', '/sign-up': 'sign_up', '/forgot-password': 'forgot_password' }
@@ -254,6 +256,7 @@ function payloads(where, bodies, paths = []) {
     const urls = events.flatMap((e) => Object.entries(e.properties ?? {}).filter(([, v]) => typeof v === 'string' && URL_SHAPED.test(v)).map(([k, v]) => `${k}=${v}`))
     const library = events.filter((e) => e.properties?.$lib !== 'web' || e.properties?.$lib_version !== SDK_VERSION).map((e) => `${e.properties?.$lib} ${e.properties?.$lib_version}`)
     const ids = events.filter((e) => !UUID_V7.test(e.uuid ?? '') || !UUID_V7.test(e.properties?.distinct_id ?? '')).map((e) => `${e.uuid} ${e.properties?.distinct_id}`)
+    const geoip = events.filter((e) => e.properties?.$geoip_disable !== true).map((e) => `${e.event} ${JSON.stringify(e.properties?.$geoip_disable)}`)
     table.push({ where, requests: bodies.length, events: names.join(' ') || '-', paths: paths.join(' ') || '-', leaks: leaks.join('; ') || 'none',
         extra: [...extra, ...top.map((k) => `top-level ${k}`)].join(' ') || 'none' })
     check(!leaks.length, `${where}: no planted marker in any PostHog request`, leaks.join('; '))
@@ -263,6 +266,7 @@ function payloads(where, bodies, paths = []) {
     check(!personal, `${where}: no person properties`, `${personal} events set them`)
     check(!library.length, `${where}: $lib and $lib_version are the SDK's fixed values`, library.slice(0, 3).join(', '))
     check(!ids.length, `${where}: uuid and distinct_id are UUIDv7 only`, ids.slice(0, 3).join(', '))
+    check(!geoip.length, `${where}: every event says $geoip_disable: true (no GeoIP lookup)`, `${geoip.length} without it: ${geoip.slice(0, 3).join(', ')}`)
     for (const e of events.filter((x) => x.event === '$exception')) {
         const list = e.properties?.$exception_list ?? []
         check(list.length === 1 && list[0].value === FIXED_ERROR && /^[A-Za-z]+Error$|^Error$/.test(list[0].type) && !list[0].stacktrace,
@@ -282,6 +286,7 @@ async function forgedPosts(mode, origin) {
         $lib: NAME, $lib_version: `1.0 ${ADDRESS}`, $current_url: TOKEN_URL, $host: 'example.invalid', $referrer: REFERRER,
         $pathname: `/login?email=${EMAIL}`, page: 'login', name: NAME, email: EMAIL, parcel: PARCEL, $set: { email: EMAIL },
         app: NAME, environment: TOKEN_URL, release: ADDRESS, $time: Date.now() / 1000, $process_person_profile: true,
+        $geoip_disable: false,
     })
     const forgedEvents = () => [
         // Free text in the ids (PTAK #76's leak): dropped.
