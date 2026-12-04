@@ -120,8 +120,7 @@ leave out, so every event says no.
 `sanitizeEvent` writes `$geoip_disable: true` into every event it rebuilds, `$pageview`, `signup` and `$exception`
 alike. It runs in the browser's `before_send` and again in the `/ingest` proxy, so the property is set whichever way
 an event came, and a forged `$geoip_disable: false` leaves as `true`. The installed posthog-js (1.454.2) names
-`$geoip_disable` among its own event properties (`dist/array.full.js`). along-195, PTAK, jessewalberg.com and Price of
-a Life send it the same way.
+`$geoip_disable` among its own event properties (`dist/array.full.js`). along-195 #93 sends it the same way.
 
 [U] Whether PostHog's ingestion honors `$geoip_disable` on events the Worker forwards from a server, as all of ours
 are; PostHog's page does not say. The address PostHog sees is the Worker's (Cloudflare's), never the visitor's, since
