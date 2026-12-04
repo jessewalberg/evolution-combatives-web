@@ -86,7 +86,8 @@ export async function storeVideoThumbnail(
         .update({ thumbnail_url: publicUrl })
         .eq('id', row.id)
         .or(EMPTY_THUMBNAIL_FILTER)
-        .select('id')
+        // Return the column the `or` tests: PostgREST answers 42703 when it is missing (docs/video-processing.md).
+        .select('id, thumbnail_url')
     if (signal) update = update.abortSignal(signal)
     const { data, error } = await update
     if (error) throw shown(new Error('thumbnail_url could not be saved'))
