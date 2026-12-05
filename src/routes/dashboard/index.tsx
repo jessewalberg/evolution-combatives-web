@@ -199,7 +199,7 @@ function DashboardPage() {
             title: 'View Analytics',
             description: 'Check performance metrics',
             icon: ChartBarIcon,
-            href: '/dashboard/analytics',
+            href: ROUTES.ANALYTICS.HOME,
             variant: 'outline',
             permissions: ['analytics.read']
         }
