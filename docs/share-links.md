@@ -122,9 +122,12 @@ leftover from the app template; it now ignores everything there but this file.
 Before release, production answers this path with the guard's 302 to `/login` [V 2026-12-05].
 
 **Proof.** `bun run check:share-pages` also requires, on each of the four kinds, exactly these six tags once each,
-that the image answers 200 `image/png` signed out with no cookie and no outbound request, that its PNG header's size
-equals the tags, and that neither the shared id nor a query string added to the link appears in the head. The build
-on main fails it.
+all in the head, and no other `og:image` or `twitter:` tag anywhere in the page (it reads meta tags with double,
+single or no quotes, as HTML allows). The image must answer 200 with the media type exactly `image/png`, signed out,
+with no cookie and no outbound request. The file served must be `public/evolution-combatives-share.png` byte for byte
+and one complete PNG (every chunk's CRC right, IHDR first, IEND last, its pixel rows inflating to what its header
+states), and its PNG header's size must equal the tags. Neither the shared id, a query string added to the link, nor
+the host the request came to may appear in the head. The build on main fails it.
 
 ## Proof
 
