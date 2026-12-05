@@ -5,6 +5,10 @@
 // out and with a stand-in session cookie: 200, no Set-Cookie, no outbound request, the "Open in the app" link exactly
 // the app's deep link, and its request record says page_share. A bad id is 404. Unauthenticated admin pages still go
 // to /login and an API route still answers 401. In Chromium: no request to any other origin and no cookie afterwards.
+// The preview picture (docs/share-links.md, decision 7): each kind's head carries exactly the six fixed image tags
+// below, once each, and no other og:image or twitter: tag; the image answers 200 image/png signed out, from the asset
+// layer, with no cookie and no outbound request; its PNG header's size equals the tags; and neither the shared id nor
+// a query string added to the link appears in the head.
 //
 // Build first, as for check:records:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
@@ -84,6 +88,25 @@ async function get(path, init = {}) {
     return { res, body, out: outbound.slice(seenOut), route: record?.route }
 }
 
+// The decision's tags, written out here rather than imported, so a change to the component cannot move both.
+const IMAGE_URL = 'https://www.evolutioncombatives.com/evolution-combatives-share.png'
+const IMAGE_TAGS = [
+    ['og:image', IMAGE_URL],
+    ['og:image:type', 'image/png'],
+    ['og:image:width', '1566'],
+    ['og:image:height', '820'],
+    ['og:image:alt', 'Evolution Combatives logo'],
+    ['twitter:card', 'summary_large_image'],
+]
+/** Every og:image* and twitter:* meta tag in a page's head, as [key, content] in document order. */
+function imageTags(head) {
+    return [...head.matchAll(/<meta\b[^>]*>/g)].map((m) => {
+        const key = m[0].match(/\b(?:property|name)="((?:og:image|twitter:)[^"]*)"/)?.[1]
+        return key ? [key, m[0].match(/\bcontent="([^"]*)"/)?.[1]] : null
+    }).filter(Boolean)
+}
+const headOf = (body) => body.slice(0, Math.max(0, body.indexOf('</head>')))
+
 try {
     // Interception is live: a token check reaches supabase.invalid, refused here.
     const probe = await get('/api/mobile/video/signed-url', {
@@ -112,7 +135,37 @@ try {
             check(`${kind} ${who}: one fixed title and description, not the admin's`, titles.length === 1 && titles[0] === 'Evolution Combatives' &&
                 descriptions === 1 && !body.includes('Admin dashboard for'), `${titles.join(' | ')}; ${descriptions} descriptions`)
             check(`${kind} ${who}: request record says page_share`, route === 'page_share', route)
+            const tags = imageTags(headOf(body))
+            check(`${kind} ${who}: exactly the six fixed preview-image tags`, JSON.stringify(tags) === JSON.stringify(IMAGE_TAGS),
+                tags.map(([k, v]) => `${k}=${v}`).join(' | ') || 'none')
         }
+        // Nothing from the URL: the id and an added query string stay out of the head, and the tags do not change.
+        const MARKER = 'sharecheckmarker'
+        const marked = await get(`/${kind}/${ID}?ref=${MARKER}&img=https%3A%2F%2Fexample.invalid%2Fx.png`)
+        const head = headOf(marked.body)
+        check(`${kind}: neither the id nor a query string appears in the head`, head.length > 0 && !head.includes(ID) &&
+            !head.includes(MARKER) && !head.includes('example.invalid'))
+        check(`${kind}: with a query string, the same six tags`, JSON.stringify(imageTags(head)) === JSON.stringify(IMAGE_TAGS))
+    }
+
+    // The picture itself, as a messenger fetches it: signed out, from the asset layer, its real size equal to the tags.
+    {
+        const seenOut = outbound.length
+        const res = await fetch(`${origin}${new URL(IMAGE_URL).pathname}`, { redirect: 'manual' })
+        const bytes = Buffer.from(await res.arrayBuffer())
+        await settle()
+        const out = outbound.slice(seenOut)
+        const type = res.headers.get('content-type') || ''
+        const png = bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) &&
+            bytes.toString('latin1', 12, 16) === 'IHDR'
+        const size = png ? `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}` : 'not a PNG'
+        const tag = (key) => IMAGE_TAGS.find(([k]) => k === key)[1]
+        const want = `${tag('og:image:width')}x${tag('og:image:height')}`
+        check('preview image signed out: 200 image/png', res.status === 200 && type.startsWith('image/png'), `${res.status} ${type}`)
+        check('preview image: no Set-Cookie and no outbound request', res.headers.getSetCookie().length === 0 && out.length === 0, out.join(', '))
+        check(`preview image: PNG header says ${want}, as the tags do`, size === want, size)
+        // WhatsApp asks for under 600 KB (docs/share-links.md, decision 7).
+        check('preview image: under 600 KB', bytes.length > 0 && bytes.length < 600 * 1024, `${bytes.length} bytes`)
     }
 
     // Not a UUID: a slug, and the app's own instructor route words, which would open its instructor screens, not a

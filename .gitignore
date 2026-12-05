@@ -29,7 +29,9 @@ expo-env.d.ts
 /dist
 /build
 /web-build
-/public
+# Vite's static files; only the share pages' preview picture is kept (docs/share-links.md, decision 7).
+/public/*
+!/public/evolution-combatives-share.png
 
 # iOS specific
 /ios/build/
