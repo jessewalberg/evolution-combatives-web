@@ -117,7 +117,8 @@ production file, which exists once this change is released.
 
 **How it is served.** Vite copies `public/` into `dist/client`, and the built `wrangler.json` serves that directory
 as the Worker's static assets (`assets.directory: ../client`, no `run_worker_first`). Cloudflare answers a request
-that matches an asset before the Worker runs, so `src/start.ts`'s guard never sees it, and `start.ts` does not change.
+that matches an asset before the Worker runs, so `src/start.ts`'s guard never sees it, and `start.ts` does not change. `.gitignore` ignored all of `/public`, a
+leftover from the app template; it now ignores everything there but this file.
 Before release, production answers this path with the guard's 302 to `/login` [V 2026-12-05].
 
 **Proof.** `bun run check:share-pages` also requires, on each of the four kinds, exactly these six tags once each,
