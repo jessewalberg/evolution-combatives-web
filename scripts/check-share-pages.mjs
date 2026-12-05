@@ -5,10 +5,13 @@
 // out and with a stand-in session cookie: 200, no Set-Cookie, no outbound request, the "Open in the app" link exactly
 // the app's deep link, and its request record says page_share. A bad id is 404. Unauthenticated admin pages still go
 // to /login and an API route still answers 401. In Chromium: no request to any other origin and no cookie afterwards.
-// The preview picture (docs/share-links.md, decision 7): each kind's head carries exactly the six fixed image tags
-// below, once each, and no other og:image or twitter: tag; the image answers 200 image/png signed out, from the asset
-// layer, with no cookie and no outbound request; its PNG header's size equals the tags; and neither the shared id nor
-// a query string added to the link appears in the head.
+// The preview picture (docs/share-links.md, decision 7): each kind's page carries exactly the six fixed image tags
+// below, once each, all in its head, and no other og:image or twitter: tag anywhere (meta tags are read with double,
+// single or no quotes, as HTML allows); the image answers 200 with the media type exactly image/png, signed out, from
+// the asset layer, with no cookie and no outbound request; the served file is public/evolution-combatives-share.png
+// byte for byte and one complete PNG (every chunk's CRC, IHDR first, IEND last, its pixel rows inflating to exactly
+// what its header calls for); its PNG header's size equals the tags; and neither the shared id, a query string added
+// to the link, nor the host the request came to appears in the head.
 //
 // Build first, as for check:records:
 //   CLOUDFLARE_ENV=preview VITE_SUPABASE_URL=https://supabase.invalid bunx vite build
@@ -17,6 +20,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
+import { inflateSync } from 'node:zlib'
 
 const root = resolve(import.meta.dirname, '..')
 const dist = resolve(process.env.SHARE_CHECK_DIST || resolve(root, 'dist/server'))
@@ -98,14 +102,101 @@ const IMAGE_TAGS = [
     ['og:image:alt', 'Evolution Combatives logo'],
     ['twitter:card', 'summary_large_image'],
 ]
-/** Every og:image* and twitter:* meta tag in a page's head, as [key, content] in document order. */
-function imageTags(head) {
-    return [...head.matchAll(/<meta\b[^>]*>/g)].map((m) => {
-        const key = m[0].match(/\b(?:property|name)="((?:og:image|twitter:)[^"]*)"/)?.[1]
-        return key ? [key, m[0].match(/\bcontent="([^"]*)"/)?.[1]] : null
-    }).filter(Boolean)
+/** Every <meta> tag in some HTML, as its attributes (lower-cased names; the first of a repeated name wins, as in HTML),
+ * in document order. A value may be double-quoted, single-quoted or bare, and a quoted value may hold ">". */
+function metaTags(html) {
+    return [...html.matchAll(/<meta\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].map((m) => {
+        const attrs = {}
+        for (const a of m[1].matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+            const name = a[1].toLowerCase()
+            if (!(name in attrs)) attrs[name] = a[2] ?? a[3] ?? a[4] ?? ''
+        }
+        return attrs
+    })
+}
+/** Every og:image* and twitter:* meta tag, in any letter case, as [key, content] in document order. A tag that names
+ * one in both its property and its name counts twice. */
+function imageTags(html) {
+    return metaTags(html).flatMap((attrs) => [attrs.property, attrs.name]
+        .filter((key) => /^(?:og:image|twitter:)/i.test(key ?? ''))
+        .map((key) => [key, attrs.content]))
 }
 const headOf = (body) => body.slice(0, Math.max(0, body.indexOf('</head>')))
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+})
+const crc32 = (buf) => {
+    let c = 0xffffffff
+    for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+}
+/**
+ * Whether bytes are one complete PNG a messenger can draw (the PNG specification, chunk layout and Adam7), and the size
+ * its IHDR states: the signature; every chunk whole, with its CRC right; IHDR first; the IDAT chunks together; IEND
+ * last, with nothing after it; and the joined IDAT data inflating to exactly the rows the header's size, colour type,
+ * bit depth and interlacing call for, each row starting with one of the five filter types.
+ */
+function decodePng(bytes) {
+    let size = 'no IHDR'
+    const fail = (detail) => ({ ok: false, size, detail })
+    if (bytes.length < 8 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return fail('no PNG signature')
+    const chunks = []
+    let at = 8
+    while (at < bytes.length) {
+        if (at + 12 > bytes.length || at + 12 + bytes.readUInt32BE(at) > bytes.length) return fail(`the chunk at byte ${at} is cut short`)
+        const length = bytes.readUInt32BE(at)
+        const type = bytes.toString('latin1', at + 4, at + 8)
+        if (crc32(bytes.subarray(at + 4, at + 8 + length)) !== bytes.readUInt32BE(at + 8 + length)) return fail(`${type}'s CRC is wrong`)
+        chunks.push({ type, data: bytes.subarray(at + 8, at + 8 + length) })
+        if (chunks.length === 1 && type === 'IHDR' && length === 13) size = `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`
+        at += 12 + length
+        if (type === 'IEND') break
+    }
+    const types = chunks.map((c) => c.type)
+    if (types[0] !== 'IHDR' || chunks[0].data.length !== 13) return fail('IHDR is not the first chunk')
+    if (types.at(-1) !== 'IEND') return fail('no IEND chunk')
+    if (at !== bytes.length) return fail(`${bytes.length - at} bytes after IEND`)
+    const first = types.indexOf('IDAT')
+    const last = types.lastIndexOf('IDAT')
+    if (first < 0 || types.slice(first, last + 1).some((t) => t !== 'IDAT')) return fail('the IDAT chunks are missing or apart')
+    const header = chunks[0].data
+    const width = header.readUInt32BE(0)
+    const height = header.readUInt32BE(4)
+    const depth = header[8]
+    const colour = header[9]
+    const interlace = header[12]
+    const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colour]
+    if (!width || !height || !channels || ![1, 2, 4, 8, 16].includes(depth) || header[10] !== 0 || header[11] !== 0 || interlace > 1) {
+        return fail('IHDR fields are invalid')
+    }
+    if (colour === 3 && !types.includes('PLTE')) return fail('a palette image without PLTE')
+    let rows
+    try {
+        rows = inflateSync(Buffer.concat(chunks.filter((c) => c.type === 'IDAT').map((c) => c.data)))
+    } catch (e) {
+        return fail(`the pixel data does not inflate (${e.code || e.message})`)
+    }
+    // [first column, first row, column step, row step] of each Adam7 pass; one pass of every pixel when not interlaced.
+    const passes = interlace
+        ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]
+        : [[0, 0, 1, 1]]
+    let offset = 0
+    for (const [x0, y0, dx, dy] of passes) {
+        const columns = Math.ceil((width - x0) / dx)
+        const count = Math.ceil((height - y0) / dy)
+        if (columns <= 0 || count <= 0) continue
+        const stride = 1 + Math.ceil((columns * channels * depth) / 8)
+        for (let r = 0; r < count; r++, offset += stride) {
+            if (offset >= rows.length || rows[offset] > 4) return fail(`the pixel rows end early or a row has no known filter (byte ${offset})`)
+        }
+    }
+    if (offset !== rows.length) return fail(`the pixel data is ${rows.length} bytes; the header calls for ${offset}`)
+    return { ok: true, size, detail: `${size}, colour type ${colour}, ${rows.length} bytes of rows` }
+}
 
 try {
     // Interception is live: a token check reaches supabase.invalid, refused here.
@@ -116,6 +207,15 @@ try {
     // Control: the stand-in session is one Supabase reads, so a page that read the session would make a request.
     const guarded = await get('/dashboard', { headers: { cookie: SESSION } })
     check('control: with the stand-in session, /dashboard asks supabase.invalid for the user', guarded.out.some((o) => o === 'supabase.invalid/auth/v1/user'), guarded.out.join(', '))
+
+    // Control: MF-Original-URL sets the URL the Worker sees, so the guard's redirect names the other host. Without
+    // this, the other-host cases below could pass without the Worker ever seeing that host. A .invalid name: nothing
+    // here may reach a real host.
+    const OTHER_HOST = 'sharecheck-host.invalid'
+    const hostControl = await get('/dashboard', { headers: { 'MF-Original-URL': `https://${OTHER_HOST}/dashboard` } })
+    const hostLocation = hostControl.res.headers.get('location') || ''
+    check(`control: asked for on ${OTHER_HOST}, /dashboard redirects to that host's /login`, hostControl.res.status === 302 &&
+        hostLocation.startsWith(`https://${OTHER_HOST}/login`), `${hostControl.res.status} ${hostLocation}`)
 
     const ID = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b'
     for (const kind of ['video', 'category', 'discipline', 'instructor']) {
@@ -135,17 +235,28 @@ try {
             check(`${kind} ${who}: one fixed title and description, not the admin's`, titles.length === 1 && titles[0] === 'Evolution Combatives' &&
                 descriptions === 1 && !body.includes('Admin dashboard for'), `${titles.join(' | ')}; ${descriptions} descriptions`)
             check(`${kind} ${who}: request record says page_share`, route === 'page_share', route)
-            const tags = imageTags(headOf(body))
-            check(`${kind} ${who}: exactly the six fixed preview-image tags`, JSON.stringify(tags) === JSON.stringify(IMAGE_TAGS),
+            // The whole page, not only its head: a second og:image anywhere is a second preview candidate.
+            const tags = imageTags(body)
+            check(`${kind} ${who}: exactly the six fixed preview-image tags in the page, all in its head`,
+                JSON.stringify(tags) === JSON.stringify(IMAGE_TAGS) && JSON.stringify(imageTags(headOf(body))) === JSON.stringify(IMAGE_TAGS),
                 tags.map(([k, v]) => `${k}=${v}`).join(' | ') || 'none')
         }
-        // Nothing from the URL: the id and an added query string stay out of the head, and the tags do not change.
+        // Nothing from the request: the id, an added query string and the host stay out of the head, and the tags do
+        // not change.
         const MARKER = 'sharecheckmarker'
         const marked = await get(`/${kind}/${ID}?ref=${MARKER}&img=https%3A%2F%2Fexample.invalid%2Fx.png`)
         const head = headOf(marked.body)
-        check(`${kind}: neither the id nor a query string appears in the head`, head.length > 0 && !head.includes(ID) &&
-            !head.includes(MARKER) && !head.includes('example.invalid'))
-        check(`${kind}: with a query string, the same six tags`, JSON.stringify(imageTags(head)) === JSON.stringify(IMAGE_TAGS))
+        check(`${kind}: neither the id, a query string nor the host appears in the head`, head.length > 0 && !head.includes(ID) &&
+            !head.includes(MARKER) && !head.includes('example.invalid') && !head.includes(new URL(origin).host))
+        check(`${kind}: with a query string, the same six tags`, JSON.stringify(imageTags(marked.body)) === JSON.stringify(IMAGE_TAGS))
+        // The same page asked for on another host (Miniflare's MF-Original-URL header sets the URL the Worker sees; the
+        // control before this loop proves it): that host is named nowhere in the head either.
+        const elsewhere = await get(`/${kind}/${ID}`, { headers: { 'MF-Original-URL': `https://${OTHER_HOST}/${kind}/${ID}` } })
+        const elsewhereHead = headOf(elsewhere.body)
+        check(`${kind}: asked for on ${OTHER_HOST}, 200, that host nowhere in the head, the same six tags, no outbound request`,
+            elsewhere.res.status === 200 && elsewhereHead.length > 0 && !elsewhereHead.includes(OTHER_HOST.split('.')[0]) &&
+            JSON.stringify(imageTags(elsewhere.body)) === JSON.stringify(IMAGE_TAGS) && elsewhere.out.length === 0,
+            `${elsewhere.res.status}`)
     }
 
     // The picture itself, as a messenger fetches it: signed out, from the asset layer, its real size equal to the tags.
@@ -156,14 +267,24 @@ try {
         await settle()
         const out = outbound.slice(seenOut)
         const type = res.headers.get('content-type') || ''
-        const png = bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) &&
-            bytes.toString('latin1', 12, 16) === 'IHDR'
-        const size = png ? `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}` : 'not a PNG'
+        // The media type itself, parameters aside: "image/png-invalid" is not image/png.
+        const mediaType = type.split(';')[0].trim().toLowerCase()
         const tag = (key) => IMAGE_TAGS.find(([k]) => k === key)[1]
         const want = `${tag('og:image:width')}x${tag('og:image:height')}`
-        check('preview image signed out: 200 image/png', res.status === 200 && type.startsWith('image/png'), `${res.status} ${type}`)
+        check('preview image signed out: 200, media type exactly image/png', res.status === 200 && mediaType === 'image/png', `${res.status} ${type}`)
         check('preview image: no Set-Cookie and no outbound request', res.headers.getSetCookie().length === 0 && out.length === 0, out.join(', '))
-        check(`preview image: PNG header says ${want}, as the tags do`, size === want, size)
+        // The file reviewed is the file served: the build copies public/ unchanged.
+        let tracked = null
+        try {
+            tracked = readFileSync(resolve(root, 'public', new URL(IMAGE_URL).pathname.slice(1)))
+        } catch {
+            // No tracked file in this checkout: the check below fails.
+        }
+        check('preview image: the served bytes are public/evolution-combatives-share.png, byte for byte', tracked !== null && bytes.equals(tracked),
+            `${bytes.length} bytes served, ${tracked ? tracked.length : 'no'} tracked`)
+        const decoded = decodePng(bytes)
+        check('preview image: one complete PNG (CRCs, IHDR first, IEND last, its rows inflate to the size it states)', decoded.ok, decoded.detail)
+        check(`preview image: PNG header says ${want}, as the tags do`, decoded.size === want, decoded.size)
         // WhatsApp asks for under 600 KB (docs/share-links.md, decision 7).
         check('preview image: under 600 KB', bytes.length > 0 && bytes.length < 600 * 1024, `${bytes.length} bytes`)
     }
