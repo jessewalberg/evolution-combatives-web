@@ -1,4 +1,4 @@
-/* global URL, Response, Buffer, setTimeout, document */
+/* global URL, Response, Buffer, document */
 // The admin Analytics page shows only figures it reads (docs/admin-analytics.md; no unit tests: Jesse, 2026-10-09).
 // The built Worker runs in Miniflare on 127.0.0.1 with a stand-in super_admin session; Chromium opens /analytics.
 // Supabase is answered here for supabase.invalid only, from the Worker and from the browser, by a small PostgREST
