@@ -18,6 +18,7 @@
     "check:visitor-errors": "bun scripts/check-visitor-errors.mjs",
     "check:sentry": "bun scripts/check-sentry.mjs",
     "check:share-pages": "bun scripts/check-share-pages.mjs",
+    "check:admin-analytics": "bun scripts/check-admin-analytics.mjs",
     "test:e2e": "playwright test --project=chromium --project=webkit",
     "test:e2e:ui": "playwright test --ui --project=chromium --project=webkit",
     "test:e2e:headed": "playwright test --headed --project=chromium --project=webkit",
