@@ -11,11 +11,14 @@
 //   head: the same, then that file when the directory has it.
 // Accounts for the backfill are created before that file is applied. Auth writes run as
 // supabase_auth_admin, as Supabase Auth makes them; a member's Edit Profile runs as authenticated under RLS.
+// A second connection holds a profile row, or the migration's open transaction, while Auth writes with a short
+// timeout, as in the review of the first version: nothing may wait on it.
 // On a tree without the file (main), head equals base and every name case fails.
-// It cannot see the hosted schema or Supabase Auth's own internals.
-import { spawnSync } from 'node:child_process'
+// It cannot see the hosted schema, Supabase Auth's own internals or hosted lock waits.
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 const NEW_FILE = '20261205000000_signup_keeps_full_name.sql'
 
@@ -191,28 +194,25 @@ const BACKFILL = [
     ['blank metadata name: NULL stays', { full_name: '  ' }, null, null],
 ].map(([label, meta, profileName, expected]) => ({ id: uuid('b'), label, meta, profileName, expected }))
 
-const LATE = [
-    ['no name at creation, name by updateUser: filled', {}, undefined, { full_name: 'Late Name' }, 'Late Name'],
-    ['whitespace profile name, name by updateUser: filled', {}, '  ', { full_name: 'Blank Fill' }, 'Blank Fill'],
-    ['Edit Profile name kept over a later metadata name', { full_name: 'Pat Lee' }, 'Own Choice', { full_name: 'Other Name' }, 'Own Choice'],
-    ['sign-up name kept over a later metadata name', { full_name: 'First Name' }, undefined, { full_name: 'Second Name' }, 'First Name'],
-    ['OTP completion resends the same name', { full_name: 'Sam Roe' }, undefined, { full_name: 'Sam Roe' }, 'Sam Roe'],
-    ['blank name by updateUser: NULL stays', {}, undefined, { full_name: '   ' }, null],
-    ['number name by updateUser: NULL stays', {}, undefined, { full_name: 9 }, null],
-    ['long name by updateUser: filled capped', {}, undefined, { full_name: `  ${'C'.repeat(140)}` }, 'C'.repeat(100)],
-].map(([label, meta, profileName, update, expected]) => ({ id: uuid('c'), label, meta, profileName, update, expected }))
+// Auth updates after the account exists: each leaves the profile exactly as it was.
+const LATER = [
+    ['no name at creation, a name by updateUser', {}, undefined, { full_name: 'Late Name' }],
+    ['Edit Profile name, another name by updateUser', { full_name: 'Pat Lee' }, 'Own Choice', { full_name: 'Other Name' }],
+    ['sign-up name, another name by updateUser', { full_name: 'First Name' }, undefined, { full_name: 'Second Name' }],
+    ['OTP code entry resends the same name', { full_name: 'Sam Roe' }, undefined, { full_name: 'Sam Roe' }],
+].map(([label, meta, profileName, update]) => ({ id: uuid('c'), label, meta, profileName, update }))
 
 const fingerprint = (db) =>
     json(db, `SELECT json_build_object(
   'functions', (SELECT json_agg(json_build_object('f', p.oid::regprocedure::text, 'src', md5(p.prosrc), 'cfg', p.proconfig,
       'definer', p.prosecdef, 'owner', pg_get_userbyid(p.proowner), 'acl', p.proacl::text[]) ORDER BY p.oid::regprocedure::text)
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname IN ('public', 'auth') AND p.proname NOT IN ('handle_new_user', 'fill_profile_name_from_auth')),
+    WHERE n.nspname IN ('public', 'auth') AND p.proname <> 'handle_new_user'),
   'policies', (SELECT json_agg(json_build_object('t', polrelid::regclass::text, 'name', polname, 'cmd', polcmd,
       'roles', polroles::regrole[]::text[], 'qual', pg_get_expr(polqual, polrelid), 'check', pg_get_expr(polwithcheck, polrelid))
       ORDER BY polrelid::regclass::text, polname) FROM pg_policy),
   'triggers', (SELECT json_agg(json_build_object('def', pg_get_triggerdef(t.oid), 'enabled', t.tgenabled) ORDER BY t.tgrelid::regclass::text, t.tgname)
-    FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname <> 'on_auth_user_name_updated'),
+    FROM pg_trigger t WHERE NOT t.tgisinternal),
   'columns', (SELECT json_agg(json_build_object('c', table_schema || '.' || table_name || '.' || column_name, 'type', data_type,
       'default', column_default, 'null', is_nullable) ORDER BY table_schema, table_name, ordinal_position)
     FROM information_schema.columns WHERE table_schema IN ('public', 'auth')),
@@ -231,6 +231,29 @@ const functionFacts = (db, name) =>
 const triggerFacts = (db, name) =>
     json(db, `SELECT coalesce((SELECT json_build_object('table', t.tgrelid::regclass::text, 'function', t.tgfoid::regproc::text,
     'enabled', t.tgenabled, 'def', pg_get_triggerdef(t.oid)) FROM pg_trigger t WHERE t.tgname = ${lit(name)}), 'null'::json);`)
+
+// Connection A: runs `statements` in a transaction and sleeps in it, so whatever they lock stays locked, then rolls
+// back. Resolves once A sleeps; `released` resolves with A's exit code when A has ended.
+let holders = 0
+const hold = async (db, statements, seconds = 2) => {
+    const name = `check-signup-name-hold-${++holders}`
+    const holder = spawn(psqlPath, ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-d', db], {
+        env: { ...psqlEnv, PGAPPNAME: name },
+        stdio: ['pipe', 'ignore', 'pipe'],
+    })
+    let err = ''
+    holder.stderr.on('data', (chunk) => { err += chunk })
+    const released = new Promise((done) => holder.on('close', (code) => done({ code, err })))
+    holder.stdin.end(`BEGIN;\n${statements}\nSELECT pg_sleep(${seconds});\nROLLBACK;\n`)
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+        const asleep = sql('postgres', `SELECT count(*) FROM pg_stat_activity WHERE application_name = ${lit(name)} AND wait_event = 'PgSleep';`)
+        if (asleep.out === '1') return { released }
+        if (holder.exitCode !== null) break
+        await sleep(20)
+    }
+    holder.kill()
+    throw new Error(`connection A never held its locks: ${(await released).err.split('\n')[0]}`)
+}
 
 const serverEnv = { PATH: process.env.PATH ?? '/usr/bin', TMPDIR: work, LANG: 'C.UTF-8' }
 let started = false
@@ -284,6 +307,15 @@ try {
             `got ${show(row?.full_name)}, want ${show(c.expected)}${othersSame ? '' : '; other columns changed'}`)
     }
 
+    console.log('\n# Run the migration again')
+    if (hasNew) {
+        const first = profiles('head')
+        const again = sql('head', migrationText(NEW_FILE))
+        check('second run applies and changes no profile', again.ok && same(first, profiles('head')), again.err.split('\n')[0])
+    } else {
+        check('second run applies and changes no profile', false, 'not in this tree')
+    }
+
     console.log('\n# New accounts')
     for (const c of NEW_ACCOUNTS) {
         const made = { base: authInsert('base', c.id, c.meta), head: authInsert('head', c.id, c.meta) }
@@ -296,53 +328,71 @@ try {
             `got ${show(head?.full_name)}, want ${show(c.expected)}, base ${show(base?.full_name)}${restSame ? '' : '; other columns differ from base'}${warned ? '; profile warning' : ''}`)
     }
 
-    console.log('\n# A name after the account exists')
-    for (const c of LATE) {
+    console.log('\n# Auth updates leave profiles alone')
+    for (const c of LATER) {
         const made = authInsert('head', c.id, c.meta)
-        if (!made.ok) throw new Error(`late fixture: ${made.err}`)
+        if (!made.ok) throw new Error(`later fixture: ${made.err}`)
         if (c.profileName !== undefined) memberSetsName('head', c.id, c.profileName)
         const pre = profiles('head')[c.id]
         const updated = authUpdateMeta('head', c.id, c.update)
         const post = profiles('head')[c.id]
-        const changed = post?.full_name !== pre?.full_name
-        const othersSame = same(without(post, ['full_name', 'updated_at']), without(pre, ['full_name', 'updated_at']))
-            && (changed || same(post, pre))
-        check(`late name: ${c.label}`, updated.ok && !/Failed to/.test(updated.err) && post?.full_name === c.expected && othersSame,
-            `got ${show(post?.full_name)}, want ${show(c.expected)}${othersSame ? '' : '; other columns changed'}`)
+        check(`auth update: ${c.label}: profile unchanged`, updated.ok && !/Failed to/.test(updated.err) && same(post, pre),
+            `name ${show(post?.full_name)}, was ${show(pre?.full_name)}${updated.ok ? '' : `; ${updated.err.split('\n')[0]}`}`)
     }
     const otherUpdate = uuid('d')
     authInsert('head', otherUpdate, { full_name: 'Stays Put' })
     const preOther = profiles('head')[otherUpdate]
     const emailChange = sql('head', `SET ROLE supabase_auth_admin; UPDATE auth.users SET email = 'moved@example.invalid', last_sign_in_at = now() WHERE id = ${lit(otherUpdate)};`)
-    check('late name: an auth update that leaves the name alone changes no profile', emailChange.ok && same(profiles('head')[otherUpdate], preOther))
+    check('auth update: an email change and a sign-in change no profile', emailChange.ok && same(profiles('head')[otherUpdate], preOther))
 
-    console.log('\n# Run the migration again')
+    console.log('\n# Nothing waits on a held profile row')
+    // The review of the first version: connection A holds the member's profile row (FOR NO KEY UPDATE, the lock an
+    // Edit Profile save takes) while Supabase Auth updates the account with a short timeout.
+    const heldLate = uuid('f')
+    authInsert('head', heldLate, {})
+    const lateHold = await hold('head', `SELECT id FROM public.profiles WHERE id = ${lit(heldLate)} FOR NO KEY UPDATE;`)
+    const lateStart = Date.now()
+    const late = sql('head', `SET LOCAL statement_timeout = '250ms';
+SET ROLE supabase_auth_admin;
+UPDATE auth.users SET raw_user_meta_data = '{"full_name":"Late Name"}'::jsonb, updated_at = now() WHERE id = ${lit(heldLate)};`)
+    const lateMs = Date.now() - lateStart
+    const lateHeld = await lateHold.released
+    check('held profile row: a name by updateUser with a 250 ms statement timeout lands', late.ok && lateHeld.code === 0,
+        late.ok ? `${lateMs} ms` : late.err.split('\n')[0])
+    const heldResend = uuid('f')
+    authInsert('head', heldResend, { full_name: 'Sam Roe' })
+    const preResend = profiles('head')[heldResend]
+    const resendHold = await hold('head', `SELECT id FROM public.profiles WHERE id = ${lit(heldResend)} FOR NO KEY UPDATE;`)
+    const resend = sql('head', `SET LOCAL lock_timeout = '150ms';
+SET LOCAL statement_timeout = '1s';
+SET ROLE supabase_auth_admin;
+UPDATE auth.users SET raw_user_meta_data = raw_user_meta_data || '{"full_name":"Sam Roe"}'::jsonb, updated_at = now() WHERE id = ${lit(heldResend)};`)
+    const resendHeld = await resendHold.released
+    check('held profile row: the code entry resending the name lands, profile unchanged',
+        resend.ok && resendHeld.code === 0 && !/Failed to/.test(resend.err) && same(profiles('head')[heldResend], preResend),
+        resend.ok ? `name ${show(profiles('head')[heldResend]?.full_name)}` : resend.err.split('\n')[0])
+
+    console.log('\n# Sign-ups during the migration')
     if (hasNew) {
-        const first = profiles('head')
-        const again = sql('head', migrationText(NEW_FILE))
-        check('second run applies and changes no profile', again.ok && same(first, profiles('head')), again.err.split('\n')[0])
+        const migrating = await hold('head', migrationText(NEW_FILE))
+        const during = uuid('f')
+        const duringStart = Date.now()
+        const signUp = sql('head', `SET LOCAL statement_timeout = '500ms';
+SET ROLE supabase_auth_admin;
+INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES (${lit(during)}, ${lit(`${during}@example.invalid`)}, '{"full_name":"Mid Way"}'::jsonb);`)
+        const duringMs = Date.now() - duringStart
+        const migrated = await migrating.released
+        check('a sign-up while the migration\'s transaction is open lands at once', signUp.ok && migrated.code === 0,
+            signUp.ok ? `${duringMs} ms` : signUp.err.split('\n')[0] || migrated.err.split('\n')[0])
     } else {
-        check('second run applies and changes no profile', false, 'not in this tree')
+        check('a sign-up while the migration\'s transaction is open lands at once', false, 'not in this tree')
     }
 
     console.log('\n# Profile errors')
-    // A profile error is logged, never raised: the auth write still lands. A constraint added and dropped in the
-    // same transaction makes the profile write fail.
+    // A profile error is logged, never raised: the sign-up still lands. A constraint added and dropped in the same
+    // transaction makes the profile write fail.
     const refuse = `ALTER TABLE public.profiles ADD CONSTRAINT check_signup_name_refuses CHECK (full_name IS DISTINCT FROM 'Refused Name') NOT VALID;`
     const unrefuse = `ALTER TABLE public.profiles DROP CONSTRAINT check_signup_name_refuses;`
-    const blocked = uuid('e')
-    authInsert('head', blocked, {})
-    const updateRefused = sql('head', `${refuse}
-SET ROLE supabase_auth_admin;
-UPDATE auth.users SET raw_user_meta_data = raw_user_meta_data || '{"full_name":"Refused Name"}'::jsonb WHERE id = ${lit(blocked)};
-RESET ROLE;
-${unrefuse}
-SELECT json_build_object('auth', (SELECT raw_user_meta_data ->> 'full_name' FROM auth.users WHERE id = ${lit(blocked)}),
-  'profile', (SELECT full_name FROM public.profiles WHERE id = ${lit(blocked)}));`)
-    const updateFacts = updateRefused.ok ? JSON.parse(updateRefused.out.split('\n').filter(Boolean).at(-1)) : {}
-    check('profile error: a failing profile write never blocks the auth update',
-        updateRefused.ok && updateFacts.auth === 'Refused Name' && updateFacts.profile === null && /Failed to fill profile name/.test(updateRefused.err),
-        updateRefused.ok ? `auth ${show(updateFacts.auth)}, profile ${show(updateFacts.profile)}, warning ${/Failed to fill profile name/.test(updateRefused.err)}` : updateRefused.err.split('\n')[0])
     const blockedNew = uuid('e')
     const insertRefused = sql('head', `${refuse}
 SET ROLE supabase_auth_admin;
@@ -363,17 +413,8 @@ SELECT json_build_object('auth', (SELECT count(*) FROM auth.users WHERE id = ${l
         same(without(headFn, ['config']), without(baseFn, ['config'])) && headFn.definer === true,
         `owner ${headFn.owner}, definer ${headFn.definer}, anon ${headFn.anon}, authenticated ${headFn.authenticated}, service_role ${headFn.service_role}`)
     check('handle_new_user: search_path is empty', same(headFn.config, ['search_path=""']), `config ${JSON.stringify(headFn.config)}`)
-    const fill = functionFacts('head', 'fill_profile_name_from_auth')
-    check('fill_profile_name_from_auth: SECURITY DEFINER, owner postgres, empty search_path',
-        fill !== null && fill.definer === true && fill.owner === 'postgres' && same(fill.config, ['search_path=""']),
-        fill ? `owner ${fill.owner}, definer ${fill.definer}, config ${JSON.stringify(fill.config)}` : 'missing')
-    check('fill_profile_name_from_auth: anon and authenticated cannot execute it',
-        fill !== null && fill.anon === false && fill.authenticated === false, fill ? `anon ${fill.anon}, authenticated ${fill.authenticated}` : 'missing')
     const created = triggerFacts('head', 'on_auth_user_created')
     check('on_auth_user_created unchanged', same(created, triggerFacts('base', 'on_auth_user_created')) && created?.enabled === 'O', created?.def ?? 'missing')
-    const late = triggerFacts('head', 'on_auth_user_name_updated')
-    check('on_auth_user_name_updated: AFTER UPDATE row trigger on auth.users',
-        late !== null && late.table === 'auth.users' && late.enabled === 'O' && /AFTER UPDATE ON auth\.users FOR EACH ROW/.test(late.def), late?.def ?? 'missing')
     const baseFp = fingerprint('base')
     const headFp = fingerprint('head')
     for (const part of Object.keys(baseFp)) {
