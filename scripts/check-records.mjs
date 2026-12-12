@@ -725,6 +725,11 @@ let rows = seedRows()
 const finishedRow = () => ({ id: rowId(37), cloudflare_video_id: sid(37), title: `Row 37 ${TEXT}`, created_at: '2026-12-11T00:00:00Z',
     processing_status: 'processing', is_published: true, duration_seconds: null, thumbnail_url: null })
 const finished = new Set([sid(37)])
+// Rows 38 and 39 (hourly runs 7 and 8): processing rows whose Stream lookup answers 404 with code 10003 (Stream has no
+// such video), or 503 with planted text.
+const processingRow = (n) => ({ ...finishedRow(), id: rowId(n), cloudflare_video_id: sid(n), title: `Row ${n} ${TEXT}`, created_at: `2026-12-${n - 26}T00:00:00Z` })
+const lookupFails = { [sid(38)]: [404, { success: false, errors: [{ code: 10003, message: 'Not Found' }] }],
+    [sid(39)]: [503, { success: false, errors: [{ code: 10000, message: TEXT }] }] }
 // A failing still's step: its signed image answers 500 (`still`), or Storage refuses its upload with planted text (`store`).
 const failing = { duration: sid(6), still: sid(7), store: '' }
 // Rows 1-4 have both values and come first in id order, where a fill that ignored them would reach them at once.
@@ -793,6 +798,7 @@ async function fillVendor(request) {
         if (request.method === 'POST') return Response.json({ success: true, result: { uid: streamId, requireSignedURLs: true } })
         const processing = rows.find((row) => row.cloudflare_video_id === streamId)?.processing_status === 'processing'
         if (request.method === 'GET') await stalled(streamId === stall.lookup || (stall.status && processing))
+        if (request.method === 'GET' && lookupFails[streamId]) return Response.json(lookupFails[streamId][1], { status: lookupFails[streamId][0] })
         if (streamId === failing.duration) return Response.json({ success: false, errors: [{ code: 10000, message: TEXT }] }, { status: 500 })
         const state = processing && !finished.has(streamId) ? 'inprogress' : 'ready'
         return Response.json({ success: true, result: { uid: streamId, duration: 93.4, status: { state, pctComplete: '100' } } })
@@ -809,12 +815,12 @@ const fill = await start({
     CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'stills.invalid',
 }, streamDist, fillVendor)
 const before = new Map(seedRows().map((row) => [row.id, row]))
-const rowIds = new Set([...seedRows(), finishedRow()].map((row) => row.id))
-const streamIds = new Set([...seedRows(), finishedRow()].map((row) => row.cloudflare_video_id))
+const rowIds = new Set([...seedRows(), finishedRow(), processingRow(38), processingRow(39)].map((row) => row.id))
+const streamIds = new Set([...seedRows(), finishedRow(), processingRow(38), processingRow(39)].map((row) => row.cloudflare_video_id))
 // A row id may appear only in the fill's fixed warn lines (docs/video-processing.md, How to see it ran).
 const rowIdLine = new RegExp('^(Still not made for video [0-9a-f-]{36} (Stream still could not be fetched|Stream still has the wrong size|' +
     'Still could not be stored|Thumbnail bucket could not be created|thumbnail_url could not be saved|Still could not be made)|' +
-    'Status not checked for video [0-9a-f-]{36})$')
+    'Status not checked for video [0-9a-f-]{36}|Status set to error for video [0-9a-f-]{36} Stream has no such video)$')
 const fillLines = []
 async function scheduledRun(name, expect) {
     const seen = fill.logs.length
@@ -862,7 +868,7 @@ async function scheduledRun(name, expect) {
         2 * writes.filter((w) => w.fields === 'thumbnail_url').length + (expect.stillLine ? 2 : 0)) && aboutProcessing.length <= 1 &&
         aboutProcessing.every((c) => c.call === 'GET'),
     `${calls.filter((c) => c.call !== 'GET').length} still calls, ${aboutProcessing.map((c) => c.call).join(',')} about the processing row`)
-    return { writes, calls }
+    return { writes, calls, lines }
 }
 const filled = (key) => rows.filter((row) => key === 'duration_seconds' ? row.duration_seconds === 93 : row.thumbnail_url?.startsWith('https://supabase.invalid/'))
 const untouched = () => rows.filter((row) => keepIds.has(row.id)).every((row) => JSON.stringify(row) === JSON.stringify(before.get(row.id)))
@@ -923,6 +929,22 @@ try {
     ;({ writes, calls } = await scheduledRun('hourly run 6 (17 rows processing)', { status: 200 }))
     check('hourly run 6: 10 status lookups of the 17 processing rows, nothing written', calls.length === 10 && calls.every((c) => c.call === 'GET') &&
         writes.length === 0 && rows.filter((row) => row.processing_status === 'processing').length === 17, `${calls.length} calls, ${writes.length} writes`)
+    // A video Stream does not have turns error, as an update (record 200); a 503 stays a failure (record 500).
+    for (const row of rows) if (row.id <= rowId(16)) row.processing_status = 'ready'
+    const statusLines = (lines) => lines.filter((l) => l.message.startsWith('Status ')).map((l) => `${l.level} ${l.message}`)
+    rows.push(processingRow(38))
+    let lines
+    ;({ writes, lines } = await scheduledRun('hourly run 7 (Stream has no such video)', { status: 200 }))
+    check('hourly run 7: the row Stream does not have is error, one warn line says so, nothing else written',
+        rows.find((row) => row.id === rowId(38)).processing_status === 'error' && writes.length === 1 && writes[0].id === rowId(38) &&
+        JSON.stringify(statusLines(lines)) === JSON.stringify([`warn Status set to error for video ${rowId(38)} Stream has no such video`]),
+    `${rows.find((row) => row.id === rowId(38)).processing_status}, ${writes.length} writes, ${statusLines(lines).join(' | ')}`)
+    rows.push(processingRow(39))
+    ;({ writes, lines } = await scheduledRun('hourly run 8 (Stream answers 503)', { status: 500 }))
+    check('hourly run 8: a 503 lookup stays a failure: the row stays processing, its warn line, nothing written',
+        rows.find((row) => row.id === rowId(39)).processing_status === 'processing' && writes.length === 0 &&
+        JSON.stringify(statusLines(lines)) === JSON.stringify([`warn Status not checked for video ${rowId(39)}`]),
+    `${rows.find((row) => row.id === rowId(39)).processing_status}, ${writes.length} writes, ${statusLines(lines).join(' | ')}`)
     check('every still upload was one row\'s <id>.jpg', fillSeen.uploads.every((f) => /^0{8}-0{4}-4000-8000-\d{12}\.jpg$/.test(f)), fillSeen.uploads.length)
     // Slow vendors: each run ends within its budgets (5 s statuses, 10 s stills, then 20 s lengths less the status time),
     // the other phases complete, the record says 500. Stalled status lookups: two processing rows, each stalled.

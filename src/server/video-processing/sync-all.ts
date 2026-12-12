@@ -7,7 +7,7 @@ import {
     storeVideoThumbnail,
     tryStoreVideoThumbnail,
 } from '@/src/lib/video-thumbnail'
-import { isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
+import { CloudflareStreamError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
 
 // Budget of the duration fill below. It starts when the fill starts, after the status pass, so a slow status pass can
 // never leave the fill without time. The fill starts lookups and database calls only inside it, and every one of them
@@ -21,6 +21,14 @@ const LOOKUP_TIMEOUT_MS = 8_000
 // out of DURATION_BATCH and its time out of FILL_BUDGET_MS, so a run stays inside about 30 s and 70 Stream API calls.
 const STATUS_BUDGET_MS = 5_000
 const STATUSES_PER_RUN = 10
+// Stream's answer for a video it does not have: error code 10003 (with HTTP 404). getVideoDetails wraps the
+// CloudflareStreamError that handleStreamResponse threw (code: the HTTP status; details: Stream's `errors`) as its own
+// details. A bare 404 is not enough: a wrong account or path answers 404 for every video and must not mark them all error.
+function streamHasNoSuchVideo(error: unknown): boolean {
+    const inner = error instanceof CloudflareStreamError ? error.details : undefined
+    const errors = inner instanceof CloudflareStreamError && Array.isArray(inner.details) ? inner.details : []
+    return errors.some((e) => (e as { code?: unknown } | null)?.code === 10003)
+}
 // Budget of the still fill, which runs before the duration fill. Each still spends 2 Cloudflare API calls on the
 // token that signs playback (1,200 per 5 minutes per user), so a press makes at most STILLS_PER_PRESS of them,
 // counting the ones the status loop makes for uploads it marks ready.
@@ -217,10 +225,19 @@ export async function syncVideos({ cursor, statuses }: { cursor: string | null; 
                     statusLookups++
                     results.checked++
                     try {
-                        const details = await videoManagement.getVideoDetails(streamId, {
-                            signal: AbortSignal.any([statusDeadline, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]),
-                        })
-                        const state = streamStateOf(details)
+                        let state: ReturnType<typeof streamStateOf>
+                        // A video Stream does not have turns error, as an update, not a failure: else the record would
+                        // stay 500 every hour (docs/video-processing.md). Any other lookup failure stays a failure.
+                        let gone = false
+                        try {
+                            state = streamStateOf(await videoManagement.getVideoDetails(streamId, {
+                                signal: AbortSignal.any([statusDeadline, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]),
+                            }))
+                        } catch (lookupError) {
+                            if (!streamHasNoSuchVideo(lookupError)) throw lookupError
+                            state = 'error'
+                            gone = true
+                        }
                         if (state !== 'ready' && state !== 'error') continue
                         const { data: written, error: writeError } = await supabase
                             .from('videos')
@@ -233,6 +250,7 @@ export async function syncVideos({ cursor, statuses }: { cursor: string | null; 
                         if (writeError) throw writeError
                         if ((written || []).length > 0) {
                             results.updated++
+                            if (gone) console.warn('Status set to error for video', video.id, 'Stream has no such video')
                             results.details.push({ videoId: video.id, title: '', oldStatus: 'processing', newStatus: state, cloudflareStatus: state })
                         }
                     } catch {
