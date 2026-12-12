@@ -23,6 +23,9 @@ status check. Sync Status stays for an at-once run.
   `id` with 42703 "column videos.duration_seconds does not exist" (read 2026-12-03 with the public key on a row id that
   does not exist; the same filter with `select=id, duration_seconds` answers 200). Every hourly run from 2026-12-03
   12:17Z failed this way until the fix. The stand-in in `check:records` does not model it.
+- **Stills need no signing key.** Each still's token comes from Stream's `/token` endpoint (docs/GO-LIVE.md section 4).
+  Until 2026-12-12 a check refused every still because production has no `CLOUDFLARE_STREAM_SIGNING_KEY_ID` or
+  `CLOUDFLARE_STREAM_SIGNING_KEY`; each failed still counts as an error without a log line, so the hourly record stayed 500.
 - **Statuses.** No processing→ready check: publishing needs an admin anyway when a video leaves processing, and that
   check has no budget (one Stream lookup per processing row, no deadline, every hour). The Stream webhook,
   single-video sync and Sync Status keep doing it.
