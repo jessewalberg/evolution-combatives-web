@@ -67,6 +67,8 @@ export function sanitizeEvent(raw: unknown, token: string): SanitizedEvent | nul
         $lib: SDK_LIB,
         $lib_version: SDK_LIB_VERSION,
         $process_person_profile: false,
+        // PostHog's GeoIP step runs before it discards the address; this skips it (docs/analytics.md, Location data).
+        $geoip_disable: true,
         app: ANALYTICS_APP,
         environment: incoming.environment === 'production' ? 'production' : 'local',
         release: typeof incoming.release === 'string' && RELEASE.test(incoming.release) ? incoming.release : 'unknown',

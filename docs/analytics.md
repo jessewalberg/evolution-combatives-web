@@ -76,6 +76,7 @@ unload handler sends both by beacon. Read 2026-11-30. So the app gates the trans
    | `$insert_id` | Never. The SDK makes it from two random base36 chunks (`[0-9a-z]{2,16}`), which can spell a name or a street; PostHog deduplicates on `uuid` |
    | `$lib`, `$lib_version` | Set, never copied: `web` and the installed posthog-js version (`__POSTHOG_JS_VERSION__`, `vite.config.ts`) |
    | `$process_person_profile` | Set to `false` |
+   | `$geoip_disable` | Set to `true`, whatever the incoming event said: PostHog skips its GeoIP lookup ("Location data", below) |
    | `$time`, `offset` | Numbers in range only |
    | anything else | Dropped, and an event with a URL-shaped value left in any field is dropped whole |
 
@@ -105,6 +106,27 @@ The SDK option names and defaults were read in the installed `posthog-js` 1.415.
 `dist/posthog-config.d.ts`, 2026-11-30); PostHog's own reference is
 [JavaScript configuration](https://posthog.com/docs/libraries/js/config) and
 [amending or sampling events with `before_send`](https://posthog.com/docs/libraries/js/features#amending-or-sampling-events).
+
+## Location data
+
+PostHog discards the visitor's address on this project, but its GeoIP step runs before the discard, so an event can
+still get a country and often a city. PostHog's "Controlling data collection"
+([data collection](https://posthog.com/docs/privacy/data-collection), "Location data when IPs are discarded", read
+2026-12-04) says "Transformations run before PostHog discards the IP", that "The GeoIP enrichment transformation still
+adds location properties such as `$geoip_country_name` and `$geoip_city_name`", and names the per-event switch: "To
+skip it for a single event, set the `$geoip_disable` property to `true` on that event." A city is personal enough to
+leave out, so every event says no.
+
+`sanitizeEvent` writes `$geoip_disable: true` into every event it rebuilds, `$pageview`, `signup` and `$exception`
+alike. It runs in the browser's `before_send` and again in the `/ingest` proxy, so the property is set whichever way
+an event came, and a forged `$geoip_disable: false` leaves as `true`. The installed posthog-js (1.454.2) names
+`$geoip_disable` among its own event properties (`dist/array.full.js`). along-195 #93 sends it the same way.
+
+[U] Whether PostHog's ingestion honors `$geoip_disable` on events the Worker forwards from a server, as all of ours
+are; PostHog's page does not say. The address PostHog sees is the Worker's (Cloudflare's), never the visitor's, since
+the proxy forwards none of the visitor's headers. The proof is GeoIP fields (`$geoip_country_name`,
+`$geoip_city_name`) missing from new ec-web events in project 207631 after this is released; until someone reads
+that, it is unverified.
 
 ## What changed on 2026-11-30 (before → after)
 
@@ -142,11 +164,12 @@ from the page. It runs both settings (`on`, `opt-in`) and checks: `opt-in` sends
 the fixed events after; `on` sends them without asking; turning it off stops them; Global Privacy Control and Do
 Not Track send nothing; a signed-in page sends nothing and does not load the SDK, first load or after a client
 navigation; `$exception` carries only the fixed text; the SDK writes nothing to cookies or storage; no payload holds
-a URL, host or referrer; `uuid` and `distinct_id` are UUIDv7 and the library fields fixed. It also posts forged
+a URL, host or referrer; `uuid` and `distinct_id` are UUIDv7 and the library fields fixed; every event says
+`$geoip_disable: true`. It also posts forged
 bodies straight to the Worker's `/ingest` in JSON, gzip and base64 (free text in the ids and library fields, URLs,
 extra properties, `$set`, an unknown event, another project's token, and posts to flags, decide and recording
-paths) and checks what the proxy forwards: only the events with UUIDv7 ids and a known page or error, rebuilt, and
-none of the visitor's headers.
+paths, and `$geoip_disable: false`) and checks what the proxy forwards: only the events with UUIDv7 ids and a known
+page or error, rebuilt with `$geoip_disable: true`, and none of the visitor's headers.
 
 The reviewers' withdrawal sequences (ec-web #60, along-195 #80) are in it too, run for each setting. Once
 analytics has started, an error and the click on "turn off" happen in the same JavaScript task. Then the page either
@@ -161,7 +184,9 @@ must carry none). The Worker takes a free port outside 47000–47999 and logs it
 
 `ANALYTICS_CHECK_REMOVE=ids` loosens the id check to a character class (as PTAK #76 had) and
 `ANALYTICS_CHECK_REMOVE=url` keeps the incoming `$current_url` without the URL guard; `ANALYTICS_CHECK_REMOVE=gate`
-lets the transport gate pass everything. Each run must fail, and did
+lets the transport gate pass everything; `ANALYTICS_CHECK_REMOVE=geoip` (added 2026-12-04) takes `$geoip_disable` out
+of the allowlist's rebuilt event. Each run must fail; `geoip` did on 2026-12-04 (every event, from the browser and
+through the proxy, without the property), and the other three did
 on 2026-11-30 (ids: the forged name, street and parcel reached PostHog; url: the planted query, hash and token URL
 did, from the browser and from forged posts; gate: every withdrawal case sent after "turn off", by fetch, by beacon
 on unload and through the proxy). On #60's reviewed head (c70fc43) the withdrawal, re-opt-in and `Sec-GPC`/`DNT`
