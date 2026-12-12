@@ -25,8 +25,8 @@ handler's fixed fallback. `bun scripts/check-visitor-errors.mjs` fails on a `sho
 literal, and on a `.message` read in a handler that is not a test (`.includes(…)`), a thrown Error or
 `handleSupabaseError`'s fixed text. The marked messages:
 
-- `Invalid video ID format` (400) and `Video signing keys not configured. Contact support.` (503), from
-  `src/services/cloudflare-stream.ts`. The phone app's video request shows the `error` field in its own error
+- `Invalid video ID format` (400), from `src/services/cloudflare-stream.ts` (`Video signing keys not configured.` (503) went
+  with the signing-key check on 2026-12-12). The phone app's video request shows the `error` field in its own error
   (`evolution-combatives-mobile` `src/services/cloudflareStreamService.ts`), and its retry rule reads the status.
 - `Cannot delete discipline with existing categories. …` and `Cannot delete category with existing videos. …`
   (`src/services/content.ts`), shown by the admin's toasts.
