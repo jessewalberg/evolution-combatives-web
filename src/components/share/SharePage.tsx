@@ -34,6 +34,19 @@ export function appLink(kind: ShareKind, id: string): string {
     return `${scheme}://${kind}/${encodeURIComponent(id)}`
 }
 
+/**
+ * The preview picture (docs/share-links.md, decision 7): the app's splash logo padded with black to 1566 × 820, served
+ * from `public/` by the asset layer. A fixed address on the host the app's links use, in every stage; never the
+ * request's. Its size here must match the file (check-share-pages.mjs reads the PNG header).
+ */
+const SHARE_IMAGE = {
+    url: 'https://www.evolutioncombatives.com/evolution-combatives-share.png',
+    type: 'image/png',
+    width: 1566,
+    height: 820,
+    alt: 'Evolution Combatives logo',
+} as const
+
 /** Fixed head tags; nothing from the URL. Not indexed: the page holds only a link. */
 export function shareHead(kind: ShareKind) {
     return {
@@ -44,6 +57,12 @@ export function shareHead(kind: ShareKind) {
             { property: 'og:title', content: HEADINGS[kind] },
             { property: 'og:description', content: DESCRIPTION },
             { property: 'og:site_name', content: 'Evolution Combatives' },
+            { property: 'og:image', content: SHARE_IMAGE.url },
+            { property: 'og:image:type', content: SHARE_IMAGE.type },
+            { property: 'og:image:width', content: String(SHARE_IMAGE.width) },
+            { property: 'og:image:height', content: String(SHARE_IMAGE.height) },
+            { property: 'og:image:alt', content: SHARE_IMAGE.alt },
+            { name: 'twitter:card', content: 'summary_large_image' },
         ],
     }
 }
