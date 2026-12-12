@@ -22,6 +22,16 @@ name for the rule's `ANALYTICS_CONSENT`). Vite inlines it at build time like the
 way a browser privacy signal (Global Privacy Control, or Do Not Track `1`) keeps it off, and the control says so.
 Changing the setting is a one-line change to `wrangler.jsonc` and a release.
 
+### The control never holds up a page (2026-12-12)
+
+`/login`, `/sign-up` and `/forgot-password` load the control's own file after the page mounts
+(`src/components/FooterControl.tsx`), and render nothing in its place when that file cannot load. Until 2026-12-12 they
+imported it statically, so a browser that blocked only `/assets/AnalyticsControl-*.js` showed "Something went wrong.
+This page could not load." instead of the sign-in or sign-up form (found 2026-12-11 with Chromium; no common filter list
+blocks that file today). The control renders nothing on the server either way, so with nothing blocked the pages, the
+control and what PostHog receives are as before. With the file blocked the footer has no control: under `opt-in`
+nothing is ever sent, and under `on` a browser privacy signal still keeps analytics off.
+
 ### Turning it off stops every send at once
 
 After the visitor turns analytics off, nothing more leaves the page: not an event captured a moment earlier and

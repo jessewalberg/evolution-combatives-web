@@ -285,6 +285,13 @@ The read-only query that looks for active rows with a null profile tier does not
 
 ## 9. Cloudflare Stream Webhook Configuration
 
+**State on 2026-12-12: no Stream webhook is registered** and production has no `CLOUDFLARE_STREAM_WEBHOOK_SECRET`, so
+statuses move through the preview page, Sync Status and the hourly run instead (docs/video-processing.md, How a
+finished upload becomes ready). Registering one is a production change: Stream's current docs set it only through the
+API (`PUT /accounts/{account_id}/stream/webhook`, body `notificationUrl`), one per account, and the answer carries the
+signing secret ([Use webhooks](https://developers.cloudflare.com/stream/manage-video-library/using-webhooks/), read
+2026-12-12).
+
 ### Check for Existing Webhook (Recommended)
 
 A Stream webhook endpoint may already exist from the Vercel deployment:

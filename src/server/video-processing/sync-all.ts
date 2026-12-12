@@ -7,12 +7,29 @@ import {
     storeVideoThumbnail,
     tryStoreVideoThumbnail,
 } from '@/src/lib/video-thumbnail'
-import { isValidStreamVideoId } from '@/src/services/cloudflare-stream'
+import { CloudflareStreamError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
 
-// Budget of the duration fill below. It starts when the fill starts, after the (unchanged, unbounded) status loop,
-// so a slow status pass can never leave the fill without time. The fill starts lookups and database calls only
-// inside it, and every one of them is aborted when it runs out.
+// Budget of the duration fill below. It starts when the fill starts, after the status pass, so a slow status pass can
+// never leave the fill without time. The fill starts lookups and database calls only inside it, and every one of them
+// is aborted when it runs out. In the hourly run it is shortened by the time the budgeted status check took.
 const FILL_BUDGET_MS = 20_000
+const DURATION_BATCH = 20
+const LOOKUP_TIMEOUT_MS = 8_000
+// The hourly run's status check (docs/video-processing.md, How a finished upload becomes ready): no Stream webhook is
+// registered, so a finished upload an admin published from the edit page would otherwise stay processing. At most
+// STATUSES_PER_RUN rows, newest first, inside STATUS_BUDGET_MS, each lookup at most LOOKUP_TIMEOUT_MS. Its lookups come
+// out of DURATION_BATCH and its time out of FILL_BUDGET_MS, so a run stays inside about 30 s and 70 Stream API calls.
+const STATUS_BUDGET_MS = 5_000
+const STATUSES_PER_RUN = 10
+// Stream's answer for a video it does not have: HTTP 404 with error code 10003. getVideoDetails wraps the
+// CloudflareStreamError that handleStreamResponse threw (code: the HTTP status of an answer that is not ok; details:
+// Stream's `errors`) as its own details. Both are needed: a bare 404 (a wrong account or path answers 404 for every
+// video) must not mark them all error, and a 5xx carrying 10003 is a failure to retry, not a missing video.
+function streamHasNoSuchVideo(error: unknown): boolean {
+    const inner = error instanceof CloudflareStreamError ? error.details : undefined
+    if (!(inner instanceof CloudflareStreamError) || inner.code !== 404 || !Array.isArray(inner.details)) return false
+    return inner.details.some((e) => (e as { code?: unknown } | null)?.code === 10003)
+}
 // Budget of the still fill, which runs before the duration fill. Each still spends 2 Cloudflare API calls on the
 // token that signs playback (1,200 per 5 minutes per user), so a press makes at most STILLS_PER_PRESS of them,
 // counting the ones the status loop makes for uploads it marks ready.
@@ -36,21 +53,22 @@ export async function POST({ request }: { request: Request }) {
     const rawBody: unknown = await request.json().catch(() => null)
     const rawCursor = rawBody && typeof rawBody === 'object' ? (rawBody as { durationCursor?: unknown }).durationCursor : null
     const cursor = typeof rawCursor === 'string' && UUID_RE.test(rawCursor) ? rawCursor.toLowerCase() : null
-    const answer = await syncVideos({ cursor, checkStatuses: true })
+    const answer = await syncVideos({ cursor, statuses: 'every' })
     return json(answer.body, answer.status === 500 ? { status: 500 } : {})
 }
 
 /**
- * Sync Status's work, shared with the production Worker's hourly run (src/server.ts, docs/video-processing.md), which
- * passes `checkStatuses: false`: it fills missing stills and lengths only and leaves processing rows alone.
+ * Sync Status's work, shared with the production Worker's hourly run (src/server.ts, docs/video-processing.md).
+ * Sync Status passes `statuses: 'every'` (every processing row, no budget); the hourly run passes `'budgeted'`
+ * (at most STATUSES_PER_RUN rows inside STATUS_BUDGET_MS, no still made in that phase).
  * Never reached by HTTP except through POST above, after its content.write check.
  */
-export async function syncVideos({ cursor, checkStatuses }: { cursor: string | null; checkStatuses: boolean }) {
+export async function syncVideos({ cursor, statuses }: { cursor: string | null; statuses: 'every' | 'budgeted' }) {
     try {
         const supabase = createAdminClient()
 
         // Get all videos currently in processing status
-        const { data: processingVideos, error } = !checkStatuses ? { data: [], error: null } : await supabase
+        const { data: processingVideos, error } = statuses === 'budgeted' ? { data: [], error: null } : await supabase
             .from('videos')
             .select('id, cloudflare_video_id, title, processing_status, created_at')
             .eq('processing_status', 'processing')
@@ -177,6 +195,87 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
             }
         }
 
+        // The hourly run's status check, bounded unlike the loop above: processing rows newest first, at most
+        // STATUSES_PER_RUN, every lookup and write carrying the phase's deadline. Stream's ready or error is written only
+        // where the row is still processing with the same Stream id. It makes no still: the still phase below, in the
+        // same run, makes the still of a published row it marked ready.
+        let statusLookups = 0
+        let statusMs = 0
+        if (statuses === 'budgeted') {
+            const statusStarted = Date.now()
+            const statusDeadline = AbortSignal.timeout(STATUS_BUDGET_MS)
+            let statusCut = false
+            try {
+                const { data: waiting, error: waitingError } = await supabase
+                    .from('videos')
+                    .select('id, cloudflare_video_id')
+                    .eq('processing_status', 'processing')
+                    .filter('cloudflare_video_id', 'match', '^[a-f0-9]{32}$')
+                    .order('created_at', { ascending: false })
+                    .limit(STATUSES_PER_RUN)
+                    .abortSignal(statusDeadline)
+                if (waitingError) throw waitingError
+                const { videoManagement } = await import('@/src/services/cloudflare-stream')
+                for (const video of waiting || []) {
+                    if (statusDeadline.aborted) {
+                        statusCut = true
+                        break
+                    }
+                    const streamId = video.cloudflare_video_id
+                    if (!streamId || !isValidStreamVideoId(streamId)) continue
+                    statusLookups++
+                    results.checked++
+                    try {
+                        let state: ReturnType<typeof streamStateOf>
+                        // A video Stream does not have turns error, as an update, not a failure: else the record would
+                        // stay 500 every hour (docs/video-processing.md). Any other lookup failure stays a failure.
+                        let gone = false
+                        try {
+                            state = streamStateOf(await videoManagement.getVideoDetails(streamId, {
+                                signal: AbortSignal.any([statusDeadline, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]),
+                            }))
+                        } catch (lookupError) {
+                            if (!streamHasNoSuchVideo(lookupError)) throw lookupError
+                            state = 'error'
+                            gone = true
+                        }
+                        if (state !== 'ready' && state !== 'error') continue
+                        const { data: written, error: writeError } = await supabase
+                            .from('videos')
+                            .update({ processing_status: state, updated_at: new Date().toISOString() })
+                            .eq('id', video.id)
+                            .eq('processing_status', 'processing')
+                            .eq('cloudflare_video_id', streamId)
+                            .select('id, processing_status')
+                            .abortSignal(statusDeadline)
+                        if (writeError) throw writeError
+                        if ((written || []).length > 0) {
+                            results.updated++
+                            if (gone) console.warn('Status set to error for video', video.id, 'Stream has no such video')
+                            results.details.push({ videoId: video.id, title: '', oldStatus: 'processing', newStatus: state, cloudflareStatus: state })
+                        }
+                    } catch {
+                        if (statusDeadline.aborted) {
+                            statusCut = true
+                            break
+                        }
+                        // The row id only: a lookup's error can carry Stream's text.
+                        console.warn('Status not checked for video', video.id)
+                        results.errors++
+                        results.details.push({ videoId: video.id, title: '', error: 'Status not checked' })
+                    }
+                }
+                if (statusCut) throw statusDeadline.reason
+            } catch (error) {
+                // Cut short by its budget (a stalled Stream or Supabase call): said once, and reported as the phase failing.
+                if (statusDeadline.aborted) console.error('Video statuses cut short by their budget')
+                else console.error('Failed to check video statuses:', error)
+                results.errors++
+                results.details.push({ videoId: '', title: '', error: 'Video statuses were not checked' })
+            }
+            statusMs = Math.min(STATUS_BUDGET_MS, Date.now() - statusStarted)
+        }
+
         // Published, ready rows with a valid Stream id and an empty thumbnail_url get their still, made once and
         // stored in Supabase Storage (README, Video thumbnails). A set thumbnail_url is never overwritten, so a
         // second press writes nothing new. At most stillsLeft rows, inside the budget; a failed row writes nothing.
@@ -201,12 +300,17 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
                         if (await until(storeVideoThumbnail(supabase, row, thumbnailDeadline), thumbnailDeadline)) results.thumbnailsFilled++
                     } catch (error) {
                         if (thumbnailDeadline.aborted) return
+                        // One warn line per failed still: its row id and the fixed text the failing step threw
+                        // (src/lib/video-thumbnail.ts), never the vendor's text, a token or a signed URL.
+                        const videoRowId = row.id
+                        const stillFailure = shownText(error, 'Still could not be made')
+                        console.warn('Still not made for video', videoRowId, stillFailure)
                         results.thumbnailsFailed++
                         results.errors++
                         results.details.push({
                             videoId: row.id,
                             title: row.title,
-                            error: shownText(error, 'Still could not be made'),
+                            error: stillFailure,
                         })
                     }
                 }
@@ -215,24 +319,26 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
             if (typeof count === 'number') results.thumbnailsRemaining = Math.max(0, count - results.thumbnailsFilled)
             // Cut short by its budget (a stalled Storage or Stream call): reported as the phase failing.
             if (thumbnailDeadline.aborted) throw thumbnailDeadline.reason
-        } catch {
-            console.error('Failed to fill video stills')
+        } catch (error) {
+            // Said once: the budget, or the query's error class (never its text).
+            if (thumbnailDeadline.aborted) console.error('Video stills cut short by their budget')
+            else console.error('Failed to fill video stills:', error)
             results.errors++
             results.details.push({ videoId: '', title: '', error: 'Video stills were not made' })
         }
 
-        // Ready videos uploaded before the Stream webhook was set up kept duration 0, and the loop above only
-        // looks at videos still processing. Fill those durations from Stream; nothing else on the row changes.
+        // Ready videos can lack a length: no Stream webhook is registered (docs/video-processing.md), and the status
+        // paths write only the status. Fill those durations from Stream; nothing else on the row changes.
         // Stream is reached through the API token, as everywhere in this app (wrangler.jsonc: staging and preview
         // use other Stream accounts), not through a binding.
         //
-        // Bounded: at most DURATION_BATCH rows per press, in id order after the client's `durationCursor`, and
+        // Bounded: at most DURATION_BATCH rows per press (less the hourly status check's lookups), in id order after the client's `durationCursor`, and
         // nothing starts once the fill's budget is spent; every lookup and write carries the deadline signal.
         // The response's `durationCursor` is where the next press continues, or null once the end was reached
         // (the next press then starts over, retrying durations Stream did not know yet).
-        const deadline = AbortSignal.timeout(FILL_BUDGET_MS)
-        const DURATION_BATCH = 20
-        const LOOKUP_TIMEOUT_MS = 8_000
+        // In the hourly run the status check's lookups and time come out of this phase's (STATUS_BUDGET_MS above).
+        const deadline = AbortSignal.timeout(FILL_BUDGET_MS - statusMs)
+        const durationBatch = DURATION_BATCH - statusLookups
         const missingFilter = 'duration_seconds.is.null,duration_seconds.eq.0'
         const eligible = () =>
             supabase
@@ -247,12 +353,12 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
         let pageLoaded = false
         try {
             // One row of lookahead tells a full last page from a page with more after it.
-            let query = eligible().order('id', { ascending: true }).limit(DURATION_BATCH + 1).abortSignal(deadline)
+            let query = eligible().order('id', { ascending: true }).limit(durationBatch + 1).abortSignal(deadline)
             if (cursor) query = query.gt('id', cursor)
             const { data, error: missingError } = await query
             if (missingError) throw missingError
-            hasMore = (data || []).length > DURATION_BATCH
-            batch = (data || []).slice(0, DURATION_BATCH)
+            hasMore = (data || []).length > durationBatch
+            batch = (data || []).slice(0, durationBatch)
             pageLoaded = true
         } catch (error) {
             console.error('Failed to fetch videos missing a duration:', error)
