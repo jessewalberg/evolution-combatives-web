@@ -443,17 +443,12 @@ function signedIframeUrl(token: string): string {
     return `https://iframe.videodelivery.net/${token}`
 }
 
-function assertStreamSigningKeys(videoId: string): void {
-    const hasSigningKeys = process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID && process.env.CLOUDFLARE_STREAM_SIGNING_KEY
-    if (!hasSigningKeys) {
-        throw shown(new CloudflareStreamError(
-            'Video signing keys not configured. Contact support.',
-            503,
-            { videoId, reason: 'MISSING_SIGNING_KEYS' }
-        ))
-    }
-}
-
+/**
+ * Stream's token API signs the JWT with Cloudflare's key: the body has no `id`/`pem`, so no signing key of ours is needed
+ * (developers.cloudflare.com/api/resources/stream/subresources/token/methods/create/; securing-your-stream, "Option 1",
+ * read 2026-12-12). What keeps playback closed is `updateVideoSettings` refusing to go on unless Stream answers
+ * `requireSignedURLs: true`, before every token.
+ */
 async function requestStreamToken(
     videoId: string,
     payload: {
@@ -467,8 +462,6 @@ async function requestStreamToken(
         method: 'POST',
         headers: getStreamHeaders(),
         body: JSON.stringify({
-            sub: videoId,
-            kid: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID,
             exp: payload.exp,
             nbf: payload.nbf,
             downloadable: payload.downloadable,
@@ -544,7 +537,6 @@ export const videoManagement = {
         format: 'hls' | 'mp4' = 'hls'
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        assertStreamSigningKeys(videoId)
         await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const now = Math.floor(Date.now() / 1000)
@@ -601,7 +593,6 @@ export const videoManagement = {
         expiresAt?: number
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        assertStreamSigningKeys(videoId)
         await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const params = new URLSearchParams()
@@ -630,7 +621,6 @@ export const videoManagement = {
      */
     async generateSignedIframeUrl(videoId: string): Promise<string> {
         validateStreamVideoId(videoId)
-        assertStreamSigningKeys(videoId)
         await this.updateVideoSettings(videoId, { requireSignedURLs: true })
         const now = Math.floor(Date.now() / 1000)
         const token = await requestStreamToken(videoId, {
