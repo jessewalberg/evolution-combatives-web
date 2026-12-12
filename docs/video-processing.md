@@ -18,6 +18,11 @@ status check. Sync Status stays for an at-once run.
 ## What it never touches
 
 - **A value a row already has.** Each write is conditional on the column still being null, 0 or empty.
+  **Each conditional write returns the column it tests** (`select('id, duration_seconds')`,
+  `select('id, thumbnail_url')`): production's PostgREST answers an update that has an `or=` filter but returns only
+  `id` with 42703 "column videos.duration_seconds does not exist" (read 2026-12-03 with the public key on a row id that
+  does not exist; the same filter with `select=id, duration_seconds` answers 200). Every hourly run from 2026-12-03
+  12:17Z failed this way until the fix. The stand-in in `check:records` does not model it.
 - **Statuses.** No processing→ready check: publishing needs an admin anyway when a video leaves processing, and that
   check has no budget (one Stream lookup per processing row, no deadline, every hour). The Stream webhook,
   single-video sync and Sync Status keep doing it.

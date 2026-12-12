@@ -291,7 +291,8 @@ export async function syncVideos({ cursor, checkStatuses }: { cursor: string | n
                     .eq('processing_status', 'ready')
                     .eq('cloudflare_video_id', streamId)
                     .or(missingFilter)
-                    .select('id')
+                    // Return the column the `or` tests: PostgREST answers 42703 when it is missing (docs/video-processing.md).
+                    .select('id, duration_seconds')
                     .abortSignal(deadline)
 
                 if (updateError && deadline.aborted) {
