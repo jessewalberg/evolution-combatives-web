@@ -725,11 +725,12 @@ let rows = seedRows()
 const finishedRow = () => ({ id: rowId(37), cloudflare_video_id: sid(37), title: `Row 37 ${TEXT}`, created_at: '2026-12-11T00:00:00Z',
     processing_status: 'processing', is_published: true, duration_seconds: null, thumbnail_url: null })
 const finished = new Set([sid(37)])
-// Rows 38 and 39 (hourly runs 7 and 8): processing rows whose Stream lookup answers 404 with code 10003 (Stream has no
-// such video), or 503 with planted text.
+// Rows 38, 39 and 40 (hourly runs 7, 8 and 9): processing rows whose Stream lookup answers 404 with code 10003 (Stream
+// has no such video), 503 with planted text, or 503 carrying code 10003 (a failure, not a missing video).
 const processingRow = (n) => ({ ...finishedRow(), id: rowId(n), cloudflare_video_id: sid(n), title: `Row ${n} ${TEXT}`, created_at: `2026-12-${n - 26}T00:00:00Z` })
 const lookupFails = { [sid(38)]: [404, { success: false, errors: [{ code: 10003, message: 'Not Found' }] }],
-    [sid(39)]: [503, { success: false, errors: [{ code: 10000, message: TEXT }] }] }
+    [sid(39)]: [503, { success: false, errors: [{ code: 10000, message: TEXT }] }],
+    [sid(40)]: [503, { success: false, errors: [{ code: 10003, message: 'Not Found' }] }] }
 // A failing still's step: its signed image answers 500 (`still`), or Storage refuses its upload with planted text (`store`).
 const failing = { duration: sid(6), still: sid(7), store: '' }
 // Rows 1-4 have both values and come first in id order, where a fill that ignored them would reach them at once.
@@ -815,8 +816,8 @@ const fill = await start({
     CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'stills.invalid',
 }, streamDist, fillVendor)
 const before = new Map(seedRows().map((row) => [row.id, row]))
-const rowIds = new Set([...seedRows(), finishedRow(), processingRow(38), processingRow(39)].map((row) => row.id))
-const streamIds = new Set([...seedRows(), finishedRow(), processingRow(38), processingRow(39)].map((row) => row.cloudflare_video_id))
+const rowIds = new Set([...seedRows(), finishedRow(), processingRow(38), processingRow(39), processingRow(40)].map((row) => row.id))
+const streamIds = new Set([...seedRows(), finishedRow(), processingRow(38), processingRow(39), processingRow(40)].map((row) => row.cloudflare_video_id))
 // A row id may appear only in the fill's fixed warn lines (docs/video-processing.md, How to see it ran).
 const rowIdLine = new RegExp('^(Still not made for video [0-9a-f-]{36} (Stream still could not be fetched|Stream still has the wrong size|' +
     'Still could not be stored|Thumbnail bucket could not be created|thumbnail_url could not be saved|Still could not be made)|' +
@@ -945,6 +946,15 @@ try {
         rows.find((row) => row.id === rowId(39)).processing_status === 'processing' && writes.length === 0 &&
         JSON.stringify(statusLines(lines)) === JSON.stringify([`warn Status not checked for video ${rowId(39)}`]),
     `${rows.find((row) => row.id === rowId(39)).processing_status}, ${writes.length} writes, ${statusLines(lines).join(' | ')}`)
+    // A 503 carrying code 10003 is a failure too (the review of #74). Row 39 leaves processing first, as an admin's
+    // delete would, so that row 40's line is the run's only status line.
+    rows.find((row) => row.id === rowId(39)).processing_status = 'error'
+    rows.push(processingRow(40))
+    ;({ writes, lines } = await scheduledRun('hourly run 9 (Stream answers 503 with code 10003)', { status: 500 }))
+    check('hourly run 9: a 503 carrying code 10003 stays a failure: the row stays processing, its warn line, nothing written',
+        rows.find((row) => row.id === rowId(40)).processing_status === 'processing' && writes.length === 0 &&
+        JSON.stringify(statusLines(lines)) === JSON.stringify([`warn Status not checked for video ${rowId(40)}`]),
+    `${rows.find((row) => row.id === rowId(40)).processing_status}, ${writes.length} writes, ${statusLines(lines).join(' | ')}`)
     check('every still upload was one row\'s <id>.jpg', fillSeen.uploads.every((f) => /^0{8}-0{4}-4000-8000-\d{12}\.jpg$/.test(f)), fillSeen.uploads.length)
     // Slow vendors: each run ends within its budgets (5 s statuses, 10 s stills, then 20 s lengths less the status time),
     // the other phases complete, the record says 500. Stalled status lookups: two processing rows, each stalled.

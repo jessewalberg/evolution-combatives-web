@@ -21,13 +21,14 @@ const LOOKUP_TIMEOUT_MS = 8_000
 // out of DURATION_BATCH and its time out of FILL_BUDGET_MS, so a run stays inside about 30 s and 70 Stream API calls.
 const STATUS_BUDGET_MS = 5_000
 const STATUSES_PER_RUN = 10
-// Stream's answer for a video it does not have: error code 10003 (with HTTP 404). getVideoDetails wraps the
-// CloudflareStreamError that handleStreamResponse threw (code: the HTTP status; details: Stream's `errors`) as its own
-// details. A bare 404 is not enough: a wrong account or path answers 404 for every video and must not mark them all error.
+// Stream's answer for a video it does not have: HTTP 404 with error code 10003. getVideoDetails wraps the
+// CloudflareStreamError that handleStreamResponse threw (code: the HTTP status of an answer that is not ok; details:
+// Stream's `errors`) as its own details. Both are needed: a bare 404 (a wrong account or path answers 404 for every
+// video) must not mark them all error, and a 5xx carrying 10003 is a failure to retry, not a missing video.
 function streamHasNoSuchVideo(error: unknown): boolean {
     const inner = error instanceof CloudflareStreamError ? error.details : undefined
-    const errors = inner instanceof CloudflareStreamError && Array.isArray(inner.details) ? inner.details : []
-    return errors.some((e) => (e as { code?: unknown } | null)?.code === 10003)
+    if (!(inner instanceof CloudflareStreamError) || inner.code !== 404 || !Array.isArray(inner.details)) return false
+    return inner.details.some((e) => (e as { code?: unknown } | null)?.code === 10003)
 }
 // Budget of the still fill, which runs before the duration fill. Each still spends 2 Cloudflare API calls on the
 // token that signs playback (1,200 per 5 minutes per user), so a press makes at most STILLS_PER_PRESS of them,
