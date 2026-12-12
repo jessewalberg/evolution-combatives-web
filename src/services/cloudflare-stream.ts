@@ -443,17 +443,6 @@ function signedIframeUrl(token: string): string {
     return `https://iframe.videodelivery.net/${token}`
 }
 
-function assertStreamSigningKeys(videoId: string): void {
-    const hasSigningKeys = process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID && process.env.CLOUDFLARE_STREAM_SIGNING_KEY
-    if (!hasSigningKeys) {
-        throw shown(new CloudflareStreamError(
-            'Video signing keys not configured. Contact support.',
-            503,
-            { videoId, reason: 'MISSING_SIGNING_KEYS' }
-        ))
-    }
-}
-
 async function requestStreamToken(
     videoId: string,
     payload: {
@@ -467,8 +456,8 @@ async function requestStreamToken(
         method: 'POST',
         headers: getStreamHeaders(),
         body: JSON.stringify({
+            // No `id`/`pem`: Stream signs the token itself (docs/GO-LIVE.md section 4).
             sub: videoId,
-            kid: process.env.CLOUDFLARE_STREAM_SIGNING_KEY_ID,
             exp: payload.exp,
             nbf: payload.nbf,
             downloadable: payload.downloadable,
@@ -544,7 +533,6 @@ export const videoManagement = {
         format: 'hls' | 'mp4' = 'hls'
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        assertStreamSigningKeys(videoId)
         await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const now = Math.floor(Date.now() / 1000)
@@ -601,7 +589,6 @@ export const videoManagement = {
         expiresAt?: number
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        assertStreamSigningKeys(videoId)
         await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const params = new URLSearchParams()
@@ -630,7 +617,6 @@ export const videoManagement = {
      */
     async generateSignedIframeUrl(videoId: string): Promise<string> {
         validateStreamVideoId(videoId)
-        assertStreamSigningKeys(videoId)
         await this.updateVideoSettings(videoId, { requireSignedURLs: true })
         const now = Math.floor(Date.now() / 1000)
         const token = await requestStreamToken(videoId, {

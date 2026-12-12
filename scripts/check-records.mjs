@@ -797,7 +797,7 @@ async function fillVendor(request) {
 }
 const fill = await start({
     SUPABASE_SERVICE_ROLE_KEY: 'standin', CLOUDFLARE_ACCOUNT_ID: 'standin', CLOUDFLARE_API_TOKEN: 'standin',
-    CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'stills.invalid', CLOUDFLARE_STREAM_SIGNING_KEY_ID: 'standin', CLOUDFLARE_STREAM_SIGNING_KEY: 'standin',
+    CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'stills.invalid',
 }, streamDist, fillVendor)
 const before = new Map(seedRows().map((row) => [row.id, row]))
 const ids = new Set(seedRows().flatMap((row) => [row.id, row.cloudflare_video_id]))
