@@ -46,11 +46,12 @@ here.
   5 s (`STATUS_BUDGET_MS`), each lookup at most 8 s. Stream's `ready` or `error` is written where the row is still
   `processing` with the same Stream id; any other state leaves the row as it is. This phase runs first, so a row it
   marks ready gets its still (if published) and its length later in the same run; the phase itself makes no still.
-  **A video Stream does not have** (its answer carries error code 10003, "not found"; Stream answers it with HTTP 404)
-  is written `error` the same guarded way, counted as an update, not a failure, and logged once. Any other lookup
-  failure (a timeout, a 5xx, the network) counts as a failure, as before. A bare 404 without that code is a failure
-  too: a wrong account or path answers 404 for every video, and must not mark them all `error`. An admin sets such a
-  row back from the processing page (Retry) or deletes it. Sync Status's own loop is unchanged.
+  **A video Stream does not have** (HTTP 404 with error code 10003, "not found") is written `error` the same guarded
+  way, counted as an update, not a failure, and logged once. Any other lookup failure (a timeout, a 5xx, the network)
+  counts as a failure, as before, a 5xx that carries 10003 included. A bare 404 without that code is a failure too: a
+  wrong account or path answers 404 for every video, and must not mark them all `error`. Retry cannot bring back a
+  video Stream no longer has: an admin deletes such a row from the videos list, or uploads the video again. Sync
+  Status's own loop is unchanged.
 - **Stills:** published, ready rows with a valid Stream id and an empty `thumbnail_url` get their still, stored in
   Supabase Storage (README, Video thumbnails). At most 25 a run, 5 at a time, inside 10 s (`THUMBNAIL_BUDGET_MS`).
 - **Lengths:** ready rows with a Stream id whose `duration_seconds` is null or 0 get Stream's length. At most 20 rows a
@@ -135,7 +136,7 @@ for Supabase and Stream (every other host refused): the schedule config, caps, c
 record per run, no title, Stream id or vendor text in any line and a row id only in the fixed lines above, one warn
 line with its reason for each failed still, a finished upload that was published while processing becoming ready with
 its still and length in one run, the status check's 10-row cap, a video Stream does not have (404, code 10003)
-turning `error` in a 200 run while a 503 stays a failure, and slow vendors (a stalled bucket check, upload,
+turning `error` in a 200 run while a 503, with or without code 10003, stays a failure, and slow vendors (a stalled bucket check, upload,
 Stream signing call, length lookup and status lookups; each run ends within 12 s with the other phases complete and a
 500 record). It also checks that only
 the scheduled handler and Sync Status (after `content.write`) call `syncVideos`. `CHECK_PRESS_OUT=<file>` writes Sync
