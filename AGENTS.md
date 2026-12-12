@@ -38,7 +38,7 @@ Cloudflare APIs change, so retrieve current docs (Cloudflare docs MCP or develop
 - **Runtime:** Workers + TanStack Start SSR via `@cloudflare/vite-plugin`
 - **Database:** Supabase Postgres (NOT D1). Production: `bxpxpkiubjbcmgsnfpvp`. Staging/preview: `hknjeztslvbenmlaqfqa`. Schema and RLS policies are managed externally; never run migrations against production.
 - **Auth:** Supabase Auth with `@supabase/ssr` cookie-based sessions (NOT Better Auth/D1). Admin roles stored in `profiles.admin_role`.
-- **Video:** Cloudflare Stream with signed URLs. Signing keys required; playback fails closed (503) without them.
+- **Video:** Cloudflare Stream with signed URLs, made by Stream's `/token` API with `CLOUDFLARE_API_TOKEN` (no signing key). Playback fails closed: no token is made unless Stream confirms the video requires signed URLs.
 - **Payments:** Stripe Checkout. Test keys in staging/preview; live keys in production (configured via wrangler secrets).
 - **Access:** Cloudflare Access already protects staging (`evolution-combatives-admin-staging.jesse-6b1.workers.dev`) and preview (`*evolution-combatives-admin-preview.jesse-6b1.workers.dev`) Workers. CI uses service token `evolution-combatives-ci`.
 - **Package manager:** Bun only (`packageManager` in `package.json`; text lockfile `bun.lock`); never edit the lockfile by hand. Install scripts run only for `trustedDependencies`.
@@ -89,4 +89,4 @@ the DSN from the production deploy alone (`docs/browser-errors.md`; check with `
 - Previews don't run Cron Triggers or Queue consumers. Test scheduled logic through a test-only route on the Preview URL.
 - Preview URLs are protected by Cloudflare Access. CI uses service token headers (`CF-Access-Client-Id`, `CF-Access-Client-Secret`).
 - Supabase service role key must NEVER be used in browser code; `createAdminClient()` throws if called client-side.
-- Stream signed URLs fail closed (503) if signing keys are missing — this is intentional to prevent free video access.
+- Stream signed URLs fail closed: `updateVideoSettings` must see `requireSignedURLs: true` before a token is made. Signing keys are not used (docs/GO-LIVE.md, section 4).

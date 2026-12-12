@@ -119,8 +119,6 @@ The Preview environment is used by both the preview deploy workflow and E2E test
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`
-- `CLOUDFLARE_STREAM_SIGNING_KEY`
-- `CLOUDFLARE_STREAM_SIGNING_KEY_ID`
 - `CLOUDFLARE_STREAM_WEBHOOK_SECRET`
 
 ---
@@ -140,8 +138,6 @@ wrangler secret put STRIPE_WEBHOOK_SECRET  # After creating webhook endpoint
 
 # Cloudflare Stream (get from Stream → Settings → API)
 wrangler secret put CLOUDFLARE_API_TOKEN
-wrangler secret put CLOUDFLARE_STREAM_SIGNING_KEY      # REQUIRED - see below
-wrangler secret put CLOUDFLARE_STREAM_SIGNING_KEY_ID   # REQUIRED - see below
 wrangler secret put CLOUDFLARE_STREAM_WEBHOOK_SECRET   # After creating webhook endpoint
 ```
 
@@ -151,8 +147,6 @@ wrangler secret put --env staging SUPABASE_SERVICE_ROLE_KEY
 wrangler secret put --env staging STRIPE_SECRET_KEY
 wrangler secret put --env staging STRIPE_WEBHOOK_SECRET
 wrangler secret put --env staging CLOUDFLARE_API_TOKEN
-wrangler secret put --env staging CLOUDFLARE_STREAM_SIGNING_KEY
-wrangler secret put --env staging CLOUDFLARE_STREAM_SIGNING_KEY_ID
 wrangler secret put --env staging CLOUDFLARE_STREAM_WEBHOOK_SECRET
 ```
 
@@ -160,7 +154,7 @@ wrangler secret put --env staging CLOUDFLARE_STREAM_WEBHOOK_SECRET
 
 ## 4. Cloudflare Stream Signed URLs (Required)
 
-Signed URL generation fails closed if Stream signing keys are not configured.
+Playback tokens come from Stream's `/token` API, called with `CLOUDFLARE_API_TOKEN`; Cloudflare signs them, so no signing key is created or set (developers.cloudflare.com/stream/viewing-videos/securing-your-stream/, "Option 1", read 2026-12-12). Signing fails closed: before every token the Worker sets `requireSignedURLs` and stops unless Stream answers `true`. Until 2026-12-12 the Worker also refused to sign (503) unless two signing-key secrets were set, though it never used them; production never had them, so every signed URL and every Sync Status still failed.
 
 Admin previews and Stream thumbnails use short-lived URLs with the signed JWT in place of the video ID. A thumbnail URL is a playback bearer token, so only admins with `content.read` receive one. Q&A pages load linked video stills through the authenticated same-origin `/api/qa-video-thumbnail` image route; that route returns image bytes without exposing the Stream URL or token to support admins. The member app's cards never get a token, and no public request causes a Stream or Cloudflare API call. Each video's still is made once, by Sync Status or by the path that marks an upload ready, and stored in the public Supabase Storage bucket `video-thumbnails`. `thumbnail_url` points at that object (README, Video thumbnails). This matters because Cloudflare blocks every API call, playback signing included, for 5 minutes once 1,200 calls in 5 minutes are exceeded. After the release that adds this, press Sync Status until it reports no thumbnails remaining (25 a press). The first press creates the bucket if it is missing.
 
@@ -170,28 +164,14 @@ Admin previews and Stream thumbnails use short-lived URLs with the signed JWT in
 - [ ] Staging and preview use Cloudflare Stream in a **separate Cloudflare account** (a different account ID) from production. A second Stream library, API token, or signing key inside the production Cloudflare account does not satisfy this item.
   - Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_CUSTOMER_SUBDOMAIN` in `wrangler.jsonc` `env.staging` and `env.preview` to the non-production account's values.
   - The checked-in values are placeholders. Stream operations fail until both are replaced with that separate account's values.
-  - Create the staging/preview `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_STREAM_SIGNING_KEY_ID`, `CLOUDFLARE_STREAM_SIGNING_KEY`, and `CLOUDFLARE_STREAM_WEBHOOK_SECRET` in the non-production account and set them with `wrangler secret put --env staging` / `--env preview`.
+  - Create the staging/preview `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_STREAM_WEBHOOK_SECRET` in the non-production account and set them with `wrangler secret put --env staging` / `--env preview`.
   - Upload test videos to the non-production account only.
 
 ### Pre-Cutover Steps
 
-1. **Create Signing Keys** in Cloudflare Dashboard:
-   - Go to Stream → Settings → API
-   - Create a new signing key
-   - Copy the Key ID and Private Key
+1. - [ ] **Mobile playback test against staging (must pass before DNS cutover).** Using a mobile build pointed at the staging Worker, sign in as a paid test user and play a paid video (a signed URL is issued and plays). Then confirm an unpaid user is denied. The mobile app and the Workers API must agree on which video identifier is sent.
 
-2. **Set the Worker Secrets**:
-   ```bash
-   wrangler secret put CLOUDFLARE_STREAM_SIGNING_KEY_ID
-   # Paste the Key ID
-   
-   wrangler secret put CLOUDFLARE_STREAM_SIGNING_KEY
-   # Paste the Private Key (PEM format)
-   ```
-
-3. - [ ] **Mobile playback test against staging (must pass before DNS cutover).** Using a mobile build pointed at the staging Worker, sign in as a paid test user and play a paid video (a signed URL is issued and plays). Then confirm an unpaid user is denied. The mobile app and the Workers API must agree on which video identifier is sent.
-
-The signing key id and PEM are a gate only. `generateSignedUrl` returns 503 when either is missing. The Worker does not sign the playback token with that PEM. It calls Stream's `/token` API with `CLOUDFLARE_API_TOKEN`. Paid playback needs both the gate secrets and that API token.
+Paid playback needs only `CLOUDFLARE_API_TOKEN` (Stream Edit). Stream's `/token` API is meant for under about 1,000 tokens a day and each call counts against the API limit; past that, sign locally with a signing key (same page, "Using a signing key").
 
 ---
 
@@ -584,7 +564,6 @@ Run these checks after the production deploy. Neither host should redirect to th
 | Verify production Stripe prices | 5 minutes |
 | Set Worker secrets | 10 minutes |
 | Set GitHub secrets | 5 minutes |
-| Configure Stream signing keys | 10 minutes |
 | Update Supabase URLs | 5 minutes |
 | Verify/create Stripe webhook | 5 minutes |
 | Verify/create Stream webhook | 5 minutes |
