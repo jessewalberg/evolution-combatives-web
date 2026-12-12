@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect } from 'react'
-import { AnalyticsControl } from '@/src/components/AnalyticsControl'
+import { FooterAnalyticsControl } from '@/src/components/FooterControl'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
@@ -462,7 +462,7 @@ function LoginPage() {
                     <p className="text-xs text-muted-foreground/60">
                         © 2024 Evolution Combatives. All rights reserved.
                     </p>
-                    <AnalyticsControl />
+                    <FooterAnalyticsControl />
                 </div>
             </div>
         </div>

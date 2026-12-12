@@ -11,6 +11,9 @@ const ALLOWED_NAMES = new Set([
     'video.id', 'video.cloudflare_video_id', 'videoRowId', // a video row's ids
     'event.id', 'event.type', // a Stripe event, from a signed request
     'streamState', // Stream's state reduced to its fixed list (src/services/cloudflare-stream.ts)
+    // A failed still's reason: shownText() of an error thrown with shown() (a string literal, held by
+    // scripts/check-visitor-errors.mjs) or a fixed fallback (src/server/video-processing/sync-all.ts).
+    'stillFailure',
 ])
 const nameOf = (node) => {
     if (node.type === 'ChainExpression') return nameOf(node.expression)
