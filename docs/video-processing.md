@@ -46,6 +46,11 @@ here.
   5 s (`STATUS_BUDGET_MS`), each lookup at most 8 s. Stream's `ready` or `error` is written where the row is still
   `processing` with the same Stream id; any other state leaves the row as it is. This phase runs first, so a row it
   marks ready gets its still (if published) and its length later in the same run; the phase itself makes no still.
+  **A video Stream does not have** (its answer carries error code 10003, "not found"; Stream answers it with HTTP 404)
+  is written `error` the same guarded way, counted as an update, not a failure, and logged once. Any other lookup
+  failure (a timeout, a 5xx, the network) counts as a failure, as before. A bare 404 without that code is a failure
+  too: a wrong account or path answers 404 for every video, and must not mark them all `error`. An admin sets such a
+  row back from the processing page (Retry) or deletes it. Sync Status's own loop is unchanged.
 - **Stills:** published, ready rows with a valid Stream id and an empty `thumbnail_url` get their still, stored in
   Supabase Storage (README, Video thumbnails). At most 25 a run, 5 at a time, inside 10 s (`THUMBNAIL_BUDGET_MS`).
 - **Lengths:** ready rows with a Stream id whose `duration_seconds` is null or 0 get Stream's length. At most 20 rows a
@@ -81,8 +86,8 @@ here.
   still phase's 10 s deadline, so a stalled call is abandoned and its row stays empty; the length phase then runs with
   its own 20 s less the status phase's time, each lookup cut at 8 s. The bucket is created only when an upload fails,
   so a normal run makes no bucket call.
-- A processing row whose Stream video is gone fails its lookup every hour, so the record stays 500 until an admin
-  deletes or fixes the row. More than 10 processing rows wait for later runs, newest first, or for Sync Status.
+- A processing row whose Stream video is gone turns `error` in its first run (Statuses, above), so it does not keep the
+  record at 500. More than 10 processing rows wait for later runs, newest first, or for Sync Status.
 - A cut-short or failed row writes nothing; the next run (or a press) retries it.
 - One run starts at the first row in id order. If more than 20 ready rows lack a length and Stream knows none of the
   first 20, later rows wait for Sync Status, which walks on with its cursor.
@@ -104,8 +109,9 @@ here.
   `thumbnail_url could not be saved`), or `Still could not be made` for anything else; never Stream's or Storage's own
   text, a token or a URL. A still phase cut short by its budget says so once, `Video stills cut short by their
   budget`; a still query that fails logs `Failed to fill video stills` with the error's class only. A status lookup or
-  write that fails logs `Status not checked for video <row id>`, and a status phase cut short logs `Video statuses cut
-  short by their budget` once. Row ids are the only values in these lines.
+  write that fails logs `Status not checked for video <row id>`, a video Stream does not have logs `Status set to error
+  for video <row id> Stream has no such video`, and a status phase cut short logs `Video statuses cut short by their
+  budget` once. Row ids are the only values in these lines.
 
 ## How to turn it off
 
@@ -128,7 +134,8 @@ read 2026-12-02). If it is refused, the deploy fails after the script upload: ne
 for Supabase and Stream (every other host refused): the schedule config, caps, conditional writes, failing rows, one
 record per run, no title, Stream id or vendor text in any line and a row id only in the fixed lines above, one warn
 line with its reason for each failed still, a finished upload that was published while processing becoming ready with
-its still and length in one run, the status check's 10-row cap, and slow vendors (a stalled bucket check, upload,
+its still and length in one run, the status check's 10-row cap, a video Stream does not have (404, code 10003)
+turning `error` in a 200 run while a 503 stays a failure, and slow vendors (a stalled bucket check, upload,
 Stream signing call, length lookup and status lookups; each run ends within 12 s with the other phases complete and a
 500 record). It also checks that only
 the scheduled handler and Sync Status (after `content.write`) call `syncVideos`. `CHECK_PRESS_OUT=<file>` writes Sync
