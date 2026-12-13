@@ -1,6 +1,6 @@
 # Playwright E2E
 
-Phase 3 of the testing initiative (GitHub issue #19). These tests run against the **shared non-production Supabase project and Stripe test-mode keys** used by Workers preview/staging, not a disposable test project. Treat data hygiene as mandatory.
+These tests share the non-production Supabase project with Workers preview and staging. Clean up every fixture. No current test needs Stripe access.
 
 ## Prerequisites
 
@@ -17,31 +17,16 @@ Vault / item for local-dev:
 - Vault: `evolution-combatives-web-app`
 - Item: `preview`
 
-Per field:
-
-```bash
-op read "op://evolution-combatives-web-app/preview/VITE_SUPABASE_URL"
-# …repeat for each field, or:
-op item get preview --vault evolution-combatives-web-app
-```
-
-Required fields (same names as app env / GitHub Actions secrets):
+Use only the fields below for the current suite. Keep the local server’s price settings consistent with the CI fixtures described below.
 
 | Variable |
 |----------|
 | `VITE_SUPABASE_URL` |
 | `VITE_SUPABASE_ANON_KEY` |
 | `SUPABASE_SERVICE_ROLE_KEY` |
-| `STRIPE_SECRET_KEY` |
-| `STRIPE_PUBLISHABLE_KEY` |
-| `STRIPE_BEGINNER_PRICE_ID` |
-| `STRIPE_INTERMEDIATE_PRICE_ID` |
-| `STRIPE_ADVANCED_PRICE_ID` |
 | `CLOUDFLARE_ACCOUNT_ID` |
-| `CLOUDFLARE_CUSTOMER_SUBDOMAIN` |
 | `VITE_MOBILE_APP_SCHEME` |
 | `VITE_APP_URL` |
-| `VITE_ADMIN_URL` |
 
 E2E-only credentials (admin user used by the auth setup project):
 
@@ -56,9 +41,15 @@ E2E-only credentials (admin user used by the auth setup project):
 
 ## CI credentials
 
-`.github/workflows/e2e.yml` uses the **Preview** GitHub Environment (`environment: preview`), which holds all E2E secrets as environment-scoped secrets. It does **not** invoke the 1Password CLI. Populating those environment secrets is the repo owner's job (values live in vault `evolution-combatives-web-ci` / item `preview`).
+Both jobs in [e2e.yml](../.github/workflows/e2e.yml) use the `preview` environment. Keep `VITE_APP_URL` for Playwright’s base URL, readiness check and Access header scope. The success page uses `VITE_MOBILE_APP_SCHEME` for its app link.
 
-See `docs/GO-LIVE.md` section 2 "Preview Environment Secrets" for the full list of required secrets.
+### Why Stripe credentials are unnecessary
+
+The visual test opens `/subscription-success` with a made-up session ID. The page renders the supplied tier and builds a deep link. It never retrieves a session. No spec starts Checkout, sends a webhook or calls the session-expiry helper.
+
+Both jobs inherit fixed [workflow environment variables](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#env). The Stripe keys are inert strings. Only the three price IDs go into `.dev.vars` for workerd. Use `PLACEHOLDER_E2E_BEGINNER`, `PLACEHOLDER_E2E_INTERMEDIATE` and `PLACEHOLDER_E2E_ADVANCED` in tier order. The [request guard](../src/lib/stripe-price-config.ts) accepts those on localhost and rejects them for production and Checkout. The Stream subdomain and admin URL use reserved `.invalid` hosts. No test depends on either service address.
+
+Keep these fixtures out of deployed Worker configuration. A future payment test needs a separate, test-only integration setup.
 
 Fork PRs are skipped (`head.repo.full_name == github.repository`) because secrets are unavailable.
 
