@@ -14,6 +14,16 @@ concurrency:
   group: e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Local Playwright fixtures only. See e2e/README.md before adding payment tests.
+env:
+  STRIPE_SECRET_KEY: sk_test_e2e_disabled
+  STRIPE_PUBLISHABLE_KEY: pk_test_e2e_disabled
+  STRIPE_BEGINNER_PRICE_ID: PLACEHOLDER_E2E_BEGINNER
+  STRIPE_INTERMEDIATE_PRICE_ID: PLACEHOLDER_E2E_INTERMEDIATE
+  STRIPE_ADVANCED_PRICE_ID: PLACEHOLDER_E2E_ADVANCED
+  CLOUDFLARE_CUSTOMER_SUBDOMAIN: customer.invalid
+  VITE_ADMIN_URL: https://admin.invalid
+
 jobs:
   playwright:
     name: Playwright E2E
@@ -31,18 +41,11 @@ jobs:
       VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-      STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
-      STRIPE_BEGINNER_PRICE_ID: ${{ secrets.STRIPE_BEGINNER_PRICE_ID }}
-      STRIPE_INTERMEDIATE_PRICE_ID: ${{ secrets.STRIPE_INTERMEDIATE_PRICE_ID }}
-      STRIPE_ADVANCED_PRICE_ID: ${{ secrets.STRIPE_ADVANCED_PRICE_ID }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_CUSTOMER_SUBDOMAIN: ${{ secrets.CLOUDFLARE_CUSTOMER_SUBDOMAIN }}
       VITE_MOBILE_APP_SCHEME: ${{ secrets.VITE_MOBILE_APP_SCHEME }}
       # Proof builds carry no PostHog key (docs/analytics.md).
       VITE_POSTHOG_KEY: ''
       VITE_APP_URL: ${{ secrets.VITE_APP_URL }}
-      VITE_ADMIN_URL: ${{ secrets.VITE_ADMIN_URL }}
       E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
       E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
       # Cloudflare Access service token (for Access-protected URLs)
@@ -115,18 +118,11 @@ jobs:
       VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-      STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
-      STRIPE_BEGINNER_PRICE_ID: ${{ secrets.STRIPE_BEGINNER_PRICE_ID }}
-      STRIPE_INTERMEDIATE_PRICE_ID: ${{ secrets.STRIPE_INTERMEDIATE_PRICE_ID }}
-      STRIPE_ADVANCED_PRICE_ID: ${{ secrets.STRIPE_ADVANCED_PRICE_ID }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_CUSTOMER_SUBDOMAIN: ${{ secrets.CLOUDFLARE_CUSTOMER_SUBDOMAIN }}
       VITE_MOBILE_APP_SCHEME: ${{ secrets.VITE_MOBILE_APP_SCHEME }}
       # Proof builds carry no PostHog key (docs/analytics.md).
       VITE_POSTHOG_KEY: ''
       VITE_APP_URL: ${{ secrets.VITE_APP_URL }}
-      VITE_ADMIN_URL: ${{ secrets.VITE_ADMIN_URL }}
       E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
       E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
       # Cloudflare Access service token (for Access-protected URLs)
