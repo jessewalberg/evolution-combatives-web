@@ -445,6 +445,16 @@ Check the regenerated lockfile with `bun install --frozen-lockfile` and `bun aud
 For the December 2026 refresh, check the error class allowlist above against Supabase JS 2.120.0 with
 `check:records`. The versions in the original class inventory describe the packages inspected when it was written.
 
+An override must not force a package outside the range its parent declares. Since the December 2026 refresh there is
+none for `undici` or `cross-spawn`:
+
+- **`undici`:** Wrangler 4.173, its Miniflare and `@cloudflare/workers-utils` 0.64 pin `undici` 8.13.1. The Cloudflare
+  Vite plugin's own Wrangler 4.171 and Miniflare pin 7.30.2. Each now gets the version it declares. The root override to
+  7.30.2, added on 2026-11-30 to match Miniflare's pin at the time, would have forced Wrangler's deploy onto undici 7.
+- **`cross-spawn`:** ESLint 9.39.5 declares `^7.0.6`. After the pnpm migration the lock pinned it at exactly 7.0.6, so
+  `bun update` could not move it. Removing and re-adding `eslint`, `@eslint/js` and `typescript-eslint` at the same
+  ranges refreshed those lock entries and resolved the fixed 7.1.2.
+
 ### Code Quality
 - **TypeScript**: Full type safety
 - **ESLint**: Code linting (eslint 9 flat config + typescript-eslint)
