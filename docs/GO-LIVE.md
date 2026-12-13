@@ -94,32 +94,20 @@ The Preview environment is used by both the preview deploy workflow and E2E test
 | `CLOUDFLARE_API_TOKEN` | Account-owned token for `evolution-combatives-admin-preview` (see Section 1) | Deploy preview Worker |
 | `CLOUDFLARE_ACCOUNT_ID` | `6b13f76a2d42fd29437154c35fa8a0c9` | Worker deployment |
 
-**E2E test secrets (test-mode values only):**
+**E2E inputs for the non-production suite**
 | Secret Name | Where to Get Value | Purpose |
 |-------------|-------------------|---------|
 | `VITE_SUPABASE_URL` | Non-production Supabase project URL | E2E test database |
 | `VITE_SUPABASE_ANON_KEY` | Non-production Supabase anon key | E2E test auth |
 | `SUPABASE_SERVICE_ROLE_KEY` | Non-production Supabase service role key | E2E test cleanup |
-| `STRIPE_SECRET_KEY` | Stripe test-mode secret key | E2E test payments |
-| `STRIPE_PUBLISHABLE_KEY` | Stripe test-mode publishable key | E2E test payments |
-| `STRIPE_BEGINNER_PRICE_ID` | Stripe test-mode price ID | E2E test tier |
-| `STRIPE_INTERMEDIATE_PRICE_ID` | Stripe test-mode price ID | E2E test tier |
-| `STRIPE_ADVANCED_PRICE_ID` | Stripe test-mode price ID | E2E test tier |
-| `CLOUDFLARE_CUSTOMER_SUBDOMAIN` | Non-production Stream subdomain | E2E test video |
 | `VITE_MOBILE_APP_SCHEME` | `evolutioncombatives` | E2E test deep links |
 | `VITE_APP_URL` | Preview Worker URL | E2E test base URL |
-| `VITE_ADMIN_URL` | Preview Worker URL | E2E test admin URL |
 | `E2E_ADMIN_EMAIL` | E2E test admin user email | E2E test login |
 | `E2E_ADMIN_PASSWORD` | E2E test admin user password | E2E test login |
 | `CF_ACCESS_CLIENT_ID` | Zero Trust → Service Tokens | E2E access to Access-protected URLs |
 | `CF_ACCESS_CLIENT_SECRET` | Zero Trust → Service Tokens | E2E access to Access-protected URLs |
 
-**Note**: After confirming one PR's preview upload and E2E run succeeds with the Preview environment secrets, delete these repo-level secrets:
-- `CLOUDFLARE_API_TOKEN`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `STRIPE_SECRET_KEY`
-- `STRIPE_WEBHOOK_SECRET`
-- `CLOUDFLARE_STREAM_WEBHOOK_SECRET`
+The [Playwright workflow](../e2e/README.md#why-stripe-credentials-are-unnecessary) supplies inert Stripe keys, three local price placeholders and dummy Stream and admin addresses. Do not provision those seven inputs as E2E secrets. Deployed Worker credentials are managed separately. Before retiring a repository copy, check every active workflow and confirm the changes have landed and passed CI.
 
 ---
 
