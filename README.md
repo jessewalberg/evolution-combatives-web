@@ -436,6 +436,31 @@ bun run check:visitor-errors  # No error text reaches a visitor (docs/visitor-er
 bun run check:sentry          # Browser errors through /errors to a stand-in Sentry (docs/browser-errors.md)
 ```
 
+### Dependency updates
+
+Use [`bun update`](https://bun.com/docs/pm/cli/update) within the declared ranges. Keep the exact pins and the
+[one-day minimum release age](https://bun.com/docs/pm/cli/install#minimum-release-age) in `bunfig.toml`.
+Check the regenerated lockfile with `bun install --frozen-lockfile` and `bun audit` at all severities.
+
+For the December 2026 refresh, check the error class allowlist above against Supabase JS 2.120.0 with
+`check:records`. The versions in the original class inventory describe the packages inspected when it was written.
+
+An override must not force a package outside the range its parent declares. As of the December 2026 refresh:
+
+- **`seroval` and `seroval-plugins`, for TanStack only:** TanStack Router and Start declare `^1.6.7`, and the Worker
+  decodes server-function input with seroval's deserializer. The Solid-based router devtools bring `solid-js`, which
+  declares `~1.6.11`, so a plain `bun update` merged both onto 1.6.12, older than main's 1.8.2. Scoped overrides keep
+  the four TanStack packages on the newest 1.8 release at least a day old (`~1.8.6`, plugins `~1.8.1`). That is inside
+  their range, and it carries the deserializer hardening of 1.8.3, 1.8.4 and 1.8.6
+  ([releases](https://github.com/lxsmnsyc/seroval/releases)). `solid-js` keeps its own 1.6 copy.
+
+- **`undici`:** Wrangler 4.173, its Miniflare and `@cloudflare/workers-utils` 0.64 pin `undici` 8.13.1. The Cloudflare
+  Vite plugin's own Wrangler 4.171 and Miniflare pin 7.30.2. Each now gets the version it declares. The root override to
+  7.30.2, added on 2026-11-30 to match Miniflare's pin at the time, would have forced Wrangler's deploy onto undici 7.
+- **`cross-spawn`:** ESLint 9.39.5 declares `^7.0.6`. After the pnpm migration the lock pinned it at exactly 7.0.6, so
+  `bun update` could not move it. Removing and re-adding `eslint`, `@eslint/js` and `typescript-eslint` at the same
+  ranges refreshed those lock entries and resolved the fixed 7.1.2.
+
 ### Code Quality
 - **TypeScript**: Full type safety
 - **ESLint**: Code linting (eslint 9 flat config + typescript-eslint)
