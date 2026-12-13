@@ -445,8 +445,14 @@ Check the regenerated lockfile with `bun install --frozen-lockfile` and `bun aud
 For the December 2026 refresh, check the error class allowlist above against Supabase JS 2.120.0 with
 `check:records`. The versions in the original class inventory describe the packages inspected when it was written.
 
-An override must not force a package outside the range its parent declares. Since the December 2026 refresh there is
-none for `undici` or `cross-spawn`:
+An override must not force a package outside the range its parent declares. As of the December 2026 refresh:
+
+- **`seroval` and `seroval-plugins`, for TanStack only:** TanStack Router and Start declare `^1.6.7`, and the Worker
+  decodes server-function input with seroval's deserializer. The Solid-based router devtools bring `solid-js`, which
+  declares `~1.6.11`, so a plain `bun update` merged both onto 1.6.12, older than main's 1.8.2. Scoped overrides keep
+  the four TanStack packages on the newest 1.8 release at least a day old (`~1.8.6`, plugins `~1.8.1`). That is inside
+  their range, and it carries the deserializer hardening of 1.8.3, 1.8.4 and 1.8.6
+  ([releases](https://github.com/lxsmnsyc/seroval/releases)). `solid-js` keeps its own 1.6 copy.
 
 - **`undici`:** Wrangler 4.173, its Miniflare and `@cloudflare/workers-utils` 0.64 pin `undici` 8.13.1. The Cloudflare
   Vite plugin's own Wrangler 4.171 and Miniflare pin 7.30.2. Each now gets the version it declares. The root override to
