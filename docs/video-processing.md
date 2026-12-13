@@ -121,10 +121,10 @@ place (Cron Triggers, above). Removing it in the dashboard works until the next 
 
 ## How the Worker runs it
 
-`createServerEntry` returns only `{ fetch }` (`@tanstack/start-server-core` 1.169.45, read 2026-12-02), so
+`createServerEntry` returns only `{ fetch }` (`@tanstack/start-server-core` 1.169.46), so
 `src/server.ts` exports `scheduled` beside it; the runtime awaits its promise
 ([Scheduled handler](https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/)).
-**The deploy key:** with `triggers.crons` set, `wrangler deploy` (4.167.0) also sends
+**The deploy key:** with `triggers.crons` set, `wrangler deploy` (4.173.1) also sends
 `PUT /accounts/{account}/workers/scripts/{name}/schedules`, which accepts account Workers Editor
 ([Update Cron Triggers](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/schedules/methods/update/),
 read 2026-12-02). If it is refused, the deploy fails after the script upload: new code live, no schedule.

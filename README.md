@@ -436,6 +436,15 @@ bun run check:visitor-errors  # No error text reaches a visitor (docs/visitor-er
 bun run check:sentry          # Browser errors through /errors to a stand-in Sentry (docs/browser-errors.md)
 ```
 
+### Dependency updates
+
+Use [`bun update`](https://bun.com/docs/pm/cli/update) within the declared ranges. Keep the exact pins and the
+[one-day minimum release age](https://bun.com/docs/pm/cli/install#minimum-release-age) in `bunfig.toml`.
+Check the regenerated lockfile with `bun install --frozen-lockfile` and `bun audit` at all severities.
+
+For the December 2026 refresh, check the error class allowlist above against Supabase JS 2.120.0 with
+`check:records`. The versions in the original class inventory describe the packages inspected when it was written.
+
 ### Code Quality
 - **TypeScript**: Full type safety
 - **ESLint**: Code linting (eslint 9 flat config + typescript-eslint)

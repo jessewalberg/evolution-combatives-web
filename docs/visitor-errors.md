@@ -73,7 +73,10 @@ confirmation page shows its own fixed fallbacks, and the login API already answe
 
 ## Where an error's text left the server before (TanStack, installed versions)
 
-Read 2026-11-30 in `node_modules`: `@tanstack/react-router` 1.170.41, `@tanstack/router-core` 1.171.34,
+The December refresh uses React Router 1.171.0, React Start 1.170.1 and Supabase JS 2.120.0.
+Run `bun run check:visitor-errors` against the new build to exercise the error paths below.
+
+Original investigation, read 2026-11-30 in `node_modules`: `@tanstack/react-router` 1.170.41, `@tanstack/router-core` 1.171.34,
 `@tanstack/react-start` 1.168.60, `@tanstack/start-server-core` 1.169.39, `@tanstack/start-client-core`
 1.170.34, `seroval` 1.8.1.
 
