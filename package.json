@@ -86,6 +86,19 @@
     "workerd"
   ],
   "overrides": {
+    "@tanstack/router-core": {
+      "seroval": "~1.8.6",
+      "seroval-plugins": "~1.8.1"
+    },
+    "@tanstack/start-client-core": {
+      "seroval": "~1.8.6"
+    },
+    "@tanstack/start-plugin-core": {
+      "seroval": "~1.8.6"
+    },
+    "@tanstack/start-server-core": {
+      "seroval": "~1.8.6"
+    },
     "browserslist": "^4.28.7",
     "dompurify": "^3.4.17",
     "fflate": "^0.4.9",
