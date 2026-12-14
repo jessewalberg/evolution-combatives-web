@@ -431,6 +431,35 @@ path) runs it against a stand-in Sentry on `127.0.0.1`.
 
 ## 🛡️ Security Features
 
+### Security headers
+
+The Worker sends `script-src 'self' 'nonce-<random>'`. Same-origin modules can load, and inline
+scripts need this response's nonce. The request middleware draws 128 random bits and carries
+them in AsyncLocalStorage. TanStack Router's `ssr.nonce` covers the rendered scripts, including
+router state and hydration. No inline exception, string evaluation, jsDelivr or trust
+delegation (`strict-dynamic`) is needed. Form schemas use [Zod's jitless setting](https://github.com/colinhacks/zod#readme)
+to avoid its runtime compilation probe. The separate style policy is unchanged.
+
+`Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()`
+disables unused APIs. Uploads use a file picker and payment history reads records. No page uses
+the browser's Payment Request API. Stream playback keeps its iframe permissions. The deprecated
+`X-XSS-Protection` filter is omitted because it can introduce vulnerabilities.
+
+Build locally with `VITE_SUPABASE_URL=https://supabase.invalid VITE_SUPABASE_ANON_KEY=standin VITE_APP_URL=https://app.invalid VITE_POSTHOG_KEY=phc_standin VITE_POSTHOG_HOST=https://posthog.invalid bun run build`,
+then run `bun run check:csp` with Playwright Chromium and WebKit installed. The dummy analytics
+key makes the footer control visible. The check uses local workerd, fixture accounts and intercepted
+requests, including the video frame. It checks headers, scripts, hydration and axe on sign-in.
+
+Sources read 2026-12-14 include MDN on [script-src](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src),
+[nonces](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/nonce),
+[Permissions-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Permissions-Policy)
+and [X-XSS-Protection](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-XSS-Protection),
+[TanStack Start's SSR nonce](https://tanstack.com/start/latest/docs/framework/react/guide/css-styling),
+[Router Scripts](https://github.com/TanStack/router/blob/main/packages/react-router/src/Scripts.tsx),
+[Workers AsyncLocalStorage and nodejs_compat](https://developers.cloudflare.com/workers/runtime-apis/nodejs/asynclocalstorage/)
+and WCAG 2.2 [1.4.3 Contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+and [4.1.2 Name, Role, Value](https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html).
+
 - **Supabase Authentication**: Cookie-based admin sessions
 - **CSRF Protection**: Built-in CSRF token validation
 - **Role-based Access Control**: Granular permission system

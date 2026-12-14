@@ -1,6 +1,6 @@
 /** The admin video edit form's validation schema; why it is not in the route file: ./login.ts. */
 
-import * as z from 'zod'
+import { z } from './zod'
 
 export const videoEditSchema = z.object({
     title: z.string().min(3, 'Title must be at least 3 characters long.').max(100, 'Title must be 100 characters or less.'),

@@ -60,10 +60,12 @@ const security = {
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'x-frame-options': 'DENY',
     'x-content-type-options': 'nosniff',
-    'x-xss-protection': '1; mode=block',
+    'x-xss-protection': null,
     'referrer-policy': 'strict-origin-when-cross-origin',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()',
+    // Each response carries its own nonce (check:csp proves it is fresh); compare the rest exactly.
     'content-security-policy': [
-        "default-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net",
+        "default-src 'self'", "script-src 'self' 'nonce-RESPONSE'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
         "img-src 'self' data: https: blob:", "media-src 'self' https: blob:", "connect-src 'self' https: wss:",
         "frame-src 'self' https://*.cloudflarestream.com https://iframe.videodelivery.net",
@@ -92,7 +94,9 @@ try {
             assert.equal(response.status, status, url)
             assert.equal(response.headers.get('location'), status === 302 ? new URL(location, url).href : location ?? null, url)
             for (const [name, value] of Object.entries(security)) {
-                assert.equal(response.headers.get(name), value, `${url} ${name}`)
+                const actual = response.headers.get(name)
+                const masked = name === 'content-security-policy' ? actual?.replace(/'nonce-[a-f0-9]{32}'/, "'nonce-RESPONSE'") ?? null : actual
+                assert.equal(masked, value, `${url} ${name}`)
             }
         }
         console.log(`PASS ${host} HTTP redirects and unchanged HTTPS responses`)

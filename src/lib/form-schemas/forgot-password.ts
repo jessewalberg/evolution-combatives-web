@@ -1,6 +1,6 @@
 /** The forgot-password form's validation schema; why it is not in the route file: ./login.ts. */
 
-import { z } from 'zod'
+import { z } from './zod'
 
 export const forgotPasswordSchema = z.object({
     email: z

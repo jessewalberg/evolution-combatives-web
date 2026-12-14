@@ -241,7 +241,7 @@ checks:
 7. **Privacy signals.** What is sent under Global Privacy Control and Do Not Track is reported, not asserted.
 8. **`/ingest` and `/errors` side by side.** With a stand-in PostHog token in the build, a public page sends its page
    view through `/ingest` to the PostHog stand-in and an error through `/errors` to the Sentry stand-in, and neither
-   carries the other's; the page's policy is the same string with and without a DSN.
+   carries the other's. The page's policy matches with and without a DSN after normalizing the per-response nonce.
 9. **No DSN.** 0 requests, no Sentry chunk, and `/errors` 404.
 
 Then, over everything: no planted value (a member's name, an email, a query, a fragment, a cookie, an id in the path,

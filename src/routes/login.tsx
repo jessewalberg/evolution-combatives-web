@@ -286,7 +286,7 @@ function LoginPage() {
     }, [lockoutTimeRemaining])
 
     return (
-        <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+        <main className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
             {/* Background pattern */}
             <div className="absolute inset-0 bg-background">
                 <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
@@ -384,6 +384,7 @@ function LoginPage() {
                                 rightIcon={
                                     <button
                                         type="button"
+                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                                         onClick={() => setShowPassword(!showPassword)}
                                         className="text-muted-foreground hover:text-foreground transition-colors"
                                         disabled={isLoading || isLocked}
@@ -465,7 +466,7 @@ function LoginPage() {
                     <FooterAnalyticsControl />
                 </div>
             </div>
-        </div>
+        </main>
     )
 }
 

@@ -1,6 +1,6 @@
 /** The reset-password form's validation schema; why it is not in the route file: ./login.ts. */
 
-import { z } from 'zod'
+import { z } from './zod'
 
 export const resetPasswordSchema = z.object({
     password: z

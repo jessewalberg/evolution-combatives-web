@@ -697,7 +697,10 @@ try {
         { loaded, viewed, events: events.length, posthog: posted.map((sent) => sent.url) })
         await context.close()
     }
-    const policy = async () => (await fetch(`${origin}/login`, { keepalive: false })).headers.get('Content-Security-Policy')
+    const policy = async () => {
+        const csp = (await fetch(`${origin}/login`, { keepalive: false })).headers.get('Content-Security-Policy')
+        return csp?.replace(/'nonce-[a-f0-9]{32}'/, "'nonce-RESPONSE'") ?? null
+    }
     const withDsn = await policy()
 
     // ---- 9. no DSN: no Sentry code, no request ----
