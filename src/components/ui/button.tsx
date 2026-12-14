@@ -94,7 +94,7 @@ const buttonVariants = cva(
 
                 // Destructive - Red for dangerous actions
                 destructive: [
-                    'bg-button-destructive text-[rgb(var(--destructive-foreground))] border border-button-destructive',
+                    'bg-error-600 text-[rgb(var(--destructive-foreground))] border border-error-600',
                     'hover:bg-error-700 hover:border-error-700',
                     'hover:shadow-lg hover:-translate-y-0.5',
                     'active:bg-error-800 active:translate-y-0',
