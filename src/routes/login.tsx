@@ -384,7 +384,6 @@ function LoginPage() {
                                 rightIcon={
                                     <button
                                         type="button"
-                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                                         onClick={() => setShowPassword(!showPassword)}
                                         className="text-muted-foreground hover:text-foreground transition-colors"
                                         disabled={isLoading || isLocked}
