@@ -63,7 +63,17 @@ function checkHeaders(headers) {
     return nonce
 }
 
-async function login(page) {
+async function checkPasswordToggle(page, field, label) {
+    const input = page.locator(`input[name="${field}"]`)
+    assert.equal(await input.getAttribute('type'), 'password')
+    for (const [action, type] of [['Show', 'text'], ['Hide', 'password']]) {
+        await page.getByRole('button', { name: `${action} ${label}`, exact: true }).click()
+        assert.equal(await input.getAttribute('type'), type)
+    }
+    await page.getByRole('button', { name: `Show ${label}`, exact: true }).waitFor()
+}
+
+async function checkAuthPage(page, path) {
     // A build with a dummy key exercises the same footer button as production.
     await page.locator('button[data-consent-mode]').waitFor()
     await page.waitForLoadState('networkidle')
@@ -71,19 +81,17 @@ async function login(page) {
         await document.fonts.ready
         await Promise.allSettled(document.getAnimations().map(animation => animation.finished))
     })
-    if (process.env.CSP_CAPTURE && page.context().browser().browserType() === chromium) {
+    if (path === '/login' && process.env.CSP_CAPTURE && page.context().browser().browserType() === chromium) {
         await page.screenshot({ path: process.env.CSP_CAPTURE, fullPage: true })
     }
     await page.evaluate(readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'))
     const findings = await page.evaluate(async () => (await window.axe.run()).violations
         .map(({ id, impact, nodes }) => ({ id, impact, targets: nodes.map(node => node.target) })))
-    assert.deepEqual(findings.filter(v => ['critical', 'serious'].includes(v.impact)), [], 'axe on /login')
-    console.log('axe /login', findings)
+    assert.deepEqual(findings.filter(v => ['critical', 'serious'].includes(v.impact)), [], 'axe on ' + path)
+    console.log('axe', path, findings)
     assert.equal(await page.getByRole('main').count(), 1)
-    for (const [action, type] of [['Show', 'text'], ['Hide', 'password']]) {
-        await page.getByRole('button', { name: action + ' password', exact: true }).click()
-        assert.equal(await page.locator('input[name=password]').getAttribute('type'), type)
-    }
+    await checkPasswordToggle(page, 'password', 'password')
+    if (path === '/sign-up') await checkPasswordToggle(page, 'confirmPassword', 'confirmation password')
 }
 
 async function visit(browser, path, signedIn) {
@@ -128,7 +136,7 @@ async function visit(browser, path, signedIn) {
     ), await response.text())
     assert.ok(scripts.length && scripts.every(value => value === nonce), path + ': rendered script missing or mismatched nonce')
     await page.locator('html[data-hydrated="true"]').waitFor({ state: 'attached' })
-    if (path === '/login') await login(page)
+    if (path === '/login' || path === '/sign-up') await checkAuthPage(page, path)
     if (path === preview) await page.frameLocator('iframe').getByText('Video preview mocked').waitFor()
     if (path === detail) {
         await page.getByRole('button', { name: /Payments/i }).click()
