@@ -46,6 +46,7 @@ const buttonVariants = cva(
     // Base styles - consistent across all variants
     [
         'inline-flex flex-row items-center justify-center gap-2',
+        'whitespace-nowrap [&>svg]:shrink-0',
         'rounded-md text-sm font-semibold',
         'transition-all duration-fast',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2',
@@ -209,6 +210,47 @@ export interface ButtonProps
  * </Button>
  * ```
  */
+/**
+ * Lay icon and element children directly on the Button's horizontal flex row
+ * while keeping text/number runs inside a truncating span and preserving single-element wrappers.
+ */
+function renderButtonContent(children: React.ReactNode): React.ReactNode {
+    const nodes = React.Children.toArray(children)
+    if (nodes.length === 1 && React.isValidElement(nodes[0])) {
+        return <span className="truncate">{nodes[0]}</span>
+    }
+
+    const result: React.ReactNode[] = []
+    let textBuffer: (string | number)[] = []
+
+    const flushText = (key: string) => {
+        if (textBuffer.length === 0) return
+        const hasNonWhitespace = textBuffer.some(
+            part => typeof part === 'number' || part.trim().length > 0
+        )
+        if (hasNonWhitespace) {
+            result.push(
+                <span key={key} className="truncate">
+                    {textBuffer}
+                </span>
+            )
+        }
+        textBuffer = []
+    }
+
+    nodes.forEach((child, index) => {
+        if (typeof child === 'string' || typeof child === 'number') {
+            textBuffer.push(child)
+        } else {
+            flushText(`text-${index}`)
+            result.push(child)
+        }
+    })
+    flushText('text-end')
+
+    return result
+}
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     (
         {
@@ -258,13 +300,13 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
                 {/* Button text */}
                 {buttonText && (
-                    <span className={cn(
-                        'truncate',
-                        // Hide text in icon-only buttons unless loading with loadingText
-                        size === 'icon' && !(loading && loadingText) && 'sr-only'
-                    )}>
-                        {buttonText}
-                    </span>
+                    size === 'icon' && !(loading && loadingText) ? (
+                        <span className="truncate sr-only">
+                            {buttonText}
+                        </span>
+                    ) : (
+                        renderButtonContent(buttonText)
+                    )
                 )}
 
                 {/* Right icon */}

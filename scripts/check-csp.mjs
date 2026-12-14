@@ -1,4 +1,4 @@
-/* global URL, Response, fetch, document, window, DOMParser, performance, requestAnimationFrame, MutationObserver, getComputedStyle, localStorage */
+/* global URL, Response, fetch, document, window, DOMParser, NodeFilter, performance, requestAnimationFrame, MutationObserver, getComputedStyle, localStorage */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { readdirSync } from 'node:fs'
@@ -103,18 +103,229 @@ async function observeAuthPage(page, saved) {
     }, saved)
 }
 
-function relativeLuminance(rgb) {
-    const [r, g, b] = rgb.match(/\d+/g).map(value => {
-        const channel = Number(value) / 255
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-    })
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+function parseColorChannels(color) {
+    const match = color.match(/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/)
+    assert.ok(match, 'unexpected color format: ' + color)
+    return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? 1 : Number(match[4])]
 }
 
-function contrastRatio(foreground, background) {
-    const fg = relativeLuminance(foreground)
-    const bg = relativeLuminance(background)
-    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+function relativeLuminanceFromChannels(r, g, b) {
+    const [rl, gl, bl] = [r, g, b].map(value => {
+        const channel = value / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * rl + 0.7152 * gl + 0.0722 * bl
+}
+
+function relativeLuminance(rgb) {
+    const [r, g, b] = parseColorChannels(rgb)
+    return relativeLuminanceFromChannels(r, g, b)
+}
+
+function contrastRatio(foreground, background, opacity = 1) {
+    const [fr, fg, fb, fa] = parseColorChannels(foreground)
+    const [br, bg, bb] = parseColorChannels(background)
+    const alpha = fa * opacity
+    const lumFg = relativeLuminanceFromChannels(
+        fr * alpha + br * (1 - alpha),
+        fg * alpha + bg * (1 - alpha),
+        fb * alpha + bb * (1 - alpha),
+    )
+    const lumBg = relativeLuminanceFromChannels(br, bg, bb)
+    return (Math.max(lumFg, lumBg) + 0.05) / (Math.min(lumFg, lumBg) + 0.05)
+}
+
+async function checkIconButtons(page, browserName, label, specs) {
+    for (const spec of specs) {
+        const button = page.getByRole('button', { name: spec.name, exact: typeof spec.name === 'string' })
+        await button.waitFor({ state: 'visible' })
+        const metrics = await button.evaluate((el, expectedLabel) => {
+            const icons = [...el.querySelectorAll('svg')].filter(svg => {
+                const r = svg.getBoundingClientRect()
+                return r.width > 0 && r.height > 0
+            })
+            if (icons.length !== 1) return { error: `expected 1 visible svg, found ${icons.length}` }
+            const iconRect = icons[0].getBoundingClientRect()
+
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+            let labelRect = null
+            let soonRect = null
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const text = node.textContent?.trim()
+                if (!text) continue
+                const parent = node.parentElement
+                if (!parent || getComputedStyle(parent).display === 'none') continue
+                const range = document.createRange()
+                range.selectNodeContents(node)
+                const rect = range.getBoundingClientRect()
+                if (rect.width === 0 || rect.height === 0) continue
+                if (text === '(Soon)') soonRect = rect
+                else if (text.includes(expectedLabel)) labelRect = rect
+            }
+            if (!labelRect) return { error: `missing visible label text "${expectedLabel}"` }
+            const toBox = r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, cy: (r.top + r.bottom) / 2 })
+            return {
+                icon: toBox(iconRect),
+                label: toBox(labelRect),
+                soon: soonRect ? toBox(soonRect) : null,
+            }
+        }, spec.label)
+
+        assert.ok(!metrics.error, `${spec.label} (${browserName} ${label}): ${metrics.error}`)
+        const dy = Math.abs(metrics.icon.cy - metrics.label.cy)
+        const iconGap = metrics.label.left - metrics.icon.right
+        assert.ok(dy <= 4, `${spec.label} icon/label vertical delta ${dy.toFixed(2)}px > 4px (${browserName} ${label})`)
+        assert.ok(iconGap >= 0, `${spec.label} icon overlaps label (${iconGap.toFixed(2)}px) (${browserName} ${label})`)
+        if (spec.soon) {
+            assert.ok(metrics.soon, `${spec.label} missing visible (Soon) (${browserName} ${label})`)
+            const soonDy = Math.abs(metrics.soon.cy - metrics.label.cy)
+            const soonGap = metrics.soon.left - metrics.label.right
+            assert.ok(soonDy <= 4, `${spec.label} (Soon) vertical delta ${soonDy.toFixed(2)}px > 4px (${browserName} ${label})`)
+            assert.ok(soonGap >= 4, `${spec.label} (Soon) gap ${soonGap.toFixed(2)}px < 4px (${browserName} ${label})`)
+            console.log('IconButton', browserName, label, spec.label, `dy=${dy.toFixed(1)}`, `gap=${iconGap.toFixed(1)}`, `soonGap=${soonGap.toFixed(1)}`)
+        } else {
+            console.log('IconButton', browserName, label, spec.label, `dy=${dy.toFixed(1)}`, `gap=${iconGap.toFixed(1)}`)
+        }
+    }
+}
+
+async function checkUserPageLayout(page, browserName) {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await checkIconButtons(page, browserName, '1280', [
+        { name: 'Quick Add', label: 'Quick Add' },
+        { name: 'Back to Users', label: 'Back to Users' },
+        { name: /Send Message/, label: 'Send Message', soon: true },
+        { name: /View Analytics/, label: 'View Analytics', soon: true },
+        { name: 'Edit Profile', label: 'Edit Profile' },
+        { name: /Send Direct Message/, label: 'Send Direct Message', soon: true },
+        { name: /View User Analytics/, label: 'View User Analytics', soon: true },
+        { name: 'Impersonate User', label: 'Impersonate User' },
+        { name: 'Suspend Account', label: 'Suspend Account' },
+    ])
+
+    const truncateStyle = await page.getByRole('button', { name: 'Suspend Account', exact: true }).evaluate(el => {
+        const span = el.querySelector('span:last-child')
+        const style = span ? getComputedStyle(span) : null
+        return style ? { overflow: style.overflow, textOverflow: style.textOverflow, whiteSpace: style.whiteSpace } : null
+    })
+    assert.deepEqual(
+        truncateStyle,
+        { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        `Button label span must keep ellipsis truncation (${browserName})`,
+    )
+
+    await page.setViewportSize({ width: 375, height: 844 })
+    await page.waitForFunction(() => {
+        const main = document.querySelector('main')
+        return main && main.getBoundingClientRect().left < 40
+    })
+    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+    await checkIconButtons(page, browserName, '375', [
+        { name: 'Back', label: 'Back' },
+        { name: 'Message', label: 'Message' },
+        { name: 'Analytics', label: 'Analytics' },
+        { name: 'Edit', label: 'Edit' },
+        { name: /Send Direct Message/, label: 'Send Direct Message', soon: true },
+        { name: /View User Analytics/, label: 'View User Analytics', soon: true },
+        { name: 'Impersonate User', label: 'Impersonate User' },
+        { name: 'Suspend Account', label: 'Suspend Account' },
+    ])
+
+    const profileRows = await page.evaluate(() => {
+        const heading = [...document.querySelectorAll('h3')].find(h => h.textContent?.trim() === 'Profile Information')
+        if (!heading) return { error: 'Profile Information heading not found' }
+        const card = heading.parentElement?.parentElement
+        if (!card) return { error: 'Profile Information card not found' }
+        const cardRect = card.getBoundingClientRect()
+        const cardStyle = getComputedStyle(card)
+        const contentRight = cardRect.right - parseFloat(cardStyle.paddingRight) - parseFloat(cardStyle.borderRightWidth)
+        const rowsContainer = card.querySelector('.space-y-3')
+        if (!rowsContainer) return { error: 'Profile Information rows container not found' }
+        const rows = [...rowsContainer.children].map(row => {
+            const [labelEl, valueEl] = row.children
+            const labelRect = labelEl.getBoundingClientRect()
+            const valueRect = valueEl.getBoundingClientRect()
+            return {
+                label: labelEl.textContent?.trim(),
+                value: valueEl.textContent?.trim(),
+                gap: valueRect.left - labelRect.right,
+                valueRight: valueRect.right,
+                contentRight,
+                scrollOverflow: valueEl.scrollWidth - valueEl.clientWidth,
+            }
+        })
+        return { contentRight, rows }
+    })
+
+    assert.ok(!profileRows.error, `Profile Information (${browserName} 375): ${profileRows.error}`)
+    assert.equal(profileRows.rows.length, 6, `expected 6 Profile Information rows (${browserName} 375)`)
+    for (const row of profileRows.rows) {
+        console.log(
+            'ProfileRow',
+            browserName,
+            '375',
+            row.label,
+            `gap=${row.gap.toFixed(1)}`,
+            `right=${row.valueRight.toFixed(1)}/${row.contentRight.toFixed(1)}`,
+            `overflow=${row.scrollOverflow}`,
+        )
+        assert.ok(row.gap >= 4, `Profile row ${row.label} gap ${row.gap.toFixed(2)}px < 4px (${browserName} 375)`)
+        assert.ok(
+            row.valueRight <= row.contentRight + 0.5,
+            `Profile row ${row.label} right ${row.valueRight.toFixed(2)} > card content right ${row.contentRight.toFixed(2)} (${browserName} 375)`,
+        )
+        assert.ok(
+            row.scrollOverflow <= 1,
+            `Profile row ${row.label} horizontal scroll overflow ${row.scrollOverflow}px (${browserName} 375)`,
+        )
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.waitForFunction(() => {
+        const main = document.querySelector('main')
+        return main && main.getBoundingClientRect().left >= 200
+    })
+    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+}
+
+async function checkCancelSubscriptionContrast(page, browserName, saved) {
+    const theme = saved === 'light' ? 'light' : 'dark'
+    await page.getByRole('button', { name: /^Subscription$/i }).click()
+    const button = page.getByRole('button', { name: /Cancel Subscription/i })
+    await button.waitFor({ state: 'visible' })
+    await button.scrollIntoViewIfNeeded()
+
+    let previousLuminance = Infinity
+    for (const state of ['rest', 'hover', 'press']) {
+        if (state === 'hover') await button.hover()
+        if (state === 'press') await page.mouse.down()
+        const [background, color, effectiveOpacity] = await button.evaluate(async el => {
+            await Promise.all(el.getAnimations().map(animation => animation.finished))
+            const desc = [...el.querySelectorAll('div')].find(
+                node => node.textContent?.trim() === 'Cancel at end of current period',
+            )
+            if (!desc) return [null, null, null]
+            let opacity = 1
+            for (let node = desc; node && node !== el.parentElement; node = node.parentElement) {
+                opacity *= Number(getComputedStyle(node).opacity)
+            }
+            return [getComputedStyle(el).backgroundColor, getComputedStyle(desc).color, opacity]
+        })
+        assert.ok(background && color, `Cancel Subscription description missing (${browserName} ${theme})`)
+        assert.match(background, /^rgb\(\d+, \d+, \d+\)$/, `Cancel Subscription ${state} opaque background (${browserName} ${theme})`)
+        const luminance = relativeLuminance(background)
+        const contrast = contrastRatio(color, background, effectiveOpacity)
+        console.log('CancelSubDesc', browserName, theme, state, background, color, `opacity=${effectiveOpacity}`, contrast.toFixed(3))
+        assert.ok(
+            contrast >= 4.5,
+            `Cancel Subscription description ${state} contrast ${contrast.toFixed(3)} < 4.5 (${browserName} ${theme})`,
+        )
+        assert.equal(effectiveOpacity, 1, `Cancel Subscription description ${state} opacity (${browserName} ${theme})`)
+        assert.ok(luminance < previousLuminance, `Cancel Subscription ${state} must be darker than previous state (${browserName} ${theme})`)
+        previousLuminance = luminance
+    }
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
 }
 
 async function checkDestructiveButton(page, browserName, saved) {
@@ -252,8 +463,18 @@ async function visit(browser, path, signedIn, saved = null) {
     await page.locator('html[data-hydrated="true"]').waitFor({ state: 'attached' })
     if (path === '/login' || path === '/sign-up') await checkAuthPage(page, path, saved)
     if (path === preview) await page.frameLocator('iframe').getByText('Video preview mocked').waitFor()
+    if (path === '/users') {
+        await checkIconButtons(page, browser.browserType().name(), '1440', [
+            { name: 'Quick Add', label: 'Quick Add' },
+            { name: 'Invite User', label: 'Invite User' },
+            { name: 'Export All', label: 'Export All' },
+            { name: 'Filters', label: 'Filters' },
+        ])
+    }
     if (path === detail) {
+        if (!saved) await checkUserPageLayout(page, browser.browserType().name())
         await checkDestructiveButton(page, browser.browserType().name(), saved)
+        await checkCancelSubscriptionContrast(page, browser.browserType().name(), saved)
         await page.getByRole('button', { name: /Payments/i }).click()
         await page.getByRole('heading', { name: 'Payment History' }).waitFor()
     }
