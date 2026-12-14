@@ -300,13 +300,13 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
                 {/* Button text */}
                 {buttonText && (
-                    size === 'icon' && !(loading && loadingText) ? (
-                        <span className="truncate sr-only">
-                            {buttonText}
-                        </span>
-                    ) : (
-                        renderButtonContent(buttonText)
-                    )
+                    <span className={cn(
+                        'truncate',
+                        // Hide text in icon-only buttons unless loading with loadingText
+                        size === 'icon' && !(loading && loadingText) && 'sr-only'
+                    )}>
+                        {buttonText}
+                    </span>
                 )}
 
                 {/* Right icon */}
