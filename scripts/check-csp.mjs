@@ -1,7 +1,7 @@
-/* global URL, Response, fetch, document, window, DOMParser, performance, requestAnimationFrame */
+/* global URL, Response, fetch, document, window, DOMParser, performance, requestAnimationFrame, MutationObserver, getComputedStyle, localStorage */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { chromium, webkit } from '@playwright/test'
@@ -73,37 +73,98 @@ async function checkPasswordToggle(page, field, label) {
     await page.getByRole('button', { name: `Show ${label}`, exact: true }).waitFor()
 }
 
-async function checkAuthPage(page, path) {
-    // A build with a dummy key exercises the same footer button as production.
-    await page.locator('button[data-consent-mode]').waitFor()
-    await page.waitForLoadState('networkidle')
-    await page.evaluate(async () => {
-        await document.fonts.ready
-        // Hydration switches the theme and the text colours fade for 0.2 s. Waiting on one list of running fades can
-        // end before the fades do (a fade restarted by the next frame settles as cancelled), and under load axe then
-        // measured the Forgot password link mid-fade at 2.53:1 (#78's review). Measure only once two frames in a row
-        // have nothing running.
-        const deadline = performance.now() + 5000
-        for (let quiet = 0; quiet < 2;) {
-            await new Promise(resolve => requestAnimationFrame(resolve))
-            quiet = document.getAnimations().length ? 0 : quiet + 1
-            if (performance.now() > deadline) throw new Error('animations still running after 5 s')
+async function observeAuthPage(page, saved) {
+    await page.addInitScript({ path: require.resolve('axe-core/axe.min.js') })
+    await page.addInitScript(preference => {
+        if (preference) localStorage.setItem('evolution-combatives-theme', preference)
+        // Start axe in the hydration mutation's microtask, even if Playwright is still checking headers.
+        const observer = new MutationObserver(() => {
+            if (!document.documentElement?.dataset.hydrated) return
+            observer.disconnect()
+            window.audit = window.axe.run().then(({ violations }) => violations.map(({ id, impact, nodes }) =>
+                ({ id, impact, targets: nodes.map(node => node.target) })))
+        })
+        observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['data-hydrated'] })
+        if (window.location.pathname !== '/login') return
+        window.framesChecked = new Promise(resolve => {
+            const samples = []
+            let hydrated
+            function sample() {
+                const link = document.querySelector('a[href="/forgot-password"]')
+                if (link && getComputedStyle(document.body).getPropertyValue('--foreground')) {
+                    samples.push(getComputedStyle(link).color)
+                }
+                if (document.documentElement?.dataset.hydrated) hydrated ??= performance.now()
+                if (hydrated !== undefined && performance.now() - hydrated >= 350) resolve(samples)
+                else requestAnimationFrame(sample)
+            }
+            requestAnimationFrame(sample)
+        })
+    }, saved)
+}
+
+async function checkSignIn(page, saved) {
+    const expected = saved === 'light' ? 'rgb(15, 23, 42)' : 'rgb(248, 250, 252)'
+    const samples = await page.evaluate(() => window.framesChecked)
+    console.log('Forgot password', saved || 'default', samples.length, 'frames', [...new Set(samples)])
+    assert.ok(samples.length >= 2 && samples.every(color => color === expected), 'unexpected first-frame colour')
+
+    const button = page.getByRole('button', { name: 'Sign In', exact: true })
+    const backgrounds = new Set()
+    for (const state of ['rest', 'hover', 'press', 'disabled']) {
+        if (state === 'hover') await button.hover()
+        if (state === 'press') await page.mouse.down()
+        if (state === 'disabled') {
+            await page.mouse.move(0, 0)
+            await page.mouse.up()
+            await button.evaluate(el => { el.disabled = true })
         }
-    })
-    if (path === '/login' && process.env.CSP_CAPTURE && page.context().browser().browserType() === chromium) {
-        await page.screenshot({ path: process.env.CSP_CAPTURE, fullPage: true })
+        const [background, label, opacity] = await button.evaluate(async el => {
+            await Promise.all(el.getAnimations().map(animation => animation.finished))
+            const style = getComputedStyle(el)
+            return [style.backgroundColor, getComputedStyle(el.querySelector('span:last-child')).color, style.opacity]
+        })
+        assert.equal(label, 'rgb(255, 255, 255)')
+        assert.equal(opacity, '1')
+        assert.match(background, /^rgb\(\d+, \d+, \d+\)$/)
+        const [r, g, b] = background.match(/\d+/g).map(value => {
+            const channel = Number(value) / 255
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+        })
+        const contrast = 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+        console.log('Sign In', state, background, contrast.toFixed(3))
+        assert.ok(contrast >= 4.5, state + ' contrast')
+        assert.ok(!backgrounds.has(background), state + ' repeats ' + background)
+        backgrounds.add(background)
     }
-    await page.evaluate(readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'))
-    const findings = await page.evaluate(async () => (await window.axe.run()).violations
-        .map(({ id, impact, nodes }) => ({ id, impact, targets: nodes.map(node => node.target) })))
+    await button.evaluate(el => { el.disabled = false })
+    await page.evaluate(() => {
+        document.body.addEventListener('transitionend', event => {
+            if (event.target === document.body && event.propertyName === 'color') window.switched = event.elapsedTime
+        })
+    })
+    await page.getByRole('button', { name: /Switch to .* mode/ }).click()
+    await page.waitForFunction(() => window.switched !== undefined)
+    assert.equal(await page.evaluate(() => window.switched), 0.2)
+}
+
+async function checkAuthPage(page, path, saved) {
+    const findings = await page.evaluate(() => window.audit)
     assert.deepEqual(findings.filter(v => ['critical', 'serious'].includes(v.impact)), [], 'axe on ' + path)
     console.log('axe', path, findings)
+    await page.locator('button[data-consent-mode]').waitFor()
+    if (path === '/login') {
+        if (!saved && process.env.CSP_CAPTURE && page.context().browser().browserType() === chromium) {
+            await page.screenshot({ path: process.env.CSP_CAPTURE, fullPage: true })
+        }
+        await checkSignIn(page, saved)
+    }
     assert.equal(await page.getByRole('main').count(), 1)
     await checkPasswordToggle(page, 'password', 'password')
     if (path === '/sign-up') await checkPasswordToggle(page, 'confirmPassword', 'confirmation password')
 }
 
-async function visit(browser, path, signedIn) {
+async function visit(browser, path, signedIn, saved = null) {
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } })
     page.setDefaultTimeout(12000)
     const errors = []
@@ -135,6 +196,7 @@ async function visit(browser, path, signedIn) {
         return route.fulfill({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) })
     })
     await installVisualMocks(page)
+    if (path === '/login' || path === '/sign-up') await observeAuthPage(page, saved)
     const response = await page.goto(origin + path, { waitUntil: 'domcontentloaded', timeout: 30000 })
     assert.equal(response.status(), 200, path)
     assert.equal(response.url(), origin + path)
@@ -145,7 +207,7 @@ async function visit(browser, path, signedIn) {
     ), await response.text())
     assert.ok(scripts.length && scripts.every(value => value === nonce), path + ': rendered script missing or mismatched nonce')
     await page.locator('html[data-hydrated="true"]').waitFor({ state: 'attached' })
-    if (path === '/login' || path === '/sign-up') await checkAuthPage(page, path)
+    if (path === '/login' || path === '/sign-up') await checkAuthPage(page, path, saved)
     if (path === preview) await page.frameLocator('iframe').getByText('Video preview mocked').waitFor()
     if (path === detail) {
         await page.getByRole('button', { name: /Payments/i }).click()
@@ -179,6 +241,7 @@ try {
         const browser = await engine.launch()
         try {
             for (const path of [...publicPages, ...adminPages]) await visit(browser, path, adminPages.includes(path))
+            await visit(browser, '/login', false, 'light')
         } finally {
             await browser.close()
         }

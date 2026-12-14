@@ -6,6 +6,17 @@
    typography from src/theme/*) and the tailwindcss-animate plugin. */
 @config '../../tailwind.config.ts';
 
+/* Button-only tokens keep state utilities in the same cascade layer as their base colours. */
+@theme inline {
+  --color-button-primary: rgb(var(--primary-action));
+  --color-button-secondary: rgb(var(--secondary));
+  --color-button-destructive: rgb(var(--destructive));
+  --color-button-accent: rgb(var(--accent));
+  --color-button-accent-foreground: rgb(var(--accent-foreground));
+  --color-button-muted: rgb(var(--muted));
+  --color-button-muted-foreground: rgb(var(--muted-foreground));
+}
+
 /* Evolution Combatives Global Styles */
 :root {
   /* CSS Variables for theme switching - Light mode default */

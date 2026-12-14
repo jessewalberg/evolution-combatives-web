@@ -58,47 +58,47 @@ const buttonVariants = cva(
             variant: {
                 // Primary - Main brand blue for primary actions
                 primary: [
-                    'bg-primary text-primary-foreground border border-primary',
-                    'hover:bg-primary/90 hover:border-primary/90',
+                    'bg-button-primary text-primary-foreground border border-primary',
+                    'hover:bg-primary-700 hover:border-primary-700',
                     'hover:shadow-lg hover:-translate-y-0.5',
-                    'active:bg-primary/80 active:translate-y-0',
-                    'disabled:bg-muted disabled:border-muted disabled:text-muted-foreground'
+                    'active:bg-primary-800 active:translate-y-0',
+                    'disabled:bg-neutral-600 disabled:border-neutral-600 disabled:opacity-100'
                 ],
 
                 // Secondary - Neutral gray for secondary actions
                 secondary: [
-                    'bg-secondary text-secondary-foreground border border-secondary',
-                    'hover:bg-secondary/90 hover:border-secondary/90',
+                    'bg-button-secondary text-[rgb(var(--secondary-foreground))] border border-button-secondary',
+                    'hover:bg-button-secondary/90 hover:border-button-secondary/90',
                     'hover:shadow-lg hover:-translate-y-0.5',
-                    'active:bg-secondary/80 active:translate-y-0',
-                    'disabled:bg-muted disabled:border-muted disabled:text-muted-foreground'
+                    'active:bg-button-secondary/80 active:translate-y-0',
+                    'disabled:bg-button-muted disabled:border-button-muted disabled:text-button-muted-foreground'
                 ],
 
                 // Outline - Border only with hover fill
                 outline: [
-                    'bg-transparent text-foreground border border-border',
-                    'hover:bg-accent hover:text-accent-foreground hover:border-border',
+                    'bg-transparent text-[rgb(var(--foreground))] border border-border',
+                    'hover:bg-button-accent hover:text-button-accent-foreground hover:border-border',
                     'hover:shadow-sm hover:-translate-y-0.5',
-                    'active:bg-accent/80 active:translate-y-0',
-                    'disabled:text-muted-foreground disabled:border-muted'
+                    'active:bg-button-accent/80 active:translate-y-0',
+                    'disabled:text-button-muted-foreground disabled:border-button-muted'
                 ],
 
                 // Ghost - Minimal styling with hover background
                 ghost: [
-                    'bg-transparent text-foreground border border-transparent',
-                    'hover:bg-accent hover:text-accent-foreground',
+                    'bg-transparent text-[rgb(var(--foreground))] border border-transparent',
+                    'hover:bg-button-accent hover:text-button-accent-foreground',
                     'hover:shadow-sm',
-                    'active:bg-accent/80',
-                    'disabled:text-muted-foreground'
+                    'active:bg-button-accent/80',
+                    'disabled:text-button-muted-foreground'
                 ],
 
                 // Destructive - Red for dangerous actions
                 destructive: [
-                    'bg-destructive text-destructive-foreground border border-destructive',
-                    'hover:bg-destructive/90 hover:border-destructive/90',
+                    'bg-button-destructive text-[rgb(var(--destructive-foreground))] border border-button-destructive',
+                    'hover:bg-button-destructive/90 hover:border-button-destructive/90',
                     'hover:shadow-lg hover:-translate-y-0.5',
-                    'active:bg-destructive/80 active:translate-y-0',
-                    'disabled:bg-muted disabled:border-muted disabled:text-muted-foreground'
+                    'active:bg-button-destructive/80 active:translate-y-0',
+                    'disabled:bg-button-muted disabled:border-button-muted disabled:text-button-muted-foreground'
                 ],
 
                 // Success - Green for positive actions
@@ -280,4 +280,4 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
 Button.displayName = 'Button'
 
-export { Button, buttonVariants } 
+export { Button, buttonVariants }
