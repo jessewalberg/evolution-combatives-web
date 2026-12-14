@@ -232,16 +232,19 @@ Runs of text or number children still wrap in `<span class="truncate">` so long 
 truncation, while single-element block content keeps its wrapper and `size="icon"` keeps `sr-only`.
 Profile Information rows on the admin user page use `flex items-start justify-between gap-4` with
 `shrink-0` labels and `min-w-0 text-right wrap-break-word` values so long unbroken values (such as
-email addresses) wrap inside the card at 375 px. Horizontal button rows (such as the Analytics
-action bar and the Q&A Post Answer footer) use `flex-wrap` with a gap so wider inline icon buttons
-stay inside 375 px and 390 px mobile viewports without horizontal scroll or colliding controls.
+email addresses) wrap inside the card at 375 px. Horizontal button rows (such as the admin user header, Analytics action bar and Q&A Post Answer
+footer) use `flex-wrap` with a gap so wider inline icon buttons wrap instead of overflowing
+horizontally or colliding at phone and laptop widths (375, 390, 1024 and 1200 px) while staying
+on one row where space permits (1280 and 1440 px).
 
 Run `bun run check:csp` with the [security headers build](#security-headers) for first frames,
 axe at hydration, Sign In and destructive Button contrast (including Cancel Subscription's
 description in both themes), Button icon-and-label row alignment and `(Soon)` spacing at 1280 px
 and 375 px, Profile Information card fit at 375 px, Q&A Post Answer spacing, and zero horizontal
-overflow (`scrollWidth <= innerWidth`) at 375 px and 390 px on every visited page in Chromium and
-WebKit.
+overflow (`scrollWidth <= innerWidth`) at 375, 390, 1024 and 1200 px on every visited page (plus
+1280 and 1440 px and `Edit Profile` viewport fit on the user detail Overview tab; the user detail
+page's 1024 px document check excludes the pre-existing tab-strip `<nav>` overflow while still
+checking `Edit Profile` and all non-tab-strip elements) in Chromium and WebKit.
 
 Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
 MDN on [prefers-color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-color-scheme)
