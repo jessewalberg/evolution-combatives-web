@@ -1,4 +1,4 @@
-/* global URL, Response, fetch, document, window, DOMParser */
+/* global URL, Response, fetch, document, window, DOMParser, performance, requestAnimationFrame */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -79,7 +79,16 @@ async function checkAuthPage(page, path) {
     await page.waitForLoadState('networkidle')
     await page.evaluate(async () => {
         await document.fonts.ready
-        await Promise.allSettled(document.getAnimations().map(animation => animation.finished))
+        // Hydration switches the theme and the text colours fade for 0.2 s. Waiting on one list of running fades can
+        // end before the fades do (a fade restarted by the next frame settles as cancelled), and under load axe then
+        // measured the Forgot password link mid-fade at 2.53:1 (#78's review). Measure only once two frames in a row
+        // have nothing running.
+        const deadline = performance.now() + 5000
+        for (let quiet = 0; quiet < 2;) {
+            await new Promise(resolve => requestAnimationFrame(resolve))
+            quiet = document.getAnimations().length ? 0 : quiet + 1
+            if (performance.now() > deadline) throw new Error('animations still running after 5 s')
+        }
     })
     if (path === '/login' && process.env.CSP_CAPTURE && page.context().browser().browserType() === chromium) {
         await page.screenshot({ path: process.env.CSP_CAPTURE, fullPage: true })
