@@ -333,15 +333,15 @@ let routerSource = routerFile ? readFileSync(routerFile, 'utf8') : ''
 const handlerAt = routerSource.lastIndexOf('async function ', routerSource.indexOf('"x-commit-sha"'))
 const bodyAt = routerSource.indexOf('{', routerSource.indexOf(')', handlerAt)) + 1
 // The Worker entry's boundary call: in index.js or, with newer Vite, an assets/worker-entry chunk.
-const ENTRY_CALL = /return serve\(request, async \(\) => ([\w$]+\.fetch\(request, opts\))\)/
+const ENTRY_CALL = /return serve\(request, async \(\) => \{/
 const indexFile = readdirSync(faultDist, { recursive: true }).filter((f) => f.endsWith('.js'))
     .map((f) => resolve(faultDist, f)).find((f) => ENTRY_CALL.test(readFileSync(f, 'utf8'))) ?? resolve(faultDist, 'index.js')
 const indexSource = readFileSync(indexFile, 'utf8')
 const entryFault = indexSource.replace(ENTRY_CALL,
-    (_, call) => `return serve(request, async () => { const q = new URL(request.url).searchParams
+    opening => `${opening} const q = new URL(request.url).searchParams
         if (q.has('faultEntry')) throw new TypeError(${JSON.stringify(TEXT)}, { cause: new RangeError(${JSON.stringify(TEXT)}) })
         if (q.has('faultEntryGetter')) { const e = new Error(${JSON.stringify(TEXT)}); Object.defineProperty(e, 'name', { get() { throw new Error(${JSON.stringify(TEXT)}) } }); throw e }
-        return ${call} })`)
+        `)
 // The Stripe price check's catch in the request middleware (src/start.ts): a throw there carrying the text.
 const STRIPE_CALL = 'assertStripePriceIdsConfigured(new URL(request.url).hostname);'
 const startFile = readdirSync(resolve(faultDist, 'assets')).map((f) => resolve(faultDist, 'assets', f))

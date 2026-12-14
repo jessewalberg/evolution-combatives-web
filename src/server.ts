@@ -16,7 +16,18 @@ quietErrorText()
 
 const entry = createServerEntry({
     fetch(request, opts) {
-        return serve(request, async () => handler.fetch(request, opts))
+        return serve(request, async () => {
+            const url = new URL(request.url)
+            if (url.protocol === 'http:' && (
+                url.hostname === 'evolutioncombatives.com' ||
+                url.hostname === 'www.evolutioncombatives.com' ||
+                url.hostname.endsWith('.workers.dev')
+            )) {
+                url.protocol = 'https:'
+                return new Response(null, { status: 308, headers: { Location: url.href } })
+            }
+            return handler.fetch(request, opts)
+        })
     },
 })
 
