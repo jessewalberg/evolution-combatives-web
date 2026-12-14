@@ -8,6 +8,7 @@
  */
 
 import { createMiddleware, createStart } from '@tanstack/react-start'
+import { withNonce } from './server/nonce'
 import { createMiddlewareClient } from './lib/supabase'
 import { csrfProtection } from './lib/csrf-protection'
 import { checkRateLimit, getClientIP, rateLimitResponse } from './lib/rate-limit'
@@ -64,9 +65,9 @@ const ROUTE_CONFIG = {
 const SESSION_TIMEOUT_MS = 24 * 60 * 60 * 1000 // 24 hours
 const ACTIVITY_WRITE_THROTTLE_MS = 5 * 60 * 1000 // skip last_activity_at writes fresher than this
 
-const CSP = [
+const pagePolicy = (nonce: string) => [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net",
+    `script-src 'self' 'nonce-${nonce}'`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: https: blob:",
@@ -173,16 +174,19 @@ export function replaceHtmlApiFallback<T>(result: T): T | Response {
  */
 const securityHeadersMiddleware = createMiddleware({ type: 'request' }).server(
     async ({ request, next }) => {
-        const result = await next()
+        const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+            byte.toString(16).padStart(2, '0')
+        ).join('')
+        const result = await withNonce(nonce, () => next())
         const response = resultResponse(result)
 
         if (response) {
             response.headers.set('X-Frame-Options', 'DENY')
             response.headers.set('X-Content-Type-Options', 'nosniff')
             response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
-            response.headers.set('X-XSS-Protection', '1; mode=block')
-
-            response.headers.set('Content-Security-Policy', CSP)
+            response.headers.set('Permissions-Policy',
+                'camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()')
+            response.headers.set('Content-Security-Policy', pagePolicy(nonce))
 
             if (isSecureRequest(request)) {
                 response.headers.set(

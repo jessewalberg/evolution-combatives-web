@@ -7,7 +7,7 @@
  * module shared by several pages becomes a chunk of its own, one more request before the form works.
  */
 
-import { z } from 'zod'
+import { z } from './zod'
 
 export const loginSchema = z.object({
     email: z

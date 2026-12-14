@@ -414,7 +414,8 @@ The Worker sends `script-src 'self' 'nonce-<random>'`. Same-origin modules can l
 scripts need this response's nonce. The request middleware draws 128 random bits and carries
 them in AsyncLocalStorage. TanStack Router's `ssr.nonce` covers the rendered scripts, including
 router state and hydration. No inline exception, string evaluation, jsDelivr or trust
-delegation (`strict-dynamic`) is needed. The separate style policy is unchanged.
+delegation (`strict-dynamic`) is needed. Form schemas use [Zod's jitless setting](https://github.com/colinhacks/zod#readme)
+to avoid its runtime compilation probe. The separate style policy is unchanged.
 
 `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()`
 disables unused APIs. Uploads use a file picker and payment history reads records. No page uses

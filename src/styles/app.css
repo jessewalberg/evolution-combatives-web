@@ -16,6 +16,8 @@
   --popover: 255 255 255;
   --popover-foreground: 15 23 42;
   --primary: 37 130 246;
+  /* White labels on primary actions need 4.5:1 in both themes. */
+  --primary-action: 33 116 224;
   --primary-foreground: 255 255 255;
   --secondary: 241 245 249;
   --secondary-foreground: 15 23 42;
@@ -133,6 +135,10 @@ body {
   background-color: rgb(var(--primary));
 }
 
+.bg-primary.text-primary-foreground {
+  background-color: rgb(var(--primary-action));
+}
+
 .bg-secondary {
   background-color: rgb(var(--secondary));
 }
@@ -205,7 +211,7 @@ p, span, div {
 
 /* Ensure buttons have proper contrast */
 button:not([class*="bg-"]) {
-  background-color: rgb(var(--primary));
+  background-color: rgb(var(--primary-action));
   color: rgb(var(--primary-foreground));
 }
 
@@ -223,4 +229,4 @@ button:not([class*="bg-"]) {
   border: 2px solid red !important;
   background: yellow !important;
   color: black !important;
-} 
+}

@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 import { createRouter } from '@tanstack/react-router'
+import { createIsomorphicFn } from '@tanstack/react-start'
+import { currentNonce } from './server/nonce'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { routeTree } from './routeTree.gen'
 import { createQueryClient } from './lib/query-client'
@@ -8,11 +10,17 @@ import { NotFound } from './components/router/NotFound'
 import { guardRouteErrors } from './lib/visitor-error'
 import { reportCaughtError } from './lib/browser-errors'
 
+// Router applies this to <Scripts> and streaming state, then reads its nonce meta tag on hydration.
+const nonce = createIsomorphicFn()
+    .server(() => currentNonce())
+    .client(() => undefined)
+
 export function getRouter() {
     const queryClient = createQueryClient()
 
     const router = createRouter({
         routeTree,
+        ssr: { nonce: nonce() },
         context: {
             queryClient,
         },
