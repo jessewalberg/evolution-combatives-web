@@ -648,8 +648,8 @@ function UserProfilePage() {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-4">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                     <Button
                         variant="ghost"
                         onClick={() => navigate({ to: '/users' as never })}
@@ -668,7 +668,7 @@ function UserProfilePage() {
                         </p>
                     </div>
                 </div>
-                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 sm:gap-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
                     {canSendMessages && (
                         <Button
                             variant="outline"
