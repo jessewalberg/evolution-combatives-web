@@ -268,7 +268,6 @@ function SignUpPage() {
                                 rightIcon={
                                     <button
                                         type="button"
-                                        aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
                                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                                         className="text-muted-foreground hover:text-foreground transition-colors"
                                         disabled={isLoading}
