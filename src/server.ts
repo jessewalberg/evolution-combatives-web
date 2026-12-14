@@ -18,7 +18,7 @@ const entry = createServerEntry({
     fetch(request, opts) {
         return serve(request, async () => {
             const url = new URL(request.url)
-            if (url.protocol === 'http:' && (
+            if (url.protocol !== 'http:' && (
                 url.hostname === 'evolutioncombatives.com' ||
                 url.hostname === 'www.evolutioncombatives.com' ||
                 url.hostname.endsWith('.workers.dev')
