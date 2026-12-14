@@ -202,7 +202,7 @@ Key UI features:
 - Accessible form controls
 - Professional data visualization
 
-### First paint and Button colours (PROD-2834, PROD-2835)
+### First paint and Button colours (PROD-2834, PROD-2835, PROD-2847)
 
 The root document sends `<html class="dark" data-theme="dark">`. Before the stylesheet and
 body, a nonce-bearing script selects light for a saved light preference or a saved system
@@ -213,10 +213,13 @@ The hand-written background classes in `src/styles/app.css` don't register Tailw
 The Button uses its own `@theme inline` colours so variants compile without changing other
 components. Primary uses opaque action blue, deeper blues for hover and press, and opaque
 slate when disabled. An opacity modifier would blend with the surface and could make white
-text fail 4.5:1 on light cards. Destructive keeps its red at rest and uses the theme's opaque
-`error-600` and `error-700` for hover and press, so its light label stays above 4.5:1 there.
-Secondary, outline and ghost use complete RGB colours for their state utilities. Run `bun run check:csp` with the [security headers build](#security-headers) for first
-frames, axe at hydration and Sign In contrast in Chromium and WebKit.
+text fail 4.5:1 on light cards. Destructive uses the theme's opaque `error-600` (`#dc2626`,
+4.62:1 against `--destructive-foreground` `#f8fafc`) at rest, `error-700` (`#b91c1c`, 6.18:1)
+on hover and `error-800` (`#991b1b`, 7.94:1) on press—scoped to the Button without changing
+`--destructive`—so every active state meets [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+(4.5:1 minimum for normal text, read 2026-12-14). Secondary, outline and ghost use complete RGB
+colours for their state utilities. Run `bun run check:csp` with the [security headers build](#security-headers) for first
+frames, axe at hydration, and Sign In and destructive Button contrast in Chromium and WebKit.
 
 Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
 MDN on [prefers-color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-color-scheme)

@@ -103,6 +103,52 @@ async function observeAuthPage(page, saved) {
     }, saved)
 }
 
+function relativeLuminance(rgb) {
+    const [r, g, b] = rgb.match(/\d+/g).map(value => {
+        const channel = Number(value) / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrastRatio(foreground, background) {
+    const fg = relativeLuminance(foreground)
+    const bg = relativeLuminance(background)
+    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+}
+
+async function checkDestructiveButton(page, browserName, saved) {
+    const theme = saved === 'light' ? 'light' : 'dark'
+    const activeTheme = await page.evaluate(() => document.documentElement.dataset.theme)
+    assert.equal(activeTheme, theme, `destructive theme mismatch (${browserName} ${theme})`)
+
+    const button = page.getByRole('button', { name: 'Suspend Account', exact: true })
+    await button.waitFor({ state: 'visible' })
+    await button.scrollIntoViewIfNeeded()
+
+    let previousLuminance = Infinity
+    for (const state of ['rest', 'hover', 'press']) {
+        if (state === 'hover') await button.hover()
+        if (state === 'press') await page.mouse.down()
+        const [background, label, opacity] = await button.evaluate(async el => {
+            await Promise.all(el.getAnimations().map(animation => animation.finished))
+            const style = getComputedStyle(el)
+            return [style.backgroundColor, getComputedStyle(el.querySelector('span:last-child')).color, style.opacity]
+        })
+        assert.equal(label, 'rgb(248, 250, 252)', `destructive ${state} label (${browserName} ${theme})`)
+        assert.equal(opacity, '1', `destructive ${state} opacity (${browserName} ${theme})`)
+        assert.match(background, /^rgb\(\d+, \d+, \d+\)$/, `destructive ${state} opaque background (${browserName} ${theme})`)
+        const luminance = relativeLuminance(background)
+        const contrast = contrastRatio(label, background)
+        console.log('Destructive', browserName, theme, state, background, label, contrast.toFixed(3))
+        assert.ok(contrast >= 4.5, `destructive ${state} contrast ${contrast.toFixed(3)} < 4.5 (${browserName} ${theme})`)
+        assert.ok(luminance < previousLuminance, `destructive ${state} must be darker than previous state (${browserName} ${theme})`)
+        previousLuminance = luminance
+    }
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+}
+
 async function checkSignIn(page, saved) {
     const expected = saved === 'light' ? 'rgb(15, 23, 42)' : 'rgb(248, 250, 252)'
     const samples = await page.evaluate(() => window.framesChecked)
@@ -127,11 +173,7 @@ async function checkSignIn(page, saved) {
         assert.equal(label, 'rgb(255, 255, 255)')
         assert.equal(opacity, '1')
         assert.match(background, /^rgb\(\d+, \d+, \d+\)$/)
-        const [r, g, b] = background.match(/\d+/g).map(value => {
-            const channel = Number(value) / 255
-            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-        })
-        const contrast = 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+        const contrast = contrastRatio(label, background)
         console.log('Sign In', state, background, contrast.toFixed(3))
         assert.ok(contrast >= 4.5, state + ' contrast')
         assert.ok(!backgrounds.has(background), state + ' repeats ' + background)
@@ -197,6 +239,7 @@ async function visit(browser, path, signedIn, saved = null) {
     })
     await installVisualMocks(page)
     if (path === '/login' || path === '/sign-up') await observeAuthPage(page, saved)
+    else if (saved) await page.addInitScript(preference => localStorage.setItem('evolution-combatives-theme', preference), saved)
     const response = await page.goto(origin + path, { waitUntil: 'domcontentloaded', timeout: 30000 })
     assert.equal(response.status(), 200, path)
     assert.equal(response.url(), origin + path)
@@ -210,6 +253,7 @@ async function visit(browser, path, signedIn, saved = null) {
     if (path === '/login' || path === '/sign-up') await checkAuthPage(page, path, saved)
     if (path === preview) await page.frameLocator('iframe').getByText('Video preview mocked').waitFor()
     if (path === detail) {
+        await checkDestructiveButton(page, browser.browserType().name(), saved)
         await page.getByRole('button', { name: /Payments/i }).click()
         await page.getByRole('heading', { name: 'Payment History' }).waitFor()
     }
@@ -242,6 +286,7 @@ try {
         try {
             for (const path of [...publicPages, ...adminPages]) await visit(browser, path, adminPages.includes(path))
             await visit(browser, '/login', false, 'light')
+            await visit(browser, detail, true, 'light')
         } finally {
             await browser.close()
         }

@@ -10,7 +10,6 @@
 @theme inline {
   --color-button-primary: rgb(var(--primary-action));
   --color-button-secondary: rgb(var(--secondary));
-  --color-button-destructive: rgb(var(--destructive));
   --color-button-accent: rgb(var(--accent));
   --color-button-accent-foreground: rgb(var(--accent-foreground));
   --color-button-muted: rgb(var(--muted));
