@@ -441,7 +441,7 @@ function AnalyticsPage() {
                     </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-3">
                     {/* Time Range Selector */}
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
