@@ -1130,7 +1130,7 @@ function UserProfilePage() {
                                     >
                                         <div className="text-left">
                                             <div className="font-medium">{action.label}</div>
-                                            <div className="text-sm font-normal text-current">{action.description}</div>
+                                            <div className="text-sm opacity-75">{action.description}</div>
                                         </div>
                                     </Button>
                                 ))}
