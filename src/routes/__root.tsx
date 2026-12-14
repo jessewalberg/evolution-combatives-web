@@ -80,7 +80,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                 </ThemeProvider>
                 <TanStackRouterDevtools position="bottom-right" />
                 <BrowserErrors config={errors} />
-                <script>{'void 0'}</script>
                 <Scripts />
             </body>
         </html>
