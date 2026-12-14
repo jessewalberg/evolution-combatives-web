@@ -213,8 +213,9 @@ The hand-written background classes in `src/styles/app.css` don't register Tailw
 The Button uses its own `@theme inline` colours so variants compile without changing other
 components. Primary uses opaque action blue, deeper blues for hover and press, and opaque
 slate when disabled. An opacity modifier would blend with the surface and could make white
-text fail 4.5:1 on light cards. Secondary, destructive, outline and ghost use complete RGB
-colours for their state utilities. Run `bun run check:csp` with the [security headers build](#security-headers) for first
+text fail 4.5:1 on light cards. Destructive keeps its red at rest and uses the theme's opaque
+`error-600` and `error-700` for hover and press, so its light label stays above 4.5:1 there.
+Secondary, outline and ghost use complete RGB colours for their state utilities. Run `bun run check:csp` with the [security headers build](#security-headers) for first
 frames, axe at hydration and Sign In contrast in Chromium and WebKit.
 
 Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
