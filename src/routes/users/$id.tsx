@@ -629,7 +629,7 @@ function UserProfilePage() {
                     <h1 className="text-2xl font-bold text-white mb-2">User Not Found</h1>
                     <p className="text-neutral-400 mb-4">The requested user profile could not be found.</p>
                     <Button onClick={() => navigate({ to: '/users' as never })}>
-                        <ArrowLeftIcon className="h-4 w-4 mr-2" />
+                        <ArrowLeftIcon className="h-4 w-4" />
                         Back to Users
                     </Button>
                 </div>
@@ -648,8 +648,8 @@ function UserProfilePage() {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
                     <Button
                         variant="ghost"
                         onClick={() => navigate({ to: '/users' as never })}
@@ -668,7 +668,7 @@ function UserProfilePage() {
                         </p>
                     </div>
                 </div>
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 sm:gap-3">
                     {canSendMessages && (
                         <Button
                             variant="outline"
@@ -676,7 +676,7 @@ function UserProfilePage() {
                             className="w-full sm:w-auto opacity-75 hover:opacity-100"
                             title="Coming Soon - Direct messaging functionality"
                         >
-                            <EnvelopeIcon className="h-4 w-4 mr-2" />
+                            <EnvelopeIcon className="h-4 w-4" />
                             <span className="sm:hidden">Message</span>
                             <span className="hidden sm:inline">Send Message</span>
                             <span className="ml-1 text-xs text-neutral-400 hidden lg:inline">(Soon)</span>
@@ -689,7 +689,7 @@ function UserProfilePage() {
                             className="w-full sm:w-auto opacity-75 hover:opacity-100"
                             title="Coming Soon - Individual user analytics"
                         >
-                            <ChartBarIcon className="h-4 w-4 mr-2" />
+                            <ChartBarIcon className="h-4 w-4" />
                             <span className="sm:hidden">Analytics</span>
                             <span className="hidden sm:inline">View Analytics</span>
                             <span className="ml-1 text-xs text-neutral-400 hidden lg:inline">(Soon)</span>
@@ -701,7 +701,7 @@ function UserProfilePage() {
                             disabled={updateUserMutation.isPending}
                             className="w-full sm:w-auto"
                         >
-                            <PencilIcon className="h-4 w-4 mr-2" />
+                            <PencilIcon className="h-4 w-4" />
                             <span className="sm:hidden">{isEditing ? 'Cancel' : 'Edit'}</span>
                             <span className="hidden sm:inline">{isEditing ? 'Cancel Edit' : 'Edit Profile'}</span>
                         </Button>
@@ -927,31 +927,31 @@ function UserProfilePage() {
                             </div>
                         ) : (
                             <div className="space-y-3">
-                                <div className="flex justify-between">
-                                    <span className="text-neutral-400">Email:</span>
-                                    <span className="text-white">{userData.email}</span>
+                                <div className="flex items-start justify-between gap-4">
+                                    <span className="text-neutral-400 shrink-0">Email:</span>
+                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.email}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-neutral-400">Badge Number:</span>
-                                    <span className="text-white">{userData.badge_number || 'Not set'}</span>
+                                <div className="flex items-start justify-between gap-4">
+                                    <span className="text-neutral-400 shrink-0">Badge Number:</span>
+                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.badge_number || 'Not set'}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-neutral-400">Department:</span>
-                                    <span className="text-white">{userData.department || 'Not set'}</span>
+                                <div className="flex items-start justify-between gap-4">
+                                    <span className="text-neutral-400 shrink-0">Department:</span>
+                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.department || 'Not set'}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-neutral-400">Rank:</span>
-                                    <span className="text-white">{userData.rank || 'Not set'}</span>
+                                <div className="flex items-start justify-between gap-4">
+                                    <span className="text-neutral-400 shrink-0">Rank:</span>
+                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.rank || 'Not set'}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-neutral-400">Joined:</span>
-                                    <span className="text-white">
+                                <div className="flex items-start justify-between gap-4">
+                                    <span className="text-neutral-400 shrink-0">Joined:</span>
+                                    <span className="text-white min-w-0 text-right wrap-break-word">
                                         {new Date(userData.created_at).toLocaleDateString()}
                                     </span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-neutral-400">Last Login:</span>
-                                    <span className="text-white">
+                                <div className="flex items-start justify-between gap-4">
+                                    <span className="text-neutral-400 shrink-0">Last Login:</span>
+                                    <span className="text-white min-w-0 text-right wrap-break-word">
                                         {userData.last_login_at ?
                                             new Date(userData.last_login_at).toLocaleDateString() :
                                             'Never'
@@ -974,7 +974,7 @@ function UserProfilePage() {
                                     className="w-full justify-start opacity-75 hover:opacity-100"
                                     title="Coming Soon - Direct messaging functionality"
                                 >
-                                    <EnvelopeIcon className="h-4 w-4 mr-3" />
+                                    <EnvelopeIcon className="h-4 w-4" />
                                     Send Direct Message
                                     <span className="ml-auto text-xs text-neutral-400">(Soon)</span>
                                 </Button>
@@ -985,7 +985,7 @@ function UserProfilePage() {
                                     className="w-full justify-start opacity-75 hover:opacity-100"
                                     title="Coming Soon - Individual user analytics"
                                 >
-                                    <ChartBarIcon className="h-4 w-4 mr-3" />
+                                    <ChartBarIcon className="h-4 w-4" />
                                     View User Analytics
                                     <span className="ml-auto text-xs text-neutral-400">(Soon)</span>
                                 </Button>
@@ -996,7 +996,7 @@ function UserProfilePage() {
                                         disabled={impersonateUserMutation.isPending}
                                         className="w-full justify-start"
                                     >
-                                        <ArrowRightOnRectangleIcon className="h-4 w-4 mr-3" />
+                                        <ArrowRightOnRectangleIcon className="h-4 w-4" />
                                         Impersonate User
                                     </Button>
                                 )}
@@ -1006,7 +1006,7 @@ function UserProfilePage() {
                                         onClick={handleSuspendUser}
                                         className="w-full justify-start"
                                     >
-                                        <ExclamationTriangleIcon className="h-4 w-4 mr-3" />
+                                        <ExclamationTriangleIcon className="h-4 w-4" />
                                         Suspend Account
                                     </Button>
                                 ) : (
@@ -1015,7 +1015,7 @@ function UserProfilePage() {
                                         onClick={handleActivateUser}
                                         className="w-full justify-start"
                                     >
-                                        <CheckCircleIcon className="h-4 w-4 mr-3" />
+                                        <CheckCircleIcon className="h-4 w-4" />
                                         Activate Account
                                     </Button>
                                 )}
@@ -1130,7 +1130,7 @@ function UserProfilePage() {
                                     >
                                         <div className="text-left">
                                             <div className="font-medium">{action.label}</div>
-                                            <div className="text-sm opacity-75">{action.description}</div>
+                                            <div className="text-sm font-normal text-current">{action.description}</div>
                                         </div>
                                     </Button>
                                 ))}
@@ -1377,7 +1377,7 @@ function UserProfilePage() {
                                             onClick={handleAddSupportNote}
                                             disabled={!newNote.trim() || addSupportNoteMutation.isPending}
                                         >
-                                            <PlusIcon className="h-4 w-4 mr-2" />
+                                            <PlusIcon className="h-4 w-4" />
                                             {addSupportNoteMutation.isPending ? 'Adding...' : 'Add Note'}
                                         </Button>
                                         <Button
@@ -1393,7 +1393,7 @@ function UserProfilePage() {
                                 </div>
                             ) : (
                                 <Button onClick={() => setIsAddingNote(true)}>
-                                    <PlusIcon className="h-4 w-4 mr-2" />
+                                    <PlusIcon className="h-4 w-4" />
                                     Add Support Note
                                 </Button>
                             )}

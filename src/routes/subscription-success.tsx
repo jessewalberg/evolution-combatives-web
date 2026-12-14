@@ -57,7 +57,7 @@ function SubscriptionSuccessPage() {
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-green-50 to-blue-50 flex items-center justify-center p-4">
-            <Card className="max-w-lg mx-auto p-8 text-center shadow-xl">
+            <Card className="max-w-full sm:max-w-lg mx-auto p-6 sm:p-8 text-center shadow-xl">
                 {/* Success Icon */}
                 <div className="w-20 h-20 mx-auto mb-6 bg-green-100 rounded-full flex items-center justify-center">
                     <svg
@@ -133,7 +133,7 @@ function SubscriptionSuccessPage() {
                 <Button
                     onClick={redirectToMobileApp}
                     disabled={redirecting}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 text-lg font-semibold"
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 text-base sm:text-lg font-semibold"
                 >
                     {redirecting ? 'Opening App...' : 'Return to Evolution Combatives'}
                 </Button>
