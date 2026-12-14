@@ -461,13 +461,21 @@ async function checkQaPostAnswerSpacing(page, browserName, width) {
     }
 }
 
-async function checkMobileHorizontalFit(page, browserName, path) {
-    for (const width of [375, 390]) {
-        await page.setViewportSize({ width, height: 844 })
-        await page.waitForFunction(() => {
-            const main = document.querySelector('main')
-            return !main || main.getBoundingClientRect().left < 40
-        })
+async function checkHorizontalFit(page, browserName, path, widths) {
+    const hasSidebar = await page.evaluate(() =>
+        [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Quick Add'),
+    )
+    for (const width of widths) {
+        const height = width >= 1024 ? 900 : 844
+        await page.setViewportSize({ width, height })
+        if (hasSidebar) {
+            await page.waitForFunction(isDesktop => {
+                const main = document.querySelector('main')
+                if (!main) return true
+                const left = main.getBoundingClientRect().left
+                return isDesktop ? left >= 200 : left < 40
+            }, width >= 1024)
+        }
         await page.evaluate(async () => {
             await Promise.all(document.getAnimations().map(animation => animation.finished))
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -476,14 +484,54 @@ async function checkMobileHorizontalFit(page, browserName, path) {
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
         }))
-        console.log('MobileFit', browserName, width, path, `scrollWidth=${scrollWidth}/${innerWidth}`)
-        assert.ok(
-            scrollWidth <= innerWidth,
-            `horizontal overflow on ${path} at ${width}px: scrollWidth ${scrollWidth} > innerWidth ${innerWidth} (${browserName})`,
-        )
-        if (path === qaDetail) await checkQaPostAnswerSpacing(page, browserName, width)
+        const excluded = preExistingOverflow.has(`${path}@${width}`)
+        let editProfileRight = null
+        if (path === detail && width >= 1024) {
+            const box = await page.getByRole('button', { name: 'Edit Profile', exact: true }).boundingBox()
+            assert.ok(box, `Edit Profile missing at ${width}px (${browserName})`)
+            editProfileRight = box.x + box.width
+        }
+        const extra = editProfileRight === null ? '' : ` editProfileRight=${editProfileRight.toFixed(1)}`
+        const note = excluded ? ' (pre-existing nav overflow excluded)' : ''
+        console.log('ViewportFit', browserName, width, path, `scrollWidth=${scrollWidth}/${innerWidth}${extra}${note}`)
+        if (excluded) {
+            const nonNavOverflow = await page.evaluate(() => {
+                const iw = window.innerWidth
+                const hits = []
+                for (const el of document.querySelectorAll('*')) {
+                    if (el.closest('nav')) continue
+                    const rect = el.getBoundingClientRect()
+                    if (rect.right > iw + 0.5) hits.push(`${el.tagName.toLowerCase()}:${rect.right.toFixed(1)}`)
+                }
+                return hits
+            })
+            assert.deepEqual(
+                nonNavOverflow,
+                [],
+                `non-nav horizontal overflow on ${path} at ${width}px (${browserName}): ${nonNavOverflow.slice(0, 5).join(', ')}`,
+            )
+        } else {
+            assert.ok(
+                scrollWidth <= innerWidth,
+                `horizontal overflow on ${path} at ${width}px: scrollWidth ${scrollWidth} > innerWidth ${innerWidth} (${browserName})`,
+            )
+        }
+        if (editProfileRight !== null) {
+            assert.ok(
+                editProfileRight <= innerWidth + 0.5,
+                `Edit Profile right edge ${editProfileRight.toFixed(1)} > innerWidth ${innerWidth} on ${path} at ${width}px (${browserName})`,
+            )
+        }
+        if (path === qaDetail && width < 1024) await checkQaPostAnswerSpacing(page, browserName, width)
     }
     await page.setViewportSize({ width: 1440, height: 900 })
+    if (hasSidebar) {
+        await page.waitForFunction(() => {
+            const main = document.querySelector('main')
+            return !main || main.getBoundingClientRect().left >= 200
+        })
+        await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+    }
 }
 
 async function visit(browser, path, signedIn, saved = null) {
@@ -541,7 +589,12 @@ async function visit(browser, path, signedIn, saved = null) {
         ])
     }
     if (path === detail) {
-        if (!saved) await checkUserPageLayout(page, browser.browserType().name())
+        if (!saved) {
+            await page.getByRole('button', { name: 'Edit Profile', exact: true }).waitFor({ state: 'visible' })
+            await page.waitForLoadState('networkidle', { timeout: 15000 })
+            await checkHorizontalFit(page, browser.browserType().name(), path, [1440, 1280, 1200, 1024, 390, 375])
+            await checkUserPageLayout(page, browser.browserType().name())
+        }
         await checkDestructiveButton(page, browser.browserType().name(), saved)
         await checkCancelSubscriptionContrast(page, browser.browserType().name(), saved)
         await page.getByRole('button', { name: /Payments/i }).click()
@@ -551,7 +604,9 @@ async function visit(browser, path, signedIn, saved = null) {
     if (heading) await page.getByRole('heading', { name: heading, exact: true }).waitFor()
     else if (!signedIn && path !== '/login') await page.getByText('Open in the app').waitFor()
     await page.waitForLoadState('networkidle', { timeout: 15000 })
-    if (!saved) await checkMobileHorizontalFit(page, browser.browserType().name(), path)
+    if (!saved && path !== detail) {
+        await checkHorizontalFit(page, browser.browserType().name(), path, [1200, 1024, 390, 375])
+    }
     assert.equal(page.url(), origin + path)
     assert.ok(await page.evaluate(expected => [...document.scripts].every(s => s.nonce === expected), nonce), path)
     assert.deepEqual(errors, [], path)
@@ -561,6 +616,8 @@ async function visit(browser, path, signedIn, saved = null) {
 
 const preview = `/dashboard/content/videos/${FIXTURE_IDS.video}/preview`
 const detail = `/users/${FIXTURE_IDS.regularUser}`
+// Pre-existing on base 044d8c6: /users/$id tab strip (<nav>, Payments tab) overflows to 1110px (Chromium) / 1108px (WebKit) at 1024px.
+const preExistingOverflow = new Set([`${detail}@1024`])
 const qaDetail = `/qa/${FIXTURE_IDS.question}`
 const success = '/subscription-success?tier=tier2&session_id=cs_test_visual_001'
 const publicPages = ['/login', '/sign-up', '/forgot-password', '/reset-password', '/auth/confirm', success,
