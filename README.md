@@ -219,6 +219,29 @@ The Worker enforces role permissions defined in `src/lib/api-auth.ts`. See [the 
 1. Follow [docs/GO-LIVE.md](docs/GO-LIVE.md) for production prerequisites, including Stripe price verification and Worker secrets.
 2. The deploy workflow deploys `main` to production; the preview workflow uploads a preview version for pull requests. See [docs/GO-LIVE.md](docs/GO-LIVE.md) for the release procedure.
 
+### HTTPS before request middleware
+
+For requests reaching `src/server.ts` on `evolutioncombatives.com`, `www.evolutioncombatives.com`
+and Workers preview or staging hosts (`*.workers.dev`), plain HTTP answers **308 to HTTPS**.
+Only the scheme changes. The mobile app keeps its www endpoint, and the path, query and method
+stay intact. Clients should always start on HTTPS since a redirect cannot protect an initial
+HTTP request body. Live Stripe webhooks already require HTTPS.
+
+Inside `serve`, before TanStack runs security headers, CSRF, rate limits or authentication, the
+Worker reads the protocol from Cloudflare's incoming `request.url`. A forwarded header cannot
+override that decision. The 308 gets a request record. Local development stays on HTTP.
+HTTPS retains the existing HSTS policy. Matching public assets are served before the Worker.
+
+Run `VITE_SUPABASE_URL=https://supabase.invalid VITE_POSTHOG_KEY='' bun run build` and
+`bun run check:https` to exercise the built Worker in local workerd.
+
+Sources read 2026-12-14 include Cloudflare's [Request URL](https://developers.cloudflare.com/workers/runtime-apis/request/#properties),
+[Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) and
+[asset routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/),
+MDN on [308](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/308) and
+[HSTS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security),
+and [Stripe webhook HTTPS requirements](https://docs.stripe.com/webhooks#verify-https).
+
 ### Errors and request records
 
 Server errors go to Cloudflare [Workers Issues](https://developers.cloudflare.com/workers/observability/issues/)

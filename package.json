@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
     "lint:fix": "eslint --fix",
+    "check:https": "bun scripts/check-https.mjs",
     "check:records": "bun scripts/check-records.mjs",
     "check:visitor-errors": "bun scripts/check-visitor-errors.mjs",
     "check:sentry": "bun scripts/check-sentry.mjs",
