@@ -927,31 +927,31 @@ function UserProfilePage() {
                             </div>
                         ) : (
                             <div className="space-y-3">
-                                <div className="flex items-start justify-between gap-4">
-                                    <span className="text-neutral-400 shrink-0">Email:</span>
-                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.email}</span>
+                                <div className="flex justify-between">
+                                    <span className="text-neutral-400">Email:</span>
+                                    <span className="text-white">{userData.email}</span>
                                 </div>
-                                <div className="flex items-start justify-between gap-4">
-                                    <span className="text-neutral-400 shrink-0">Badge Number:</span>
-                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.badge_number || 'Not set'}</span>
+                                <div className="flex justify-between">
+                                    <span className="text-neutral-400">Badge Number:</span>
+                                    <span className="text-white">{userData.badge_number || 'Not set'}</span>
                                 </div>
-                                <div className="flex items-start justify-between gap-4">
-                                    <span className="text-neutral-400 shrink-0">Department:</span>
-                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.department || 'Not set'}</span>
+                                <div className="flex justify-between">
+                                    <span className="text-neutral-400">Department:</span>
+                                    <span className="text-white">{userData.department || 'Not set'}</span>
                                 </div>
-                                <div className="flex items-start justify-between gap-4">
-                                    <span className="text-neutral-400 shrink-0">Rank:</span>
-                                    <span className="text-white min-w-0 text-right wrap-break-word">{userData.rank || 'Not set'}</span>
+                                <div className="flex justify-between">
+                                    <span className="text-neutral-400">Rank:</span>
+                                    <span className="text-white">{userData.rank || 'Not set'}</span>
                                 </div>
-                                <div className="flex items-start justify-between gap-4">
-                                    <span className="text-neutral-400 shrink-0">Joined:</span>
-                                    <span className="text-white min-w-0 text-right wrap-break-word">
+                                <div className="flex justify-between">
+                                    <span className="text-neutral-400">Joined:</span>
+                                    <span className="text-white">
                                         {new Date(userData.created_at).toLocaleDateString()}
                                     </span>
                                 </div>
-                                <div className="flex items-start justify-between gap-4">
-                                    <span className="text-neutral-400 shrink-0">Last Login:</span>
-                                    <span className="text-white min-w-0 text-right wrap-break-word">
+                                <div className="flex justify-between">
+                                    <span className="text-neutral-400">Last Login:</span>
+                                    <span className="text-white">
                                         {userData.last_login_at ?
                                             new Date(userData.last_login_at).toLocaleDateString() :
                                             'Never'
