@@ -202,7 +202,7 @@ Key UI features:
 - Accessible form controls
 - Professional data visualization
 
-### First paint and Button colours (PROD-2834, PROD-2835, PROD-2847)
+### First paint, Button layout and colours (PROD-2834, PROD-2835, PROD-2847, PROD-2857, PROD-2859, PROD-2860)
 
 The root document sends `<html class="dark" data-theme="dark">`. Before the stylesheet and
 body, a nonce-bearing script selects light for a saved light preference or a saved system
@@ -217,15 +217,35 @@ text fail 4.5:1 on light cards. Destructive uses the theme's opaque `error-600` 
 4.62:1 against `--destructive-foreground` `#f8fafc`) at rest, `error-700` (`#b91c1c`, 6.18:1)
 on hover and `error-800` (`#991b1b`, 7.94:1) on press—scoped to the Button without changing
 `--destructive`—so every active state meets [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
-(4.5:1 minimum for normal text, read 2026-12-14). Secondary, outline and ghost use complete RGB
-colours for their state utilities. Run `bun run check:csp` with the [security headers build](#security-headers) for first
-frames, axe at hydration, and Sign In and destructive Button contrast in Chromium and WebKit.
+(4.5:1 minimum for normal text, read 2026-12-14). Secondary text inside a destructive Button—such
+as the Cancel Subscription description on the admin user page—must not apply opacity dimming; it
+renders at full opacity using `text-current` (inheriting `--destructive-foreground`, `#f8fafc`),
+holding 4.62:1 at rest, 6.18:1 on hover and 7.94:1 on press in both light and dark themes
+([WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html),
+read 2026-12-14). Secondary, outline and ghost use complete RGB colours for their state utilities.
+
+Button children sit directly on the Button's horizontal flex row (`inline-flex flex-row items-center`,
+with `[&>svg]:shrink-0` and `whitespace-nowrap`) rather than inside a single `<span class="truncate">`
+wrapper, because Tailwind CSS 4's Preflight sets `svg { display: block }`, which otherwise stacks
+icon children above their labels and disables `ml-auto` alignment on trailing tags such as `(Soon)`.
+Runs of text or number children still wrap in `<span class="truncate">` so long labels keep ellipsis
+truncation, while single-element block content keeps its wrapper and `size="icon"` keeps `sr-only`.
+Profile Information rows on the admin user page use `flex items-start justify-between gap-4` with
+`shrink-0` labels and `min-w-0 text-right wrap-break-word` values so long unbroken values (such as
+email addresses) wrap inside the card at 375 px.
+
+Run `bun run check:csp` with the [security headers build](#security-headers) for first frames,
+axe at hydration, Sign In and destructive Button contrast (including Cancel Subscription's
+description in both themes), Button icon-and-label row alignment and `(Soon)` spacing at 1280 px
+and 375 px, and Profile Information card fit at 375 px in Chromium and WebKit.
 
 Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
 MDN on [prefers-color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-color-scheme)
 and [CSS transitions](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Transitions/Using),
-Tailwind CSS 4 on [theme variables](https://tailwindcss.com/docs/theme)
-and [opacity modifiers](https://tailwindcss.com/docs/background-color#changing-the-opacity),
+Tailwind CSS 4 on [theme variables](https://tailwindcss.com/docs/theme),
+[opacity modifiers](https://tailwindcss.com/docs/background-color#changing-the-opacity),
+[Preflight](https://tailwindcss.com/docs/preflight) and
+[overflow-wrap](https://tailwindcss.com/docs/overflow-wrap),
 and [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
 
 ## 🔐 Authentication & Authorization
