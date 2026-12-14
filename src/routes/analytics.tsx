@@ -441,7 +441,7 @@ function AnalyticsPage() {
                     </p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     {/* Time Range Selector */}
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -550,6 +550,7 @@ function AnalyticsPage() {
                     Real-time Metrics
                 </h2>
                 <CompactStatsRow
+                    className="flex-wrap gap-y-4"
                     stats={[
                         {
                             label: 'Current Active Users',

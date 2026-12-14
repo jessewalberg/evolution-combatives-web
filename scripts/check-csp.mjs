@@ -417,6 +417,75 @@ async function checkAuthPage(page, path, saved) {
     if (path === '/sign-up') await checkPasswordToggle(page, 'confirmPassword', 'confirmation password')
 }
 
+async function checkQaPostAnswerSpacing(page, browserName, width) {
+    const button = page.getByRole('button', { name: /Post Answer/i })
+    await button.waitFor({ state: 'visible' })
+    const metrics = await button.evaluate(el => {
+        const btn = el.getBoundingClientRect()
+        const labels = ['email-notification', 'push-notification'].map(id => {
+            const label = document.querySelector(`label[for="${id}"]`)
+            if (!label) return { id, missing: true }
+            const rect = label.getBoundingClientRect()
+            return {
+                id,
+                text: label.textContent?.trim(),
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom,
+            }
+        })
+        return {
+            button: { left: btn.left, right: btn.right, top: btn.top, bottom: btn.bottom },
+            labels,
+        }
+    })
+    for (const label of metrics.labels) {
+        assert.ok(!label.missing, `Q&A label ${label.id} missing (${browserName} ${width})`)
+        const belowGap = metrics.button.top - label.bottom
+        const horizontalGap = metrics.button.left - label.right
+        const sitsBelow = belowGap >= 0
+        const hasHorizontalGap = horizontalGap >= 8
+        console.log(
+            'QAPostAnswer',
+            browserName,
+            width,
+            label.id,
+            `hGap=${horizontalGap.toFixed(1)}`,
+            `vGap=${belowGap.toFixed(1)}`,
+        )
+        assert.ok(
+            sitsBelow || hasHorizontalGap,
+            `Q&A Post Answer too close to ${label.id}: horizontal gap ${horizontalGap.toFixed(2)}px < 8px and not below (vGap=${belowGap.toFixed(2)}px) (${browserName} ${width})`,
+        )
+    }
+}
+
+async function checkMobileHorizontalFit(page, browserName, path) {
+    for (const width of [375, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.waitForFunction(() => {
+            const main = document.querySelector('main')
+            return !main || main.getBoundingClientRect().left < 40
+        })
+        await page.evaluate(async () => {
+            await Promise.all(document.getAnimations().map(animation => animation.finished))
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        })
+        const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+        }))
+        console.log('MobileFit', browserName, width, path, `scrollWidth=${scrollWidth}/${innerWidth}`)
+        assert.ok(
+            scrollWidth <= innerWidth,
+            `horizontal overflow on ${path} at ${width}px: scrollWidth ${scrollWidth} > innerWidth ${innerWidth} (${browserName})`,
+        )
+        if (path === qaDetail) await checkQaPostAnswerSpacing(page, browserName, width)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+}
+
 async function visit(browser, path, signedIn, saved = null) {
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } })
     page.setDefaultTimeout(12000)
@@ -482,6 +551,7 @@ async function visit(browser, path, signedIn, saved = null) {
     if (heading) await page.getByRole('heading', { name: heading, exact: true }).waitFor()
     else if (!signedIn && path !== '/login') await page.getByText('Open in the app').waitFor()
     await page.waitForLoadState('networkidle', { timeout: 15000 })
+    if (!saved) await checkMobileHorizontalFit(page, browser.browserType().name(), path)
     assert.equal(page.url(), origin + path)
     assert.ok(await page.evaluate(expected => [...document.scripts].every(s => s.nonce === expected), nonce), path)
     assert.deepEqual(errors, [], path)
@@ -491,14 +561,16 @@ async function visit(browser, path, signedIn, saved = null) {
 
 const preview = `/dashboard/content/videos/${FIXTURE_IDS.video}/preview`
 const detail = `/users/${FIXTURE_IDS.regularUser}`
+const qaDetail = `/qa/${FIXTURE_IDS.question}`
 const success = '/subscription-success?tier=tier2&session_id=cs_test_visual_001'
 const publicPages = ['/login', '/sign-up', '/forgot-password', '/reset-password', '/auth/confirm', success,
     ...['video', 'discipline', 'category', 'instructor'].map(kind => `/${kind}/${FIXTURE_IDS.video}`)]
-const adminPages = ['/dashboard', '/users', '/dashboard/content/videos', preview, detail]
+const adminPages = ['/dashboard', '/users', '/analytics', '/dashboard/content/videos', preview, detail, qaDetail]
 const headings = new Map([
     ['/sign-up', 'Create Account'], ['/forgot-password', 'Reset Password'], ['/reset-password', 'Invalid Reset Link'],
     ['/auth/confirm', 'Verification Failed'], [success, 'Subscription Activated!'],
-    ['/dashboard', 'Dashboard Overview'], ['/users', 'User Management'], ['/dashboard/content/videos', 'Video Library'],
+    ['/dashboard', 'Dashboard Overview'], ['/users', 'User Management'], ['/analytics', 'Analytics Dashboard'],
+    ['/dashboard/content/videos', 'Video Library'], [qaDetail, 'Question Details'],
 ])
 
 try {
