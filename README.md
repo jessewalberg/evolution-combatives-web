@@ -202,6 +202,28 @@ Key UI features:
 - Accessible form controls
 - Professional data visualization
 
+### First paint and Button colours (PROD-2834, PROD-2835)
+
+The root document sends `<html class="dark" data-theme="dark">`. Before the stylesheet and
+body, a nonce-bearing script selects light for a saved light preference or a saved system
+preference with a light OS. Missing or inaccessible storage keeps dark. The provider uses the
+same root and CSS variables after hydration. Only subsequent changes animate over 200 ms.
+
+The hand-written background classes in `src/styles/app.css` don't register Tailwind colours.
+The Button uses its own `@theme inline` colours so variants compile without changing other
+components. Primary uses opaque action blue, deeper blues for hover and press, and opaque
+slate when disabled. An opacity modifier would blend with the surface and could make white
+text fail 4.5:1 on light cards. Secondary, destructive, outline and ghost use complete RGB
+colours for their state utilities. Run `bun run check:csp` with the [security headers build](#security-headers) for first
+frames, axe at hydration and Sign In contrast in Chromium and WebKit.
+
+Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
+MDN on [prefers-color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-color-scheme)
+and [CSS transitions](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Transitions/Using),
+Tailwind CSS 4 on [theme variables](https://tailwindcss.com/docs/theme)
+and [opacity modifiers](https://tailwindcss.com/docs/background-color#changing-the-opacity),
+and [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+
 ## 🔐 Authentication & Authorization
 
 ### Admin Roles
@@ -459,28 +481,6 @@ and [X-XSS-Protection](https://developer.mozilla.org/en-US/docs/Web/HTTP/Referen
 [Workers AsyncLocalStorage and nodejs_compat](https://developers.cloudflare.com/workers/runtime-apis/nodejs/asynclocalstorage/)
 and WCAG 2.2 [1.4.3 Contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 and [4.1.2 Name, Role, Value](https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html).
-
-### First paint and Button colours (PROD-2834, PROD-2835)
-
-The root document sends `<html class="dark" data-theme="dark">`. Before the stylesheet and
-body, a nonce-bearing script selects light for a saved light preference or a saved system
-preference with a light OS. Missing or inaccessible storage keeps dark. The provider uses the
-same root and CSS variables after hydration. Only subsequent changes animate over 200 ms.
-
-The hand-written background classes in `src/styles/app.css` don't register Tailwind colours.
-The Button uses its own `@theme inline` colours so variants compile without changing other
-components. Primary uses opaque action blue, deeper blues for hover and press, and opaque
-slate when disabled. An opacity modifier would blend with the surface and could make white
-text fail 4.5:1 on light cards. Secondary, destructive, outline and ghost use complete RGB
-colours for their state utilities. Run `bun run check:csp` with the build above for first
-frames, axe at hydration and Sign In contrast in Chromium and WebKit.
-
-Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
-MDN on [prefers-color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-color-scheme)
-and [CSS transitions](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Transitions/Using),
-Tailwind CSS 4 on [theme variables](https://tailwindcss.com/docs/theme)
-and [opacity modifiers](https://tailwindcss.com/docs/background-color#changing-the-opacity),
-and [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
 
 - **Supabase Authentication**: Cookie-based admin sessions
 - **CSRF Protection**: Built-in CSRF token validation
