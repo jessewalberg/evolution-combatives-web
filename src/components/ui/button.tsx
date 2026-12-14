@@ -59,7 +59,7 @@ const buttonVariants = cva(
                 // Primary - Main brand blue for primary actions
                 primary: [
                     'bg-button-primary text-primary-foreground border border-primary',
-                    'hover:bg-primary-700 hover:border-primary-700',
+                    'hover:bg-primary/90 hover:border-primary-700',
                     'hover:shadow-lg hover:-translate-y-0.5',
                     'active:bg-primary-800 active:translate-y-0',
                     'disabled:bg-neutral-600 disabled:border-neutral-600 disabled:opacity-100'
