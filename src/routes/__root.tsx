@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
 import * as React from 'react'
-import { HeadContent, Scripts, createRootRouteWithContext, useRouter, useRouterState } from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRouteWithContext, useRouterState } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Toaster } from 'sonner'
-import { initialThemeScript, ThemeProvider } from '@/src/providers/ThemeProvider'
+import { ThemeProvider } from '@/src/providers/ThemeProvider'
 import { DefaultCatchBoundary } from '@/src/components/router/DefaultCatchBoundary'
 import { NotFound } from '@/src/components/router/NotFound'
 import { createIsomorphicFn } from '@tanstack/react-start'
@@ -49,7 +49,6 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-    const nonce = useRouter().options.ssr?.nonce
     const { queryClient } = Route.useRouteContext()
     const { errors } = Route.useLoaderData()
 
@@ -67,9 +66,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     }, [shownPath])
 
     return (
-        <html lang="en" className="dark" data-theme="dark" suppressHydrationWarning>
+        <html lang="en" suppressHydrationWarning>
             <head>
-                <script nonce={nonce} dangerouslySetInnerHTML={{ __html: initialThemeScript }} />
                 <HeadContent />
             </head>
             <body className="font-sans" suppressHydrationWarning>
