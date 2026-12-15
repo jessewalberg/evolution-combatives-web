@@ -1,11 +1,17 @@
 import { json } from '@/src/lib/http';
 import { shownText } from '@/src/lib/shown-error';
-import { validateApiAuthWithSession } from '@/src/lib/api-auth';
+import { hasPermission, validateApiAuthWithSession } from '@/src/lib/api-auth';
 import { tierMonthlyCents } from '@/src/lib/shared/subscription-pricing';
 import { createAdminClient } from '@/src/lib/supabase';
 
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
-async function fetchAllActiveSubscriptions(supabase: ReturnType<typeof createAdminClient>) {
+async function fetchActiveSubscriptions(supabase: ReturnType<typeof createAdminClient>, canReadRevenue: boolean) {
+    if (!canReadRevenue) {
+        // A count keeps the dashboard useful without fetching plans or revenue history.
+        const { count, error } = await supabase.from('subscriptions')
+            .select('id', { count: 'exact', head: true }).eq('status', 'active')
+        return { data: [], count, error }
+    }
     const all: Array<{ id: string; tier: string; status: string; current_period_end: string | null; created_at: string }> = []
     for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase.from('subscriptions').select('id, tier, status, current_period_end, created_at').eq('status', 'active').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999)
@@ -44,7 +50,7 @@ export async function GET() {
                 .order('created_at', { ascending: false }),
 
             // Subscriptions metrics
-            fetchAllActiveSubscriptions(supabase),
+            fetchActiveSubscriptions(supabase, hasPermission(authResult.user.role, 'analytics.read')),
 
             // Videos metrics
             supabase
@@ -84,7 +90,8 @@ export async function GET() {
             new Date(u.created_at) >= sixtyDaysAgo && new Date(u.created_at) < thirtyDaysAgo
         ).length || 0
 
-        const activeSubs = subscriptionsResult.data || [], activeSubscriptions = activeSubs.length
+        const activeSubs = subscriptionsResult.data || []
+        const activeSubscriptions = subscriptionsResult.count ?? activeSubs.length
         const sumCents = (rows: typeof activeSubs) => rows.reduce((sum, sub) => sum + tierMonthlyCents(sub.tier), 0), monthlyRevenue = sumCents(activeSubs) / 100
         const revenueThisMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= thirtyDaysAgo)), revenueLastMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= sixtyDaysAgo && new Date(s.created_at) < thirtyDaysAgo))
 
