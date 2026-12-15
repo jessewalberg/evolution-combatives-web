@@ -809,7 +809,7 @@ function UserProfilePage() {
                         <div className="flex items-center justify-between mb-4">
                             <h3 className="text-lg font-semibold text-white">Profile Information</h3>
                             {canEditUsers && !isEditing && (
-                                <Button type="button" aria-label="Edit profile information" variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
+                                <Button type="button" aria-label="Edit personal information" variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
                                     <PencilIcon className="h-4 w-4" />
                                 </Button>
                             )}
@@ -818,7 +818,7 @@ function UserProfilePage() {
                         {isEditing ? (
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Full Name
                                     </label>
                                     <Input
@@ -828,7 +828,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Email
                                     </label>
                                     <Input
@@ -839,7 +839,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Badge Number
                                     </label>
                                     <Input
@@ -849,7 +849,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Department
                                     </label>
                                     <Input
@@ -859,7 +859,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Rank
                                     </label>
                                     <Input
@@ -869,7 +869,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Admin Role
                                     </label>
                                     <select
