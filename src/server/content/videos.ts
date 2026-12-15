@@ -1,7 +1,11 @@
 import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
 import { contentMutations, contentQueries } from '@/src/services/content'
+import type { ContentFilters, ProcessingStatus, SubscriptionTier } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
+
+const VALID_STATUSES = new Set<ProcessingStatus>(['uploading', 'processing', 'ready', 'error'])
+const VALID_TIERS = new Set<SubscriptionTier>(['none', 'tier1', 'tier2', 'tier3'])
 
 export async function GET({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('content.read')
@@ -11,19 +15,30 @@ export async function GET({ request }: { request: Request }) {
 
     try {
         const { searchParams } = new URL(request.url)
-        const search = searchParams.get('search') || undefined
-        const categoryId = searchParams.get('categoryId') || undefined
-
-        const filters = {
-            search,
-            categoryId
+        const filters: ContentFilters = {
+            search: (searchParams.get('search') ?? searchParams.get('searchQuery'))?.trim() || undefined,
+            categoryId: searchParams.get('categoryId')?.trim() || undefined,
+            disciplineId: searchParams.get('disciplineId')?.trim() || undefined
         }
-
+        const rawStatus = (searchParams.get('processingStatus') ?? searchParams.get('status'))?.trim()
+        const rawPublished = searchParams.get('isPublished')?.trim()
+        const rawTier = (searchParams.get('requiredTier') ?? searchParams.get('subscriptionTier') ?? searchParams.get('tier'))?.trim()
+        if (rawStatus) {
+            if (VALID_STATUSES.has(rawStatus as ProcessingStatus)) filters.processingStatus = rawStatus as ProcessingStatus
+            else if (rawStatus === 'published') filters.isPublished = true
+            else if (rawStatus === 'draft' || rawStatus === 'unpublished' || rawStatus === 'archived') filters.isPublished = false
+            else return json({ success: false, error: 'Invalid status filter' }, { status: 400 })
+        }
+        if (rawPublished === 'true' || rawPublished === 'false') filters.isPublished = rawPublished === 'true'
+        if (rawTier) {
+            if (!VALID_TIERS.has(rawTier as SubscriptionTier)) return json({ success: false, error: 'Invalid tier filter' }, { status: 400 })
+            filters.subscriptionTier = rawTier as SubscriptionTier
+        }
         const pagination = {
-            page: 1,
-            pageSize: 100,
-            orderBy: 'created_at',
-            orderDirection: 'desc' as const
+            page: Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1),
+            pageSize: Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') || '20', 10) || 20)),
+            orderBy: searchParams.get('orderBy') || 'created_at',
+            orderDirection: searchParams.get('orderDirection') === 'asc' ? ('asc' as const) : ('desc' as const)
         }
 
         // Fixed text only: the filters hold what was typed into the search box.

@@ -25,7 +25,7 @@ import {
 } from '../ui/table'
 import { LoadingOverlay, TableSkeleton } from '../ui/loading'
 import { NoVideosEmptyState } from '../ui/empty-state'
-import { VideoActionsDropdown } from '../ui/dropdown'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../ui/dropdown'
 import {
     PlayIcon,
     ChevronUpIcon,
@@ -100,6 +100,7 @@ interface VideoTableProps {
      * Page size for pagination
      */
     pageSize?: number
+    currentPage?: number; totalPages?: number; totalCount?: number; onPageChange?: (page: number) => void
 
     /**
      * Selected video IDs (controlled from parent)
@@ -119,6 +120,7 @@ interface VideoTableProps {
     onPreview?: (video: Video) => void
     onDownload?: (video: Video) => void
     onAnalytics?: (video: Video) => void
+    onPublish?: (video: Video) => void; onArchive?: (video: Video) => void
     onBulkAction?: (action: string, videos: Video[]) => void
 
     /**
@@ -156,6 +158,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
         videos,
         loading = false,
         pageSize = 20,
+        currentPage: controlledPage, totalPages: controlledTotalPages, totalCount, onPageChange,
         selectedVideos = new Set(),
         onSelectionChange,
         onEdit,
@@ -163,6 +166,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
         onPreview,
         onDownload,
         onAnalytics,
+        onPublish, onArchive,
         onBulkAction,
         className,
         ...props
@@ -236,10 +240,10 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
          * Handle bulk action
          */
         const handleBulkAction = useCallback((action: string) => {
-            const selectedVideoObjects = videos.filter(v => selectedVideos.has(v.id))
+            const byId = new Map(videos.map(v => [v.id, v]))
+            const selectedVideoObjects = Array.from(selectedVideos, id => byId.get(id) ?? ({ id } as Video))
             onBulkAction?.(action, selectedVideoObjects)
-            onSelectionChange?.(new Set()) // Clear selection after action
-        }, [videos, selectedVideos, onBulkAction, onSelectionChange])
+        }, [videos, selectedVideos, onBulkAction])
 
         /**
          * Sort videos (filtering is handled by parent component)
@@ -285,16 +289,19 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
         /**
          * Paginated videos
          */
+        const activePage = controlledPage ?? currentPage
         const paginatedVideos = useMemo(() => {
+            if (onPageChange) return sortedVideos
             const startIndex = (currentPage - 1) * pageSize
             const endIndex = startIndex + pageSize
             return sortedVideos.slice(startIndex, endIndex)
-        }, [currentPage, pageSize, sortedVideos])
+        }, [currentPage, onPageChange, pageSize, sortedVideos])
 
         /**
          * Pagination info
          */
-        const totalPages = Math.ceil(sortedVideos.length / pageSize)
+        const totalItems = totalCount ?? sortedVideos.length
+        const totalPages = controlledTotalPages ?? Math.ceil(totalItems / pageSize)
 
         /**
          * Render sort icon
@@ -356,7 +363,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                 {/* Results Summary */}
                 <div className="flex items-center justify-between text-sm text-muted-foreground">
                     <span>
-                        Showing {paginatedVideos.length} of {sortedVideos.length} videos
+                        Showing {paginatedVideos.length} of {totalItems} videos
                     </span>
                     {selectedVideos.size > 0 && (
                         <div className="flex items-center gap-3">
@@ -398,7 +405,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                                 <TableHead className="w-12">
                                     <input
                                         type="checkbox"
-                                        checked={selectedVideos.size === paginatedVideos.length && paginatedVideos.length > 0}
+                                        checked={paginatedVideos.length > 0 && paginatedVideos.every(v => selectedVideos.has(v.id))}
                                         onChange={(e) => handleSelectAll(e.target.checked)}
                                         className="rounded border-input bg-background text-primary focus:ring-primary"
                                     />
@@ -520,13 +527,15 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                                         </div>
                                     </TableCell>
                                     <TableCell>
-                                        <VideoActionsDropdown
-                                            onPreview={onPreview ? () => onPreview(video) : undefined}
-                                            onEdit={onEdit ? () => onEdit(video) : undefined}
-                                            onAnalytics={onAnalytics ? () => onAnalytics(video) : undefined}
-                                            onDownload={onDownload ? () => onDownload(video) : undefined}
-                                            onDelete={onDelete ? () => onDelete(video) : undefined}
-                                        />
+                                        <div><DropdownMenu>
+                                            <DropdownMenuTrigger className="p-2 rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" /></svg></DropdownMenuTrigger>
+                                            <DropdownMenuContent align="right">
+                                                {onPreview && <DropdownMenuItem onClick={() => onPreview(video)}>Preview Video</DropdownMenuItem>}{onEdit && <DropdownMenuItem onClick={() => onEdit(video)}>Edit Metadata</DropdownMenuItem>}
+                                                {onPublish && !video.isPublished && <DropdownMenuItem onClick={() => onPublish(video)}>Publish Video</DropdownMenuItem>}{onArchive && video.isPublished && <DropdownMenuItem onClick={() => onArchive(video)}>Archive Video</DropdownMenuItem>}
+                                                {onAnalytics && <DropdownMenuItem onClick={() => onAnalytics(video)}>View Analytics</DropdownMenuItem>}{onDownload && <DropdownMenuItem onClick={() => onDownload(video)}>Download Original</DropdownMenuItem>}
+                                                {onDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => onDelete(video)}>Delete Video</DropdownMenuItem></>}
+                                            </DropdownMenuContent>
+                                        </DropdownMenu></div>
                                     </TableCell>
                                 </TableRow>
                             ))}
@@ -538,11 +547,11 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                 {/* Pagination */}
                 {totalPages > 1 && (
                     <TablePagination
-                        currentPage={currentPage}
+                        currentPage={activePage}
                         totalPages={totalPages}
                         pageSize={pageSize}
-                        totalItems={sortedVideos.length}
-                        onPageChange={setCurrentPage}
+                        totalItems={totalItems}
+                        onPageChange={onPageChange ?? setCurrentPage}
                     />
                 )}
 

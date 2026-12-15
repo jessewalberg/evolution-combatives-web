@@ -2,7 +2,7 @@ import { json } from '@/src/lib/http';
 import { shownText } from '@/src/lib/shown-error';
 import { createAdminClient } from '@/src/lib/supabase';
 import { handleSupabaseError } from '@/src/lib/shared/utils/supabase-errors';
-import { validateApiAuthWithSession } from '@/src/lib/api-auth';
+import { hasPermission, validateApiAuthWithSession } from '@/src/lib/api-auth';
 import {
     VIDEO_ALLOWED_CREATE_FIELDS,
     VIDEO_ALLOWED_UPDATE_FIELDS,
@@ -10,16 +10,22 @@ import {
     filterAllowedFields,
 } from '@/src/lib/video-field-allowlists';
 
+type BatchStats = { success: boolean; processed: number; failed: number; failedIds: string[]; errors: string[] }
+const failBatchRow = (r: BatchStats, id: string, msg: string) => { r.failed++; r.failedIds.push(id); r.errors.push(`Video ${id}: ${msg}`) }
+const finishBatch = (r: BatchStats, fb: string) => { r.success = r.failed === 0 && r.processed > 0; return json(r.success ? { success: true, data: r } : { success: false, error: r.errors[0] || fb, data: r }, { status: r.processed === 0 && r.failed > 0 ? 422 : r.failed > 0 ? 207 : 200 }) }
+
 export async function POST({ request }: { request: Request }) {
     try {
         // Authenticate user and check permissions
-        const authResult = await validateApiAuthWithSession('content.write')
+        const authResult = await validateApiAuthWithSession('content.read')
 
         if ('error' in authResult) {
             return authResult.error
         }
 
         const { action, ...data } = await request.json()
+        const perm = action === 'deleteVideo' || action === 'bulkDeleteVideos' ? 'content.delete' : action === 'fetchContentStats' || action === 'getVideoAnalytics' ? 'content.read' : 'content.write'
+        if (!hasPermission(authResult.user.role, perm)) return json({ success: false, error: 'Insufficient permissions' }, { status: 403 })
         const supabase = createAdminClient()
 
         switch (action) {
@@ -76,6 +82,11 @@ export async function POST({ request }: { request: Request }) {
                     data.updates || {},
                     VIDEO_ALLOWED_UPDATE_FIELDS
                 )
+                if (filteredUpdateData.is_published === true) {
+                    const { data: cur, error: curErr } = await supabase.from('videos').select('processing_status').eq('id', data.videoId).single()
+                    if (curErr) throw handleSupabaseError(curErr)
+                    if (cur.processing_status !== 'ready') return json({ success: false, error: 'Cannot publish a video until processing is ready' }, { status: 400 })
+                }
                 const { data: updatedVideo, error: updateError } = await supabase
                     .from('videos')
                     .update({
@@ -92,17 +103,8 @@ export async function POST({ request }: { request: Request }) {
 
                 return json({ success: true, data: updatedVideo })
 
-            case 'deleteVideo':
-                // Start transaction-like cleanup
-                const { error: progressError } = await supabase
-                    .from('user_progress')
-                    .delete()
-                    .eq('video_id', data.videoId)
-
-                if (progressError) {
-                    throw new Error(`Failed to cleanup user progress: ${handleSupabaseError(progressError)}`)
-                }
-
+    case 'deleteVideo':
+                if (!data.videoId || typeof data.videoId !== 'string') return json({ success: false, error: 'Video ID is required' }, { status: 400 })
                 const { error: videoError } = await supabase
                     .from('videos')
                     .delete()
@@ -115,10 +117,12 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true })
 
             case 'bulkUpdateVideoStatus':
+                if (!Array.isArray(data.videoIds) || !data.videoIds.length) return json({ success: false, error: 'videoIds must be a non-empty array' }, { status: 400 })
                 const results = {
                     success: false,
                     processed: 0,
                     failed: 0,
+                    failedIds: [] as string[],
                     errors: [] as string[]
                 }
 
@@ -126,48 +130,40 @@ export async function POST({ request }: { request: Request }) {
                     data.updates || {},
                     VIDEO_ALLOWED_BULK_STATUS_FIELDS
                 )
+                if (!Object.keys(filteredBulkUpdateData).length) return json({ success: false, error: 'No valid update fields provided' }, { status: 400 })
 
                 for (const videoId of data.videoIds) {
                     try {
-                        const { error } = await supabase
-                            .from('videos')
-                            .update({
-                                ...filteredBulkUpdateData,
-                                updated_at: new Date().toISOString()
-                            })
-                            .eq('id', videoId)
-
-                        if (error) {
-                            results.failed++
-                            results.errors.push(`Video ${videoId}: ${handleSupabaseError(error).message}`)
-                        } else {
-                            results.processed++
+                        if (filteredBulkUpdateData.is_published === true && filteredBulkUpdateData.processing_status !== 'ready') {
+                            if (filteredBulkUpdateData.processing_status !== undefined) { failBatchRow(results, videoId, 'Cannot publish video until processing is ready'); continue }
+                            const { data: cur, error } = await supabase.from('videos').select('id, processing_status').eq('id', videoId).single()
+                            if (error || !cur) { failBatchRow(results, videoId, error ? handleSupabaseError(error).message : 'Video not found'); continue }
+                            if (cur.processing_status !== 'ready') { failBatchRow(results, videoId, 'Cannot publish video until processing is ready'); continue }
                         }
+                        let q = supabase.from('videos').update({ ...filteredBulkUpdateData, updated_at: new Date().toISOString() }).eq('id', videoId)
+                        if (filteredBulkUpdateData.is_published === true && filteredBulkUpdateData.processing_status === undefined) q = q.eq('processing_status', 'ready')
+                        const { data: rows, error } = await q.select('id')
+                        if (error || !rows?.length) failBatchRow(results, videoId, error ? handleSupabaseError(error).message : 'Video not found')
+                        else results.processed++
                     } catch (error) {
-                        results.failed++
+                        results.failed++; results.failedIds.push(videoId)
                         results.errors.push(`Video ${videoId}: ${shownText(error, 'Unknown error')}`)
                     }
                 }
-
-                results.success = results.failed === 0
-                return json({ success: true, data: results })
+                return finishBatch(results, 'Bulk update failed')
 
             case 'bulkDeleteVideos':
+                if (!Array.isArray(data.videoIds) || !data.videoIds.length) return json({ success: false, error: 'videoIds must be a non-empty array' }, { status: 400 })
                 const deleteResults = {
                     success: false,
                     processed: 0,
                     failed: 0,
+                    failedIds: [] as string[],
                     errors: [] as string[]
                 }
 
                 for (const videoId of data.videoIds) {
                     try {
-                        // Cleanup user progress first
-                        await supabase
-                            .from('user_progress')
-                            .delete()
-                            .eq('video_id', videoId)
-
                         // Delete video
                         const { error } = await supabase
                             .from('videos')
@@ -176,18 +172,18 @@ export async function POST({ request }: { request: Request }) {
 
                         if (error) {
                             deleteResults.failed++
+                            deleteResults.failedIds.push(videoId)
                             deleteResults.errors.push(`Video ${videoId}: ${handleSupabaseError(error).message}`)
                         } else {
                             deleteResults.processed++
                         }
                     } catch (error) {
                         deleteResults.failed++
+                        deleteResults.failedIds.push(videoId)
                         deleteResults.errors.push(`Video ${videoId}: ${shownText(error, 'Unknown error')}`)
                     }
                 }
-
-                deleteResults.success = deleteResults.failed === 0
-                return json({ success: true, data: deleteResults })
+                return finishBatch(deleteResults, 'Bulk delete failed')
 
             case 'getVideoAnalytics':
                 const { data: video, error: fetchVideoError } = await supabase
