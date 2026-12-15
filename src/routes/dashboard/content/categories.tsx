@@ -148,6 +148,7 @@ function SortableCategoryRow({ category, discipline, onEdit, onDelete }: {
                     <div
                         {...attributes}
                         {...listeners}
+                        aria-label={`Reorder ${category.name}`}
                         className="cursor-grab active:cursor-grabbing p-1 hover:bg-neutral-700 rounded"
                     >
                         <Bars3Icon className="h-4 w-4 text-neutral-400" />
@@ -489,6 +490,7 @@ function CategoriesPage() {
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                     <select
+                        aria-label="Filter by discipline"
                         value={selectedDiscipline}
                         onChange={(e) => setSelectedDiscipline(e.target.value)}
                         className="w-full sm:w-48 px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-sm text-neutral-0 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"

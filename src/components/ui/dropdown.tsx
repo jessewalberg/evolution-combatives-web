@@ -682,6 +682,7 @@ const VideoActionsDropdown = React.forwardRef<HTMLDivElement, VideoActionsDropdo
             <div ref={ref}>
                 <DropdownMenu>
                     <DropdownMenuTrigger
+                        aria-label="Video actions"
                         className={cn(
                             'p-2 rounded-md border border-border bg-background text-foreground',
                             'hover:bg-accent hover:text-accent-foreground transition-colors',
