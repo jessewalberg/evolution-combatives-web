@@ -7,7 +7,8 @@
  */
 
 import { useState } from 'react'
-import { reportAnswerError, useSaveAnswer } from './index'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { answerErrorMessage, useSaveAnswer } from './index'
 import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -100,7 +101,7 @@ interface RelatedQuestion {
     answers_count: number
 }
 
-interface AnswerTemplate {
+type AnswerTemplate = {
     id: string
     title: string
     content: string
@@ -108,15 +109,33 @@ interface AnswerTemplate {
     usage_count: number
 }
 
-
+type ResponseMetric = {
+    admin_id: string
+    question_id: string
+    template_used?: string
+    response_time_minutes: number
+}
+type QaStorage = SupabaseClient<{ public: {
+    Tables: {
+        answer_templates: { Row: AnswerTemplate, Insert: never, Update: never, Relationships: [] }
+        response_metrics: { Row: ResponseMetric, Insert: ResponseMetric, Update: never, Relationships: [] }
+    }
+    Views: Record<never, never>
+    Functions: Record<never, never>
+} }>
 
 function QuestionDetailPage() {
-    const navigate = useNavigate()
     const params = useParams({ strict: false })
-    const questionId = params.id as string
+    return <QuestionEditor key={params.id} questionId={params.id as string} />
+}
+
+function QuestionEditor({ questionId }: { questionId: string }) {
+    const navigate = useNavigate()
     const { user, profile, hasPermission, isLoading: authLoading } = useAuth()
     const queryClient = useQueryClient()
     const supabase = createClientComponentClient()
+
+    const storage = supabase as unknown as QaStorage
 
     // State
     const [answerContent, setAnswerContent] = useState('')
@@ -213,20 +232,24 @@ function QuestionDetailPage() {
     // Fetch answer templates
     const templatesQuery = useQuery({
         queryKey: [...queryKeys.all, 'qa', 'templates'],
+        retry: false,
         queryFn: async (): Promise<AnswerTemplate[]> => {
-            const { data, error } = await supabase
-                .from('answer_templates')
-                .select('*')
+            const { data, error } = await storage.from('answer_templates')
+                .select('id,title,content,category,usage_count')
                 .order('usage_count', { ascending: false })
-
-            if (error) {
-                console.warn('Answer templates not available:', error)
-                return []
-            }
-
-            return data || []
+            if (error) throw error
+            return data
         },
         enabled: showTemplates && !!user && !!profile?.admin_role
+    })
+
+    const metrics = useMutation({
+        retry: false,
+        mutationFn: async (row: ResponseMetric) => {
+            const { error } = await storage.from('response_metrics').insert(row)
+            if (error) throw error
+        },
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: [...queryKeys.all, 'qa', 'templates'] })
     })
 
     const saveAnswer = useSaveAnswer()
@@ -235,14 +258,8 @@ function QuestionDetailPage() {
         mutationFn: async (body: {
             questionId: string, answerId: string, userId: string, sendEmail: boolean, sendPush: boolean
         }) => {
-            const { data, error } = await supabase.functions.invoke('send-answer-notification', { body })
-            if (error || data?.error || data?.success !== true) throw new Error('Notification failed')
-        },
-        onError: (_, body) => {
-            toast.warning('Answer saved, but member notification failed.', {
-                duration: Infinity,
-                action: { label: 'Retry notification', onClick: () => notify.mutate(body) }
-            })
+            const { data, error } = await supabase.functions.invoke<{ success?: boolean, error?: string }>('send-answer-notification', { body })
+            if (error != null || data?.success === false || typeof data?.error === 'string') throw new Error('Notification failed')
         },
         onSuccess: () => { toast.success('Answer saved and notification sent') }
     })
@@ -263,38 +280,13 @@ function QuestionDetailPage() {
 
             const answerId = await saveAnswer(questionId, user!.id, content, true)
 
-            // Track response metrics
-            if (canViewMetrics) {
-                await supabase
-                    .from('response_metrics')
-                    .insert({
-                        response_time_minutes: responseTime,
-                        admin_id: user!.id,
-                        question_id: questionId,
-                        template_used: templateId
-                    } as never)
-                    .select()
-            }
-
-            // Update template usage count
-            if (templateId) {
-                const { data: templateData } = await supabase
-                    .from('answer_templates')
-                    .select('usage_count')
-                    .eq('id', templateId)
-                    .single()
-
-                const template = templateData as unknown as { usage_count: number } | null
-
-                if (template) {
-                    await supabase
-                        .from('answer_templates')
-                        .update({
-                            usage_count: template.usage_count + 1
-                        } as never)
-                        .eq('id', templateId)
-                }
-            }
+            // Keep optional telemetry outside the answer mutation's retry path.
+            if (canViewMetrics) metrics.mutate({
+                response_time_minutes: responseTime,
+                admin_id: user!.id,
+                question_id: questionId,
+                template_used: templateId
+            })
 
             return {
                 questionId, answerId, userId: questionQuery.data!.user_id,
@@ -308,7 +300,6 @@ function QuestionDetailPage() {
             if (delivery.sendEmail || delivery.sendPush) notify.mutate(delivery)
             else toast.success('Answer posted successfully')
         },
-        onError: reportAnswerError,
         onSettled: () => {
             setIsSubmitting(false)
         }
@@ -621,9 +612,21 @@ function QuestionDetailPage() {
                                     )}
                                 </div>
 
-                                {showTemplates && templatesQuery.data && (
+                                {submitAnswerMutation.isError && <p role="alert">{answerErrorMessage(submitAnswerMutation.error)}</p>}
+                                {metrics.isError && <p role="status">Answer saved, but response metrics could not be recorded.</p>}
+                                {notify.isError && (
+                                    <div role="alert">
+                                        Answer saved, but member notification failed.
+                                        <Button onClick={() => notify.mutate(notify.variables)}>Retry notification</Button>
+                                    </div>
+                                )}
+                                {showTemplates && templatesQuery.isError && (
+                                    <p role="alert">Templates unavailable. You can still write an answer.</p>
+                                )}
+                                {showTemplates && templatesQuery.isSuccess && (
                                     <div className="border border-neutral-700 rounded-lg p-4 bg-neutral-800">
                                         <h4 className="font-medium text-white mb-3">Answer Templates</h4>
+                                        {templatesQuery.data.length === 0 && <p>No templates yet.</p>}
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                             {templatesQuery.data.map(template => (
                                                 <button

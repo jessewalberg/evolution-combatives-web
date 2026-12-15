@@ -11,6 +11,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '@/src/hooks/useAuth'
+import { Dialog, DialogContent, DialogTitle } from '@/src/components/ui/dialog'
 import { Card } from '@/src/components/ui/card'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
@@ -127,8 +128,8 @@ interface BulkAction {
 
 class StatusUpdateError extends Error {}
 
-export function reportAnswerError(error: Error) {
-    toast.error(error instanceof StatusUpdateError ? error.message : 'Failed to post answer')
+export function answerErrorMessage(error: Error) {
+    return error instanceof StatusUpdateError ? error.message : 'Failed to post answer'
 }
 
 // Keep the confirmed insert across automatic and manual status retries in this editor.
@@ -178,7 +179,8 @@ function QAManagementPage() {
     const [bulkActionLoading, setBulkActionLoading] = useState(false)
     const saveAnswer = useSaveAnswer()
     const [selectedQuestion, setSelectedQuestion] = useState<QuestionWithRelations | null>(null)
-    const [newAnswer, setNewAnswer] = useState('')
+    const [drafts, setDrafts] = useState<Record<string, string>>({})
+    const newAnswer = selectedQuestion ? drafts[selectedQuestion.id] ?? '' : ''
 
     // Check permissions
     const canAnswerQuestions = hasPermission('qa.write')
@@ -358,7 +360,11 @@ function QAManagementPage() {
     })
 
     const closeAnswer = () => {
-        setNewAnswer('')
+        if (selectedQuestion) setDrafts(previous => {
+            const next = { ...previous }
+            delete next[selectedQuestion.id]
+            return next
+        })
         setSelectedQuestion(null)
     }
 
@@ -375,7 +381,7 @@ function QAManagementPage() {
             closeAnswer()
             toast.success('Answer posted successfully')
         },
-        onError: reportAnswerError
+        onError: error => { toast.error(answerErrorMessage(error)) }
     })
 
     // Update question status mutation
@@ -1012,7 +1018,10 @@ function QAManagementPage() {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
-                                                    onClick={() => setSelectedQuestion(question)}
+                                                    onClick={event => {
+                                                        event.currentTarget.focus()
+                                                        setSelectedQuestion(question)
+                                                    }}
                                                     aria-label="Answer question"
                                                     title="Answer question"
                                                 >
@@ -1030,11 +1039,12 @@ function QAManagementPage() {
 
             {/* Answer Modal */}
             {selectedQuestion && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-                    <Card className="w-full max-w-2xl m-4 max-h-[80vh] overflow-y-auto">
-                        <div className="p-6">
+                <Dialog open onOpenChange={open => { if (!open && !answerQuestionMutation.isPending) closeAnswer() }}>
+                    <DialogContent size="xl" scrollable showCloseButton={false} aria-modal="true" aria-describedby={undefined}
+                        onPointerDownOutside={event => event.preventDefault()}>
+                        <div>
                             <div className="flex items-center justify-between mb-4">
-                                <h3 className="text-lg font-semibold text-white">Answer Question</h3>
+                                <DialogTitle>Answer Question</DialogTitle>
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -1059,7 +1069,11 @@ function QAManagementPage() {
                                     <textarea
                                         disabled={answerQuestionMutation.isPending}
                                         value={newAnswer}
-                                        onChange={(e) => setNewAnswer(e.target.value)}
+                                        aria-label="Your Answer"
+                                        onChange={e => {
+                                            const text = e.target.value
+                                            setDrafts(previous => ({ ...previous, [selectedQuestion.id]: text }))
+                                        }}
                                         placeholder="Provide a detailed answer to help the user..."
                                         rows={6}
                                         className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-white resize-none"
@@ -1083,8 +1097,8 @@ function QAManagementPage() {
                                 </div>
                             </div>
                         </div>
-                    </Card>
-                </div>
+                    </DialogContent>
+                </Dialog>
             )}
         </div>
     )
