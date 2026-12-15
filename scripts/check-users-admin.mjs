@@ -10,19 +10,16 @@ const { workerOptions } = require('wrangler').unstable_getMiniflareWorkerOptions
 delete workerOptions.analyticsEngineDatasets; delete workerOptions.modulesRules
 const clientJs = readdirSync(clientAssets).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(clientAssets, f), 'utf8')).join('\n')
 const sbUrl = clientJs.includes('https://supabase.invalid') ? 'https://supabase.invalid' : String(workerOptions.bindings?.VITE_SUPABASE_URL || 'https://supabase.invalid')
-const sbHost = new URL(sbUrl).host, cookieName = `sb-${sbHost.split('.')[0]}-auth-token`
-const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const sbHost = new URL(sbUrl).host, cookieName = `sb-${sbHost.split('.')[0]}-auth-token`, uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const profiles = Array.from({ length: 101 }, (_, i) => {
     const ts = new Date((i === 51 ? 50 : i) * 1000).toISOString()
     return { id: uid(i), full_name: `Member${i}`, email: `fixture${i}@example.invalid`, admin_role: i === 100 ? 'super_admin' : null, is_active: true, manual_tier: 'none', subscription_tier: 'none', created_at: ts, updated_at: ts, last_active: ts, last_login_at: i === 100 ? new Date().toISOString() : ts }
 })
 const ADMIN = { id: uid(100), email: 'fixture100@example.invalid', aud: 'authenticated', role: 'authenticated' }
-const progressRows = [
-    { id: uid(9000), user_id: uid(100), video_id: uid(7000), progress_percentage: 100, completed: true, last_watched_at: '2026-01-02T00:00:00.000Z' },
-    ...Array.from({ length: 51 }, (_, i) => ({ id: uid(5000 + i), user_id: uid(0), video_id: uid(6000 + i), progress_percentage: i === 0 ? 49 : 100, completed: true, last_watched_at: new Date((i + 1) * 1000).toISOString() }))
-]
+const progressRows = [{ id: uid(9000), user_id: uid(100), video_id: uid(7000), progress_percentage: 100, completed: true, last_watched_at: '2026-01-02T00:00:00.000Z' }, ...Array.from({ length: 51 }, (_, i) => ({ id: uid(5000 + i), user_id: uid(0), video_id: uid(6000 + i), progress_percentage: i === 0 ? 49 : 100, completed: true, last_watched_at: new Date((i + 1) * 1000).toISOString() }))]
 const questionRows = Array.from({ length: 21 }, (_, i) => ({ id: uid(8000 + i), user_id: uid(0), title: `Question ${i + 1}`, content: `Body ${i + 1}`, status: 'answered', upvotes: 0, created_at: new Date((i + 1) * 1000).toISOString() }))
-let failProgress = false
+let failProgress = false, failProgressAggPage = false, failQuestionsAggPage = false
+const rangeStart = (sp, headers) => headers['range'] ? Number(headers['range'].replace(/^[a-z]+=/i, '').split('-')[0]) : Number(sp.get('offset') || 0)
 const matchExpr = (v, e) => e.startsWith('eq.') ? String(v) === e.slice(3) : e.startsWith('in.(') ? e.slice(4, -1).split(',').map((s) => s.replace(/^"|"$/g, '')).includes(String(v)) : true
 const filterRows = (list, sp) => list.filter((row) => [...sp].every(([k, v]) => ['select', 'order', 'offset', 'limit', 'columns'].includes(k) ? true : matchExpr(row[k], v)))
 function serveTable(rows, sp, headers, method) {
@@ -38,8 +35,8 @@ async function handleSupabase(urlStr, method, headers) {
     const u = new URL(urlStr), sp = u.searchParams
     if (u.pathname === '/auth/v1/user') return (headers['authorization'] || '').includes('standin-access') ? Response.json(ADMIN) : Response.json({ msg: 'unauth' }, { status: 401 })
     if (u.pathname === '/rest/v1/profiles') return serveTable(profiles, sp, headers, method)
-    if (u.pathname === '/rest/v1/user_progress') return failProgress ? Response.json({ message: 'progress unavailable' }, { status: 500 }) : serveTable(progressRows, sp, headers, method)
-    if (u.pathname === '/rest/v1/questions') return serveTable(questionRows, sp, headers, method)
+    if (u.pathname === '/rest/v1/user_progress') return (failProgress || (failProgressAggPage && rangeStart(sp, headers) >= 50)) ? Response.json({ message: 'progress unavailable' }, { status: 500 }) : serveTable(progressRows, sp, headers, method)
+    if (u.pathname === '/rest/v1/questions') return (failQuestionsAggPage && rangeStart(sp, headers) >= 20) ? Response.json({ message: 'questions unavailable' }, { status: 500 }) : serveTable(questionRows, sp, headers, method)
     return serveTable([], sp, headers, method)
 }
 const chunks = readdirSync(dist, { recursive: true }).filter((f) => /\.m?js$/.test(f) && f !== 'index.js')
@@ -63,8 +60,14 @@ try {
     failProgress = true; await page.locator('tr', { hasText: 'fixture100@example.invalid' }).locator('input[type="checkbox"]').check()
     const [dlErr] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Export \(1\)$/i }).click()])
     const csvErr = readFileSync(await dlErr.path(), 'utf8').trim().split('\n'); assert.match(csvErr[1], /"fixture100@example\.invalid".*"unavailable","unavailable"/); failProgress = false
-    await page.goto(`${origin}/users/${uid(0)}`); await page.getByRole('heading', { name: 'Member0', exact: true }).first().waitFor({ state: 'visible' })
     const watchedCard = page.locator('div', { has: page.getByText('Videos Watched', { exact: true }) }).first(), questionsCard = page.locator('div', { has: page.getByText('Questions Asked', { exact: true }) }).first()
+    failProgressAggPage = true; await page.goto(`${origin}/users/${uid(0)}`); await page.getByRole('heading', { name: 'Member0', exact: true }).first().waitFor({ state: 'visible' })
+    await watchedCard.getByText('Unavailable', { exact: true }).waitFor({ state: 'visible' }); await questionsCard.getByText('21', { exact: true }).waitFor({ state: 'visible' })
+    await page.getByRole('button', { name: /^Progress$/i }).click(); await page.getByText('Unknown Video').first().waitFor({ state: 'visible' }); assert.equal(await page.getByText('100.0%', { exact: true }).count(), 0)
+    failProgressAggPage = false; failQuestionsAggPage = true; await page.reload(); await page.getByRole('heading', { name: 'Member0', exact: true }).first().waitFor({ state: 'visible' })
+    await watchedCard.getByText('51', { exact: true }).waitFor({ state: 'visible' }); await questionsCard.getByText('Unavailable', { exact: true }).waitFor({ state: 'visible' })
+    await page.getByRole('button', { name: /^Q&A$/i }).click(); await page.getByText('Question 21', { exact: true }).waitFor({ state: 'visible' })
+    failQuestionsAggPage = false; await page.reload(); await page.getByRole('heading', { name: 'Member0', exact: true }).first().waitFor({ state: 'visible' })
     await watchedCard.getByText('51', { exact: true }).waitFor({ state: 'visible' }); await watchedCard.getByText('51 completed', { exact: true }).waitFor({ state: 'visible' })
     await questionsCard.getByText('21', { exact: true }).waitFor({ state: 'visible' }); await questionsCard.getByText('21 answered', { exact: true }).waitFor({ state: 'visible' })
     await page.getByRole('button', { name: /^Progress$/i }).click(); await page.getByText('99.0%', { exact: true }).waitFor({ state: 'visible' })

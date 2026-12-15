@@ -67,11 +67,11 @@ interface UserProfileData extends Profile {
         totalWatched: number
         completedCount: number
         averageProgress: number
-    }
+    } | null
     questionStats?: {
         totalQuestions: number
         answeredCount: number
-    }
+    } | null
     notifications?: unknown[]
     activityTimeline?: ActivityEvent[]
     deviceInfo?: DeviceInfo[]
@@ -256,8 +256,7 @@ function UserProfilePage() {
             }
 
             // Try to fetch user progress separately (bounded recent slice + lifetime aggregates)
-            let progress: UserProgress[] = []
-            let progressStats = { totalWatched: 0, completedCount: 0, averageProgress: 0 }
+            let progress: UserProgress[] = [], progressStats: UserProfileData['progressStats'] = null
             try {
                 const { data: progressData, error: progressError } = await supabase
                     .from('user_progress')
@@ -272,15 +271,12 @@ function UserProfilePage() {
                 } else {
                     progress = (progressData || []) as UserProgress[]
                     type ProgressAgg = { id?: string; completed: boolean | null; progress_percentage: number | null }
-                    const full = progress.length >= RECENT_PROGRESS_LIMIT
+                    const agg = progress.length >= RECENT_PROGRESS_LIMIT
                         ? await fetchMemberAggregateRows<ProgressAgg>(RECENT_PROGRESS_LIMIT, (from, to) =>
                             supabase.from('user_progress').select('id, completed, progress_percentage').eq('user_id', userId as string).order('id', { ascending: true }).range(from, to))
-                        : null
-                    const agg: ProgressAgg[] = full && full.length >= progress.length ? full : progress
-                    progressStats = {
-                        totalWatched: agg.length,
-                        completedCount: agg.filter(p => Boolean(p.completed)).length,
-                        averageProgress: agg.length ? agg.reduce((sum, p) => sum + (p.progress_percentage ?? 0), 0) / agg.length : 0
+                        : (progress as ProgressAgg[])
+                    if (agg && agg.length >= progress.length) {
+                        progressStats = { totalWatched: agg.length, completedCount: agg.filter(p => Boolean(p.completed)).length, averageProgress: agg.length ? agg.reduce((sum, p) => sum + (p.progress_percentage ?? 0), 0) / agg.length : 0 }
                     }
                 }
             } catch (error) {
@@ -288,8 +284,7 @@ function UserProfilePage() {
             }
 
             // Try to fetch questions separately (bounded recent slice + lifetime aggregates)
-            let questions: Question[] = []
-            let questionStats = { totalQuestions: 0, answeredCount: 0 }
+            let questions: Question[] = [], questionStats: UserProfileData['questionStats'] = null
             try {
                 const { data: questionsData, error: questionsError } = await supabase
                     .from('questions')
@@ -304,12 +299,13 @@ function UserProfilePage() {
                 } else {
                     questions = (questionsData || []) as Question[]
                     type QuestionAgg = { id?: string; status: Question['status'] | null }
-                    const full = questions.length >= RECENT_QUESTIONS_LIMIT
+                    const agg = questions.length >= RECENT_QUESTIONS_LIMIT
                         ? await fetchMemberAggregateRows<QuestionAgg>(RECENT_QUESTIONS_LIMIT, (from, to) =>
                             supabase.from('questions').select('id, status').eq('user_id', userId as string).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to))
-                        : null
-                    const agg: QuestionAgg[] = full && full.length >= questions.length ? full : questions
-                    questionStats = { totalQuestions: agg.length, answeredCount: agg.filter(q => q.status === 'answered').length }
+                        : (questions as QuestionAgg[])
+                    if (agg && agg.length >= questions.length) {
+                        questionStats = { totalQuestions: agg.length, answeredCount: agg.filter(q => q.status === 'answered').length }
+                    }
                 }
             } catch (error) {
                 console.warn('Questions fetch failed:', error)
@@ -693,13 +689,9 @@ function UserProfilePage() {
         )
     }
 
-    // Calculate lifetime user statistics (independent of recent list caps)
-    const totalVideosWatched = userData.progressStats?.totalWatched ?? (userData.progress?.length || 0)
-    const completedVideos = userData.progressStats?.completedCount ?? (userData.progress?.filter(p => p.completed).length || 0)
-    const averageProgress = userData.progressStats?.averageProgress ?? (userData.progress?.length ?
-        userData.progress.reduce((sum, p) => sum + p.progress_percentage, 0) / userData.progress.length : 0)
-    const totalQuestions = userData.questionStats?.totalQuestions ?? (userData.questions?.length || 0)
-    const answeredQuestions = userData.questionStats?.answeredCount ?? (userData.questions?.filter(q => q.status === 'answered').length || 0)
+    // Calculate lifetime user statistics (independent of recent list caps; null marks failed aggregate reads)
+    const pStats = userData.progressStats === undefined ? { totalWatched: userData.progress?.length || 0, completedCount: userData.progress?.filter(p => p.completed).length || 0, averageProgress: userData.progress?.length ? userData.progress.reduce((sum, p) => sum + p.progress_percentage, 0) / userData.progress.length : 0 } : userData.progressStats
+    const qStats = userData.questionStats === undefined ? { totalQuestions: userData.questions?.length || 0, answeredCount: userData.questions?.filter(q => q.status === 'answered').length || 0 } : userData.questionStats
 
 
     return (
@@ -821,9 +813,9 @@ function UserProfilePage() {
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-sm text-neutral-400">Videos Watched</p>
-                            <p className="text-2xl font-bold text-white">{totalVideosWatched}</p>
+                            <p className="text-2xl font-bold text-white">{pStats ? pStats.totalWatched : 'Unavailable'}</p>
                             <p className="text-sm text-green-400">
-                                {completedVideos} completed
+                                {pStats ? `${pStats.completedCount} completed` : 'Unavailable completed'}
                             </p>
                         </div>
                         <PlayIcon className="h-8 w-8 text-neutral-400" />
@@ -834,9 +826,9 @@ function UserProfilePage() {
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-sm text-neutral-400">Questions Asked</p>
-                            <p className="text-2xl font-bold text-white">{totalQuestions}</p>
+                            <p className="text-2xl font-bold text-white">{qStats ? qStats.totalQuestions : 'Unavailable'}</p>
                             <p className="text-sm text-blue-400">
-                                {answeredQuestions} answered
+                                {qStats ? `${qStats.answeredCount} answered` : 'Unavailable answered'}
                             </p>
                         </div>
                         <ChatBubbleLeftIcon className="h-8 w-8 text-neutral-400" />
@@ -1277,15 +1269,15 @@ function UserProfilePage() {
                         <div className="space-y-4">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div className="text-center p-4 bg-neutral-800 rounded-lg">
-                                    <p className="text-2xl font-bold text-white">{totalVideosWatched}</p>
+                                    <p className="text-2xl font-bold text-white">{pStats ? pStats.totalWatched : 'Unavailable'}</p>
                                     <p className="text-sm text-neutral-400">Videos Started</p>
                                 </div>
                                 <div className="text-center p-4 bg-neutral-800 rounded-lg">
-                                    <p className="text-2xl font-bold text-green-400">{completedVideos}</p>
+                                    <p className="text-2xl font-bold text-green-400">{pStats ? pStats.completedCount : 'Unavailable'}</p>
                                     <p className="text-sm text-neutral-400">Videos Completed</p>
                                 </div>
                                 <div className="text-center p-4 bg-neutral-800 rounded-lg">
-                                    <p className="text-2xl font-bold text-blue-400">{averageProgress.toFixed(1)}%</p>
+                                    <p className="text-2xl font-bold text-blue-400">{pStats ? `${pStats.averageProgress.toFixed(1)}%` : 'Unavailable'}</p>
                                     <p className="text-sm text-neutral-400">Average Progress</p>
                                 </div>
                             </div>

@@ -15,7 +15,7 @@ Admin user management (`/users` and `/users/$id`) reads Supabase tables through 
 
 - When a member's recent `user_progress` slice is below 50 rows (or `questions` below 20 rows), the slice already holds every row and totals are derived directly without extra requests.
 - When a slice hits its cap, lightweight projection batches (`id, completed, progress_percentage` on `user_progress`; `id, status` on `questions`) are paged with deterministic `id` ordering and `.range(from, to)` until exhausted.
-- Overview and Progress summary cards (`Videos Watched`, `completed`, `Average Progress`, `Questions Asked`, and `answered`) read these lifetime aggregates rather than the truncated recent-list arrays.
+- Overview and Progress summary cards (`Videos Watched`, `completed`, `Average Progress`, `Questions Asked`, and `answered`) read these lifetime aggregates rather than the truncated recent-list arrays; if an aggregate page fails, recent activity lists remain visible while the affected lifetime figures display `Unavailable` instead of truncated counts.
 
 ## 3. Real `user_progress` percentages in User CSV export (`PROD-3130`)
 
