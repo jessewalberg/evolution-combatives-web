@@ -1,10 +1,9 @@
 import { json } from '@/src/lib/http';
 import { shownText } from '@/src/lib/shown-error';
 import { validateApiAuthWithSession } from '@/src/lib/api-auth';
+import { tierMonthlyCents } from '@/src/lib/shared/subscription-pricing';
 import { createAdminClient } from '@/src/lib/supabase';
 
-const SUBSCRIPTION_MONTHLY_CENTS: Record<string, number> = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
-const tierMonthlyCents = (tier: string | null | undefined) => SUBSCRIPTION_MONTHLY_CENTS[tier ?? ''] ?? 0
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
 async function fetchAllActiveSubscriptions(supabase: ReturnType<typeof createAdminClient>) {
     const all: Array<{ id: string; tier: string; status: string; current_period_end: string | null; created_at: string }> = []
