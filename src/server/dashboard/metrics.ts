@@ -6,7 +6,7 @@ import { createAdminClient } from '@/src/lib/supabase';
 export async function GET() {
     console.log('Dashboard metrics API called')
 
-    const authResult = await validateApiAuthWithSession('analytics.read')
+    const authResult = await validateApiAuthWithSession('dashboard.read')
     if ('error' in authResult) {
         console.log('Dashboard metrics auth failed')
         return authResult.error

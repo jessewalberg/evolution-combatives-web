@@ -23,9 +23,12 @@ import { Shield, Eye, EyeOff, CheckCircle, AlertTriangle, ArrowLeft } from 'luci
 function ResetPasswordPage() {
     const navigate = useNavigate()
     const search = useSearch({ strict: false }) as {
+        code?: string
+        token_hash?: string
         access_token?: string
         refresh_token?: string
         type?: string
+        error?: string
     }
 
     const [isLoading, setIsLoading] = useState(false)
@@ -53,44 +56,56 @@ function ResetPasswordPage() {
 
     const password = watch('password')
 
-    // Validate reset token on mount
+    // Validate reset token across PKCE (?code=), OTP (?token_hash=&type=recovery),
+    // implicit hash/query (#access_token=&refresh_token=&type=recovery), and PASSWORD_RECOVERY events.
     useEffect(() => {
+        let active = true
+        const finish = (valid: boolean) => {
+            if (!active) return
+            if (valid && typeof window !== 'undefined' && (window.location.search || window.location.hash)) {
+                window.history.replaceState({}, document.title, window.location.pathname)
+            }
+            setIsValidToken(valid)
+        }
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+            if (event === 'PASSWORD_RECOVERY' && session) finish(true)
+        })
+
         const validateToken = async () => {
             try {
-                const { data, error } = await supabase.auth.getSession()
+                const hash = new URLSearchParams(typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '')
+                if (search.error || hash.get('error')) return finish(false)
 
-                if (error || !data.session) {
-                    // Check if we have the proper URL parameters for password reset
-                    const accessToken = search.access_token
-                    const refreshToken = search.refresh_token
-                    const type = search.type
+                const type = search.type || hash.get('type') || undefined
+                const accessToken = search.access_token || hash.get('access_token') || undefined
+                const refreshToken = search.refresh_token || hash.get('refresh_token') || undefined
 
-                    if (type === 'recovery' && accessToken && refreshToken) {
-                        // Set the session with the tokens from URL
-                        const { error: setSessionError } = await supabase.auth.setSession({
-                            access_token: accessToken,
-                            refresh_token: refreshToken
-                        })
-
-                        if (setSessionError) {
-                            setIsValidToken(false)
-                            return
-                        }
-
-                        setIsValidToken(true)
-                    } else {
-                        setIsValidToken(false)
-                    }
-                } else {
-                    setIsValidToken(true)
+                if (search.token_hash && type === 'recovery') {
+                    const { data, error } = await supabase.auth.verifyOtp({ token_hash: search.token_hash, type: 'recovery' })
+                    return finish(!error && Boolean(data.session))
                 }
-            } catch (error) {
-                setIsValidToken(false)
+                if (type === 'recovery' && accessToken && refreshToken) {
+                    const { data, error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+                    return finish(!error && Boolean(data.session))
+                }
+
+                const { data: existing, error: existingErr } = await supabase.auth.getSession()
+                if (!existingErr && existing.session) return finish(true)
+
+                if (search.code) {
+                    const { data, error } = await supabase.auth.exchangeCodeForSession(search.code)
+                    return finish(!error && Boolean(data.session))
+                }
+                finish(false)
+            } catch {
+                finish(false)
             }
         }
 
-        validateToken()
-    }, [supabase, search.access_token, search.refresh_token, search.type])
+        void validateToken()
+        return () => { active = false; subscription.unsubscribe() }
+    }, [supabase, search.code, search.token_hash, search.access_token, search.refresh_token, search.type, search.error])
 
     // Password reset submission handler
     const onSubmit = async (data: ResetPasswordFormData) => {
@@ -190,9 +205,9 @@ function ResetPasswordPage() {
                                 <AlertTriangle className="h-8 w-8 text-red-600 dark:text-red-400" />
                             </div>
 
-                            <h2 className="text-2xl font-semibold text-card-foreground mb-4">
+                            <h1 className="text-2xl font-semibold text-card-foreground mb-4">
                                 Invalid Reset Link
-                            </h2>
+                            </h1>
 
                             <p className="text-muted-foreground mb-6">
                                 This password reset link is invalid or has expired. Please request a new one.
@@ -240,9 +255,9 @@ function ResetPasswordPage() {
                                 <CheckCircle className="h-8 w-8 text-success-500" />
                             </div>
 
-                            <h2 className="text-2xl font-semibold text-white mb-4">
+                            <h1 className="text-2xl font-semibold text-white mb-4">
                                 Password Reset Successful
-                            </h2>
+                            </h1>
 
                             <p className="text-neutral-300 mb-8">
                                 Your password has been successfully updated. You can now sign in with your new password.
@@ -340,8 +355,9 @@ function ResetPasswordPage() {
                                 rightIcon={
                                     <button
                                         type="button"
+                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="text-neutral-400 hover:text-neutral-300 transition-colors"
+                                        className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-neutral-400 hover:text-neutral-300 transition-colors"
                                         disabled={isLoading}
                                     >
                                         {showPassword ? (
@@ -391,8 +407,9 @@ function ResetPasswordPage() {
                             rightIcon={
                                 <button
                                     type="button"
+                                    aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
                                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                    className="text-neutral-400 hover:text-neutral-300 transition-colors"
+                                    className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-neutral-400 hover:text-neutral-300 transition-colors"
                                     disabled={isLoading}
                                 >
                                     {showConfirmPassword ? (
@@ -468,8 +485,11 @@ function ResetPasswordPage() {
 export const Route = createFileRoute('/reset-password')({
     component: ResetPasswordPage,
     validateSearch: (search: Record<string, unknown>) => search as {
+        code?: string
+        token_hash?: string
         access_token?: string
         refresh_token?: string
         type?: string
+        error?: string
     },
 })
