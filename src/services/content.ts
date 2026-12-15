@@ -149,7 +149,7 @@ export const contentQueries = {
                 .from('disciplines')
                 .select(`
                     *,
-                    categories(*)
+                    categories(*, videos(id))
                 `)
                 .order('sort_order', { ascending: true })
             : await supabase
