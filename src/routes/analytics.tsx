@@ -10,6 +10,7 @@ import { useState, useCallback } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/src/hooks/useAuth'
+import { SUBSCRIPTION_MONTHLY_CENTS, tierMonthlyCents } from '@/src/lib/shared/subscription-pricing'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { StatsCard, StatsCardGrid, CompactStatsRow } from '@/src/components/ui/stats-card'
 import { Card, CardHeader, CardTitle, CardContent } from '@/src/components/ui/card'
@@ -123,8 +124,12 @@ interface AnalyticsData {
     } | null
 }
 
-const SUBSCRIPTION_MONTHLY_CENTS: Record<string, number> = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
-const TIER_BREAKDOWN_DEFS = [{ label: 'Tier 1 ($19.99/mo)', aliases: ['tier1', 'beginner'], cents: 1999, color: '#10B981' }, { label: 'Tier 2 ($29.99/mo)', aliases: ['tier2', 'intermediate'], cents: 2999, color: '#3B82F6' }, { label: 'Tier 3 ($39.99/mo)', aliases: ['tier3', 'advanced'], cents: 3999, color: '#8B5CF6' }] as const
+const formatTierPrice = (cents: number) => `$${(cents / 100).toFixed(2)}/mo`
+const TIER_BREAKDOWN_DEFS = [
+    { label: `Tier 1 (${formatTierPrice(SUBSCRIPTION_MONTHLY_CENTS.tier1)})`, aliases: ['tier1', 'beginner'], cents: SUBSCRIPTION_MONTHLY_CENTS.tier1, color: '#10B981' },
+    { label: `Tier 2 (${formatTierPrice(SUBSCRIPTION_MONTHLY_CENTS.tier2)})`, aliases: ['tier2', 'intermediate'], cents: SUBSCRIPTION_MONTHLY_CENTS.tier2, color: '#3B82F6' },
+    { label: `Tier 3 (${formatTierPrice(SUBSCRIPTION_MONTHLY_CENTS.tier3)})`, aliases: ['tier3', 'advanced'], cents: SUBSCRIPTION_MONTHLY_CENTS.tier3, color: '#8B5CF6' },
+] as const
 type SubRow = { id: string; tier: string; status: string; created_at: string; current_period_end: string | null; canceled_at?: string | null }
 async function fetchAllSubscriptions(supabase: ReturnType<typeof createClientComponentClient>) {
     const all: SubRow[] = []
@@ -134,7 +139,6 @@ async function fetchAllSubscriptions(supabase: ReturnType<typeof createClientCom
         const batch = (data || []) as unknown as SubRow[]; all.push(...batch); if (batch.length < 1000) return { data: all, error: null }
     }
 }
-const tierMonthlyCents = (tier: string | null | undefined) => SUBSCRIPTION_MONTHLY_CENTS[tier ?? ''] ?? 0
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
 const csvCell = (val: string | number) => {
     const raw = String(val), safe = (/^[=+@\t\r]/.test(raw) || (raw.startsWith('-') && Number.isNaN(Number(raw)))) ? `'${raw}` : raw
