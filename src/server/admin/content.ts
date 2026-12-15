@@ -17,7 +17,16 @@ const finishBatch = (r: BatchStats, fb: string) => { r.success = r.failed === 0 
 
 export async function POST({ request }: { request: Request }) {
     try {
+        const authResult = await validateApiAuthWithSession('content.read')
+
+        if ('error' in authResult) {
+            return authResult.error
+        }
+
         const { action, ...data } = await request.json()
+        const perm = action === 'deleteVideo' || action === 'bulkDeleteVideos' ? 'content.delete' : action === 'fetchContentStats' || action === 'getVideoAnalytics' ? 'content.read' : 'content.write'
+        if (!hasPermission(authResult.user.role, perm)) return json({ success: false, error: 'Insufficient permissions' }, { status: 403 })
+
         if (['updateVideo', 'deleteVideo', 'getVideoAnalytics'].includes(action) && !isVideoUuid(data.videoId)) {
             return json({ success: false, error: 'Invalid video ID' }, { status: 400 })
         }
@@ -26,15 +35,6 @@ export async function POST({ request }: { request: Request }) {
             return json({ success: false, error: 'Expected a non-empty list of video UUIDs' }, { status: 400 })
         }
 
-        // Authenticate user and check permissions
-        const authResult = await validateApiAuthWithSession('content.read')
-
-        if ('error' in authResult) {
-            return authResult.error
-        }
-
-        const perm = action === 'deleteVideo' || action === 'bulkDeleteVideos' ? 'content.delete' : action === 'fetchContentStats' || action === 'getVideoAnalytics' ? 'content.read' : 'content.write'
-        if (!hasPermission(authResult.user.role, perm)) return json({ success: false, error: 'Insufficient permissions' }, { status: 403 })
         const supabase = createAdminClient()
 
         switch (action) {

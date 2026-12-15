@@ -5,22 +5,54 @@ import { shownText } from '@/src/lib/shown-error'
 import { tryStoreVideoThumbnail } from '@/src/lib/video-thumbnail'
 import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isUuid(value: unknown): value is string {
+    return typeof value === 'string' && UUID_PATTERN.test(value)
+}
+
+async function parseJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+    try {
+        const parsed: unknown = await request.json()
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null
+    } catch {
+        return null
+    }
+}
+
 export async function POST({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('content.write')
     if ('error' in authResult) {
         return authResult.error
     }
 
+    const body = await parseJsonObject(request)
+    if (!body) {
+        return json(
+            { success: false, error: 'Invalid JSON body' },
+            { status: 400 }
+        )
+    }
+
+    const { videoId } = body
+
+    if (!videoId) {
+        return json(
+            { success: false, error: 'Video ID is required' },
+            { status: 400 }
+        )
+    }
+
+    if (!isUuid(videoId)) {
+        return json(
+            { success: false, error: 'Invalid video ID' },
+            { status: 400 }
+        )
+    }
+
     try {
-        const { videoId } = await request.json()
-
-        if (!videoId) {
-            return json(
-                { success: false, error: 'Video ID is required' },
-                { status: 400 }
-            )
-        }
-
         const supabase = createAdminClient()
 
         // Get the specific video

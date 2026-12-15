@@ -8,7 +8,7 @@
  */
 
 import * as React from 'react'
-import { useState, useCallback, useMemo, useEffect } from 'react'
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -234,10 +234,14 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set())
         const [currentPage, setCurrentPage] = useState(1)
         const [showFilters, setShowFilters] = useState(false)
-        const [searchDebounce, setSearchDebounce] = useState('')
+        const [searchDebounce, setSearchDebounce] = useState(searchQuery)
+        const previousSearchQuery = useRef(searchQuery)
 
         // Debounced search
         useEffect(() => {
+            if (previousSearchQuery.current === searchQuery) return
+            previousSearchQuery.current = searchQuery
+
             const timer = setTimeout(() => {
                 setSearchDebounce(searchQuery)
                 setCurrentPage(1) // Reset to first page on search
@@ -565,6 +569,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                         <div className="relative flex-1">
                             <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-neutral-400" />
                             <Input
+                                aria-label="Search users by name, email, department"
                                 placeholder="Search users by name, email, department..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -709,6 +714,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     <div className="space-y-2">
                                         <Input
                                             type="date"
+                                            aria-label="Join date start"
                                             placeholder="Start date"
                                             value={filters.dateRange.start}
                                             onChange={(e) => handleDateRangeChange('start', e.target.value)}
@@ -716,6 +722,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                         />
                                         <Input
                                             type="date"
+                                            aria-label="Join date end"
                                             placeholder="End date"
                                             value={filters.dateRange.end}
                                             onChange={(e) => handleDateRangeChange('end', e.target.value)}
@@ -760,6 +767,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                 <TableHead className="w-10 px-2.5">
                                     <input
                                         type="checkbox"
+                                        aria-label="Select all users"
                                         checked={selectedUsers.size === paginatedUsers.length && paginatedUsers.length > 0}
                                         onChange={(e) => handleSelectAll(e.target.checked)}
                                         className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"
@@ -819,6 +827,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     <TableCell className="px-2.5">
                                         <input
                                             type="checkbox"
+                                            aria-label={`Select ${[user.firstName, user.lastName].join(' ').trim() || user.email}`}
                                             checked={selectedUsers.has(user.id)}
                                             onChange={(e) => handleUserSelect(user.id, e.target.checked)}
                                             className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"

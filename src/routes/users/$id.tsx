@@ -26,7 +26,6 @@ import type {
     Question,
     VideoWithRelations,
     SubscriptionTier,
-    SubscriptionStatus
 } from 'shared/types/database'
 
 // Icons
@@ -55,6 +54,7 @@ import {
 
 // TypeScript interfaces
 interface UserProfileData extends Profile {
+    manual_tier?: SubscriptionTier
     subscription?: Subscription
     subscriptionHistory?: Subscription[]
     progress?: (UserProgress & {
@@ -120,16 +120,6 @@ interface PaymentRecord {
     description?: string
 }
 
-interface SubscriptionAction {
-    id: string
-    label: string
-    description: string
-    tier?: SubscriptionTier
-    variant?: 'primary' | 'outline' | 'destructive'
-    action: () => void
-    disabled?: boolean
-}
-
 interface Answer {
     id: string
     content: string
@@ -137,16 +127,6 @@ interface Answer {
     admin_name: string
     created_at: string
     is_official: boolean
-}
-
-interface SubscriptionAction {
-    id: string
-    label: string
-    description: string
-    tier?: SubscriptionTier
-    action: () => void
-    variant?: 'primary' | 'destructive' | 'outline'
-    disabled?: boolean
 }
 
 interface UserEditForm {
@@ -193,6 +173,7 @@ function UserProfilePage() {
     // State
     const [activeTab, setActiveTab] = useState<'overview' | 'subscription' | 'activity' | 'progress' | 'questions' | 'support' | 'payments'>('overview')
     const [isEditing, setIsEditing] = useState(false)
+    const [showBillingHelp, setShowBillingHelp] = useState(false)
     const [isAddingNote, setIsAddingNote] = useState(false)
     const [newNote, setNewNote] = useState('')
     const [noteType, setNoteType] = useState<SupportNote['type']>('note')
@@ -209,7 +190,7 @@ function UserProfilePage() {
     // Check permissions
     const canEditUsers = hasPermission('users.write')
     const canViewAnalytics = hasPermission('analytics.read')
-    const canManageSubscriptions = hasPermission('subscriptions.write')
+    const canGrantTier = currentProfile?.admin_role === 'super_admin'
     const canSendMessages = hasPermission('messaging.write')
     const canImpersonateUsers = currentProfile?.admin_role === 'super_admin'
     const canAddSupportNotes = hasPermission('support.write')
@@ -348,9 +329,10 @@ function UserProfilePage() {
                 console.warn('Payment history fetch failed:', error)
             }
 
+            const stripePlans = subscriptions.filter(sub => (sub as Subscription & { platform: string }).platform === 'stripe')
             return {
                 ...profile,
-                subscription: subscriptions?.[0] || undefined,
+                subscription: stripePlans.find(sub => sub.status === 'active' || sub.status === 'trialing') ?? stripePlans[0],
                 subscriptionHistory: subscriptions || [],
                 progress: progress || [],
                 questions: questions || [],
@@ -450,6 +432,7 @@ function UserProfilePage() {
     // Update user mutation
     const updateUserMutation = useMutation({
         mutationFn: async (updates: Partial<UserEditForm> & { is_active?: boolean }) => {
+            if (!canEditUsers) throw new Error('Profile editing is restricted')
             const { data, error } = await supabase
                 .from('profiles')
                 .update(updates as never)
@@ -472,47 +455,16 @@ function UserProfilePage() {
         }
     })
 
-    // Subscription management mutation
-    const updateSubscriptionMutation = useMutation({
-        mutationFn: async ({ tier, status }: { tier?: SubscriptionTier; status?: SubscriptionStatus }) => {
-            if (!userData?.subscription) {
-                // Create new subscription
-                const { data, error } = await supabase
-                    .from('subscriptions')
-                    .insert({
-                        user_id: userId,
-                        tier: tier!,
-                        status: status || 'active',
-                        current_period_start: new Date().toISOString(),
-                        current_period_end: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-                    } as never)
-                    .select()
-                    .single()
-
-                if (error) throw error
-                return data as Subscription
-            } else {
-                // Update existing subscription
-                const { data, error } = await supabase
-                    .from('subscriptions')
-                    .update({ tier, status } as never)
-                    .eq('id', userData.subscription.id)
-                    .select()
-                    .single()
-
-                if (error) throw error
-                return data as Subscription
-            }
+    const updateManualTier = useMutation({
+        mutationFn: async (tier: SubscriptionTier) => {
+            if (!canGrantTier || !userId) throw new Error('Super admin access required')
+            const { error } = await supabase.from('profiles')
+                .update({ manual_tier: tier } as never)
+                .eq('id', userId).select('id').single()
+            if (error) throw error
         },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.userDetail(userId || '') })
-            toast.success('Subscription updated successfully')
-        },
-        onError: (error: Error) => {
-            toast.error('Failed to update subscription', {
-                description: error.message
-            })
-        }
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.users() }),
+        onError: () => toast.error('Could not update complimentary access')
     })
 
     // Add support note mutation
@@ -586,33 +538,8 @@ function UserProfilePage() {
         }
     })
 
-    // Subscription management actions
-    const subscriptionActions: SubscriptionAction[] = [
-        {
-            id: 'set_intermediate',
-            label: 'Set to Intermediate',
-            description: 'Access to advanced training content',
-            tier: 'tier2',
-            action: () => updateSubscriptionMutation.mutate({ tier: 'tier2', status: 'active' }),
-            disabled: userData?.subscription?.tier === 'tier2' || userData?.subscription?.tier === 'tier3'
-        },
-        {
-            id: 'set_advanced',
-            label: 'Set to Advanced',
-            description: 'Full access to all premium content',
-            tier: 'tier3',
-            action: () => updateSubscriptionMutation.mutate({ tier: 'tier3', status: 'active' }),
-            disabled: userData?.subscription?.tier === 'tier3'
-        },
-        {
-            id: 'cancel_subscription',
-            label: 'Cancel Subscription',
-            description: 'Cancel at end of current period',
-            action: () => updateSubscriptionMutation.mutate({ status: 'canceled' }),
-            variant: 'destructive' as const,
-            disabled: userData?.subscription?.status === 'canceled'
-        }
-    ]
+    const tierLabels = { none: 'None', tier1: 'Beginner', tier2: 'Intermediate', tier3: 'Advanced' } as const
+    const manualTier = userData?.manual_tier ?? 'none'
 
     // Handle form submission
     const handleSaveProfile = () => {
@@ -838,7 +765,7 @@ function UserProfilePage() {
 
             {/* Navigation Tabs */}
             <div className="border-b border-neutral-700">
-                <nav className="-mb-px flex flex-wrap xl:flex-nowrap gap-2 sm:gap-3 xl:gap-8 px-1">
+                <nav aria-label="Member details" className="-mb-px flex flex-wrap xl:flex-nowrap gap-2 sm:gap-3 xl:gap-8 px-1">
                     {[
                         { id: 'overview', label: 'Overview', icon: EyeIcon },
                         { id: 'subscription', label: 'Subscription', icon: CreditCardIcon },
@@ -850,10 +777,12 @@ function UserProfilePage() {
                     ].map(tab => (
                         <button
                             key={tab.id}
+                            type="button"
+                            aria-pressed={activeTab === tab.id}
                             onClick={() => setActiveTab(tab.id as typeof activeTab)}
                             className={`flex items-center gap-2 py-3 px-3 sm:px-2 xl:px-1 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${activeTab === tab.id
-                                ? 'border-blue-500 text-blue-400'
-                                : 'border-transparent text-neutral-400 hover:text-neutral-300 hover:border-neutral-300'
+                                ? 'border-blue-500 bg-button-primary text-primary-foreground'
+                                : 'border-transparent bg-transparent text-[rgb(var(--foreground))] dark:bg-button-primary dark:text-[rgb(var(--primary-foreground))] hover:border-neutral-300'
                                 }`}
                         >
                             <tab.icon className="h-4 w-4 flex-shrink-0" />
@@ -880,7 +809,7 @@ function UserProfilePage() {
                         <div className="flex items-center justify-between mb-4">
                             <h3 className="text-lg font-semibold text-white">Profile Information</h3>
                             {canEditUsers && !isEditing && (
-                                <Button variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
+                                <Button type="button" aria-label="Edit personal information" variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
                                     <PencilIcon className="h-4 w-4" />
                                 </Button>
                             )}
@@ -889,7 +818,7 @@ function UserProfilePage() {
                         {isEditing ? (
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Full Name
                                     </label>
                                     <Input
@@ -899,7 +828,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Email
                                     </label>
                                     <Input
@@ -910,7 +839,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Badge Number
                                     </label>
                                     <Input
@@ -920,7 +849,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Department
                                     </label>
                                     <Input
@@ -930,7 +859,7 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Rank
                                     </label>
                                     <Input
@@ -940,16 +869,16 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                    <label className="block text-sm font-medium text-foreground mb-1">
                                         Admin Role
                                     </label>
                                     <select
-                                        value={editForm.admin_role || ''}
+                                        aria-label="Admin role" value={editForm.admin_role || ''}
                                         onChange={(e) => setEditForm(prev => ({
                                             ...prev,
                                             admin_role: (e.target.value as UserEditForm['admin_role']) || null
                                         }))}
-                                        className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-white"
+                                        className="w-full px-3 py-2 bg-muted border border-border rounded-md text-foreground"
                                     >
                                         <option value="">No Admin Role</option>
                                         <option value="support_admin">Support Admin</option>
@@ -1078,12 +1007,12 @@ function UserProfilePage() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
                     {/* Current Subscription */}
                     <Card className="p-4 lg:p-6">
-                        <h3 className="text-lg font-semibold text-white mb-4">Current Subscription</h3>
+                        <h3 className="text-lg font-semibold text-foreground mb-4">Stripe billing</h3>
                         {userData.subscription ? (
                             <div className="space-y-4">
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                                     <div>
-                                        <p className="text-lg sm:text-xl font-bold text-white capitalize">
+                                        <p className="text-lg sm:text-xl font-bold text-foreground capitalize">
                                             {userData.subscription.tier} Plan
                                         </p>
                                         <Badge
@@ -1096,25 +1025,17 @@ function UserProfilePage() {
                                             {userData.subscription.status}
                                         </Badge>
                                     </div>
-                                    <div className="text-left sm:text-right">
-                                        <p className="text-xl sm:text-2xl font-bold text-white">
-                                            ${userData.subscription.tier === 'tier1' ? '9' :
-                                                userData.subscription.tier === 'tier2' ? '19' :
-                                                    userData.subscription.tier === 'tier3' ? '49' : '0'}
-                                        </p>
-                                        <p className="text-sm text-neutral-400">/month</p>
-                                    </div>
                                 </div>
                                 <div className="space-y-2">
                                     <div className="flex justify-between">
                                         <span className="text-neutral-400">Period Start:</span>
-                                        <span className="text-white">
+                                        <span className="text-foreground">
                                             {new Date(userData.subscription.current_period_start).toLocaleDateString()}
                                         </span>
                                     </div>
                                     <div className="flex justify-between">
                                         <span className="text-neutral-400">Period End:</span>
-                                        <span className="text-white">
+                                        <span className="text-foreground">
                                             {new Date(userData.subscription.current_period_end).toLocaleDateString()}
                                         </span>
                                     </div>
@@ -1127,7 +1048,7 @@ function UserProfilePage() {
                                         </div>
                                     )}
                                     {userData.paymentHistory && userData.paymentHistory.length > 0 && (
-                                        <div className="mt-4 pt-4 border-t border-neutral-700">
+                                        <div className="mt-4 pt-4 border-t border-border">
                                             <p className="text-sm text-neutral-400 mb-2">Recent Payments:</p>
                                             <div className="space-y-1">
                                                 {userData.paymentHistory.slice(0, 3).map(payment => (
@@ -1151,8 +1072,7 @@ function UserProfilePage() {
                         ) : (
                             <div className="text-center py-8">
                                 <CreditCardIcon className="h-12 w-12 text-neutral-400 mx-auto mb-4" />
-                                <p className="text-neutral-400 mb-4">No active subscription</p>
-                                <p className="text-sm text-neutral-500">User has free access to beginner content</p>
+                                <p className="text-neutral-400 mb-4">No Stripe subscription</p>
                                 {userData.paymentHistory && userData.paymentHistory.length > 0 && (
                                     <div className="mt-4">
                                         <p className="text-sm text-neutral-400">
@@ -1162,40 +1082,44 @@ function UserProfilePage() {
                                 )}
                             </div>
                         )}
+                        {canGrantTier && userData.subscription?.status === 'active' && (
+                            <div className="mt-4 space-y-2">
+                                <Button type="button" variant="primary" className="h-auto whitespace-normal flex-col"
+                                    aria-expanded={showBillingHelp} onClick={() => setShowBillingHelp(!showBillingHelp)}>
+                                    How to use Cancel Subscription in Stripe
+                                    <div className="text-sm font-normal">Cancel at end of current period</div>
+                                </Button>
+                                {showBillingHelp && <p>In Stripe, open the subscription, choose cancellation and select the end of the billing period. This page cannot cancel billing.</p>}
+                            </div>
+                        )}
                     </Card>
 
-                    {/* Subscription Management */}
-                    {canManageSubscriptions && (
-                        <Card className="p-6">
-                            <h3 className="text-lg font-semibold text-white mb-4">Manage Subscription</h3>
-                            <div className="space-y-3">
-                                {subscriptionActions.map(action => (
-                                    <Button
-                                        key={action.id}
-                                        variant={action.variant || 'outline'}
-                                        onClick={action.action}
-                                        disabled={action.disabled || updateSubscriptionMutation.isPending}
-                                        className="w-full justify-start"
-                                    >
-                                        <div className="text-left">
-                                            <div className="font-medium">{action.label}</div>
-                                            <div className="text-sm font-normal text-current">{action.description}</div>
-                                        </div>
+                    <Card className="p-6 space-y-4">
+                        <h3 className="text-lg font-semibold">Complimentary access</h3>
+                        <p>Current grant: {tierLabels[manualTier]}</p>
+                        <p className="text-sm">Members get the higher of their grant and any active or trialing Stripe plan. Clearing a grant leaves billing unchanged.</p>
+                        {canGrantTier && (
+                            <div className="flex flex-wrap gap-2">
+                                {Object.entries(tierLabels).map(([tier, label]) => (
+                                    <Button key={tier} type="button" variant="outline"
+                                        disabled={tier === manualTier || updateManualTier.isPending}
+                                        onClick={() => updateManualTier.mutate(tier as SubscriptionTier)}>
+                                        {tier === 'none' ? 'Clear grant' : 'Grant ' + label}
                                     </Button>
                                 ))}
                             </div>
-                        </Card>
-                    )}
+                        )}
+                    </Card>
 
                     {/* Subscription History */}
                     <Card className="p-6 lg:col-span-2">
-                        <h3 className="text-lg font-semibold text-white mb-4">Subscription History</h3>
+                        <h3 className="text-lg font-semibold text-foreground mb-4">Subscription History</h3>
                         {userData.subscriptionHistory && userData.subscriptionHistory.length > 0 ? (
                             <div className="space-y-3">
                                 {userData.subscriptionHistory.map(sub => (
-                                    <div key={sub.id} className="flex items-center justify-between p-3 bg-neutral-800 rounded-lg">
+                                    <div key={sub.id} className="flex items-center justify-between p-3 bg-muted text-foreground rounded-lg">
                                         <div>
-                                            <p className="font-medium text-white capitalize">{sub.tier} Plan</p>
+                                            <p className="font-medium text-foreground capitalize">{sub.tier} Plan</p>
                                             <p className="text-sm text-neutral-400">
                                                 {new Date(sub.created_at).toLocaleDateString()} -
                                                 {sub.canceled_at ? new Date(sub.canceled_at).toLocaleDateString() : 'Present'}
@@ -1223,7 +1147,7 @@ function UserProfilePage() {
             {activeTab === 'activity' && (
                 <Card className="p-6">
                     <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-lg font-semibold text-white">Activity Timeline</h3>
+                        <h3 className="text-lg font-semibold text-foreground">Activity Timeline</h3>
                         <Badge variant="warning" className="text-xs">
                             Enhanced Soon
                         </Badge>
@@ -1231,7 +1155,7 @@ function UserProfilePage() {
                     {userData.activityTimeline && userData.activityTimeline.length > 0 ? (
                         <div className="space-y-4">
                             {userData.activityTimeline.slice(0, 20).map(event => (
-                                <div key={event.id} className="flex items-start gap-4 p-4 bg-neutral-800 rounded-lg">
+                                <div key={event.id} className="flex items-start gap-4 p-4 bg-muted text-foreground rounded-lg">
                                     <div className={`p-2 rounded-full ${event.type === 'video_watched' ? 'bg-blue-500/20 text-blue-400' :
                                         event.type === 'question_asked' ? 'bg-green-500/20 text-green-400' :
                                             event.type === 'subscription_changed' ? 'bg-yellow-500/20 text-yellow-400' :
@@ -1246,7 +1170,7 @@ function UserProfilePage() {
                                     </div>
                                     <div className="flex-1">
                                         <div className="flex items-center justify-between">
-                                            <h4 className="font-medium text-white">{event.title}</h4>
+                                            <h4 className="font-medium text-foreground">{event.title}</h4>
                                             <span className="text-sm text-neutral-400">
                                                 {new Date(event.timestamp).toLocaleDateString()}
                                             </span>
@@ -1264,28 +1188,28 @@ function UserProfilePage() {
 
             {activeTab === 'progress' && (
                 <Card className="p-6">
-                    <h3 className="text-lg font-semibold text-white mb-4">Learning Progress</h3>
+                    <h3 className="text-lg font-semibold text-foreground mb-4">Learning Progress</h3>
                     {userData.progress && userData.progress.length > 0 ? (
                         <div className="space-y-4">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                                <div className="text-center p-4 bg-neutral-800 rounded-lg">
-                                    <p className="text-2xl font-bold text-white">{pStats ? pStats.totalWatched : 'Unavailable'}</p>
+                                <div className="text-center p-4 bg-muted text-foreground rounded-lg">
+                                    <p className="text-2xl font-bold text-foreground">{pStats ? pStats.totalWatched : 'Unavailable'}</p>
                                     <p className="text-sm text-neutral-400">Videos Started</p>
                                 </div>
-                                <div className="text-center p-4 bg-neutral-800 rounded-lg">
+                                <div className="text-center p-4 bg-muted text-foreground rounded-lg">
                                     <p className="text-2xl font-bold text-green-400">{pStats ? pStats.completedCount : 'Unavailable'}</p>
                                     <p className="text-sm text-neutral-400">Videos Completed</p>
                                 </div>
-                                <div className="text-center p-4 bg-neutral-800 rounded-lg">
+                                <div className="text-center p-4 bg-muted text-foreground rounded-lg">
                                     <p className="text-2xl font-bold text-blue-400">{pStats ? `${pStats.averageProgress.toFixed(1)}%` : 'Unavailable'}</p>
                                     <p className="text-sm text-neutral-400">Average Progress</p>
                                 </div>
                             </div>
                             <div className="space-y-3">
                                 {userData.progress.slice(0, 10).map(progress => (
-                                    <div key={progress.id} className="flex items-center justify-between p-4 bg-neutral-800 rounded-lg">
+                                    <div key={progress.id} className="flex items-center justify-between p-4 bg-muted text-foreground rounded-lg">
                                         <div className="flex-1">
-                                            <h4 className="font-medium text-white">
+                                            <h4 className="font-medium text-foreground">
                                                 {progress.video?.title || 'Unknown Video'}
                                             </h4>
                                             <p className="text-sm text-neutral-400">
@@ -1300,7 +1224,7 @@ function UserProfilePage() {
                                                     style={{ width: `${progress.progress_percentage}% ` }}
                                                 />
                                             </div>
-                                            <span className="text-sm text-white w-12 text-right">
+                                            <span className="text-sm text-foreground w-12 text-right">
                                                 {progress.progress_percentage.toFixed(0)}%
                                             </span>
                                             {progress.completed && (
@@ -1319,13 +1243,13 @@ function UserProfilePage() {
 
             {activeTab === 'questions' && (
                 <Card className="p-6">
-                    <h3 className="text-lg font-semibold text-white mb-4">Questions & Answers</h3>
+                    <h3 className="text-lg font-semibold text-foreground mb-4">Questions & Answers</h3>
                     {userData.questions && userData.questions.length > 0 ? (
                         <div className="space-y-4">
                             {userData.questions.map(question => (
-                                <div key={question.id} className="p-4 bg-neutral-800 rounded-lg">
+                                <div key={question.id} className="p-4 bg-muted text-foreground rounded-lg">
                                     <div className="flex items-start justify-between mb-2">
-                                        <h4 className="font-medium text-white">{question.title}</h4>
+                                        <h4 className="font-medium text-foreground">{question.title}</h4>
                                         <Badge
                                             variant={
                                                 question.status === 'answered' ? 'success' :
@@ -1350,17 +1274,17 @@ function UserProfilePage() {
                                                         {answer.is_official && (
                                                             <Badge variant="info" size="sm">Official</Badge>
                                                         )}
-                                                        <span className="text-xs text-neutral-500">
+                                                        <span className="text-xs text-foreground">
                                                             {new Date(answer.created_at).toLocaleDateString()}
                                                         </span>
                                                     </div>
-                                                    <p className="text-sm text-neutral-300">{answer.content}</p>
+                                                    <p className="text-sm text-foreground">{answer.content}</p>
                                                 </div>
                                             ))}
                                         </div>
                                     )}
 
-                                    <div className="flex items-center justify-between text-xs text-neutral-500 mt-3">
+                                    <div className="flex items-center justify-between text-xs text-foreground mt-3">
                                         <span>Asked: {new Date(question.created_at).toLocaleDateString()}</span>
                                         <span>{question.upvotes} upvotes</span>
                                     </div>
@@ -1378,18 +1302,18 @@ function UserProfilePage() {
                     {/* Add New Support Note */}
                     {canAddSupportNotes && (
                         <Card className="p-6">
-                            <h3 className="text-lg font-semibold text-white mb-4">Add Support Note</h3>
+                            <h3 className="text-lg font-semibold text-foreground mb-4">Add Support Note</h3>
                             {isAddingNote ? (
                                 <div className="space-y-4">
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div>
-                                            <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                            <label className="block text-sm font-medium text-foreground mb-1">
                                                 Note Type
                                             </label>
                                             <select
-                                                value={noteType}
+                                                aria-label="Note type" value={noteType}
                                                 onChange={(e) => setNoteType(e.target.value as SupportNote['type'])}
-                                                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-white"
+                                                className="w-full px-3 py-2 bg-muted border border-border rounded-md text-foreground"
                                             >
                                                 <option value="note">General Note</option>
                                                 <option value="warning">Warning</option>
@@ -1398,7 +1322,7 @@ function UserProfilePage() {
                                             </select>
                                         </div>
                                         <div className="flex items-center gap-3">
-                                            <label className="flex items-center gap-2 text-sm text-neutral-300">
+                                            <label className="flex items-center gap-2 text-sm text-foreground">
                                                 <input
                                                     type="checkbox"
                                                     checked={isInternal}
@@ -1410,15 +1334,15 @@ function UserProfilePage() {
                                         </div>
                                     </div>
                                     <div>
-                                        <label className="block text-sm font-medium text-neutral-300 mb-1">
+                                        <label className="block text-sm font-medium text-foreground mb-1">
                                             Note Content
                                         </label>
                                         <textarea
-                                            value={newNote}
+                                            aria-label="Note content" value={newNote}
                                             onChange={(e) => setNewNote(e.target.value)}
                                             placeholder="Enter support note..."
                                             rows={4}
-                                            className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-white resize-none"
+                                            className="w-full px-3 py-2 bg-muted border border-border rounded-md text-foreground resize-none"
                                         />
                                     </div>
                                     <div className="flex gap-2">
@@ -1451,11 +1375,11 @@ function UserProfilePage() {
 
                     {/* Support Notes History */}
                     <Card className="p-6">
-                        <h3 className="text-lg font-semibold text-white mb-4">Support Notes</h3>
+                        <h3 className="text-lg font-semibold text-foreground mb-4">Support Notes</h3>
                         {userData.supportNotes && userData.supportNotes.length > 0 ? (
                             <div className="space-y-4">
                                 {userData.supportNotes.map(note => (
-                                    <div key={note.id} className="p-4 bg-neutral-800 rounded-lg">
+                                    <div key={note.id} className="p-4 bg-muted text-foreground rounded-lg">
                                         <div className="flex items-start justify-between mb-2">
                                             <div className="flex items-center gap-2">
                                                 <Badge
@@ -1475,12 +1399,12 @@ function UserProfilePage() {
                                                     </Badge>
                                                 )}
                                             </div>
-                                            <span className="text-xs text-neutral-500">
+                                            <span className="text-xs text-foreground">
                                                 {new Date(note.created_at).toLocaleDateString()}
                                             </span>
                                         </div>
-                                        <p className="text-sm text-neutral-300 mb-2">{note.content}</p>
-                                        <div className="flex items-center justify-between text-xs text-neutral-500">
+                                        <p className="text-sm text-foreground mb-2">{note.content}</p>
+                                        <div className="flex items-center justify-between text-xs text-foreground">
                                             <span>By: {note.admin_name}</span>
                                         </div>
                                     </div>
@@ -1536,7 +1460,7 @@ function UserProfilePage() {
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-sm text-neutral-400">Last Payment</p>
-                                    <p className="text-sm font-medium text-white">
+                                    <p className="text-sm font-medium text-foreground">
                                         {userData.paymentHistory?.[0] ?
                                             new Date(userData.paymentHistory[0].created_at).toLocaleDateString() :
                                             'Never'
@@ -1550,11 +1474,11 @@ function UserProfilePage() {
 
                     {/* Payment History */}
                     <Card className="p-6">
-                        <h3 className="text-lg font-semibold text-white mb-4">Payment History</h3>
+                        <h3 className="text-lg font-semibold text-foreground mb-4">Payment History</h3>
                         {userData.paymentHistory && userData.paymentHistory.length > 0 ? (
                             <div className="space-y-3">
                                 {userData.paymentHistory.map(payment => (
-                                    <div key={payment.id} className="flex items-center justify-between p-4 bg-neutral-800 rounded-lg">
+                                    <div key={payment.id} className="flex items-center justify-between p-4 bg-muted text-foreground rounded-lg">
                                         <div className="flex items-center gap-4">
                                             <div className={`p-2 rounded-full ${payment.status === 'succeeded' ? 'bg-green-500/20 text-green-400' :
                                                 payment.status === 'failed' ? 'bg-red-500/20 text-red-400' :
@@ -1564,7 +1488,7 @@ function UserProfilePage() {
                                                 <BanknotesIcon className="h-4 w-4" />
                                             </div>
                                             <div>
-                                                <p className="font-medium text-white">
+                                                <p className="font-medium text-foreground">
                                                     ${payment.amount} {payment.currency.toUpperCase()}
                                                 </p>
                                                 <p className="text-sm text-neutral-400">
@@ -1583,7 +1507,7 @@ function UserProfilePage() {
                                             >
                                                 {payment.status}
                                             </Badge>
-                                            <p className="text-xs text-neutral-500 mt-1">
+                                            <p className="text-xs text-foreground mt-1">
                                                 {new Date(payment.created_at).toLocaleDateString()}
                                             </p>
                                         </div>

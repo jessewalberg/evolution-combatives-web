@@ -13,7 +13,6 @@ interface VerificationState {
     status: VerificationStatus
     message: string
     redirectUrl?: string
-    debugInfo?: string
 }
 
 function AuthConfirmPage() {
@@ -34,40 +33,36 @@ function AuthConfirmPage() {
     useEffect(() => {
         const handleEmailVerification = async () => {
             try {
-                const supabase = createBrowserClient()
-
-                // Query params
+                // Capture query and hash params before scrubbing them from the URL
                 const redirect_to = search.redirect_to
                 const error = search.error
                 const error_description = search.error_description
+                const token_hash = search.token_hash
+                const code = search.code
 
                 // Parse hash fragment (after #)
                 const hashParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.hash.slice(1) : '')
 
-                // Debug info
-                const debugInfo = {
-                    queryParams: search,
-                    hashParams: Object.fromEntries(hashParams.entries()),
-                    fullUrl: typeof window !== 'undefined' ? window.location.href : ''
-                }
-                console.log('Email verification params:', debugInfo)
-
                 // Three possible flows:
-                // 1. OTP verification -> token_hash & type in query string
-                // 2. Email confirmation for sign-up -> access_token / refresh_token in hash fragment
-                // 3. New signup flow -> code in hash fragment
-                const token_hash = search.token_hash
+                // 1. PKCE flow -> code in query string
+                // 2. OTP verification -> token_hash & type in query string
+                // 3. Email confirmation for sign-up -> access_token / refresh_token in hash fragment
                 const type = search.type || hashParams.get('type')
                 const access_token = hashParams.get('access_token')
                 const refresh_token = hashParams.get('refresh_token')
-                const code = search.code
+
+                // Immediately scrub sensitive verification/session parameters from the URL and history
+                if (typeof window !== 'undefined' && (window.location.search || window.location.hash)) {
+                    window.history.replaceState(null, '', '/auth/confirm')
+                }
+
+                const supabase = createBrowserClient()
 
                 // Handle error from Supabase
                 if (error) {
                     setVerificationState({
                         status: 'error',
-                        message: error_description || error || 'An error occurred during verification',
-                        debugInfo: JSON.stringify(debugInfo, null, 2)
+                        message: error_description || error || 'An error occurred during verification'
                     })
                     return
                 }
@@ -81,14 +76,12 @@ function AuthConfirmPage() {
                         if (exchangeError.message?.includes('code verifier')) {
                             setVerificationState({
                                 status: 'error',
-                                message: 'Please open this verification link in the same browser where you signed up. The security code is stored in your browser and cannot be transferred.',
-                                debugInfo: JSON.stringify(debugInfo, null, 2)
+                                message: 'Please open this verification link in the same browser where you signed up. The security code is stored in your browser and cannot be transferred.'
                             })
                         } else {
                             setVerificationState({
                                 status: 'error',
-                                message: 'Failed to verify email',
-                                debugInfo: JSON.stringify(debugInfo, null, 2)
+                                message: 'Failed to verify email'
                             })
                         }
                         return
@@ -126,8 +119,7 @@ function AuthConfirmPage() {
                         } else {
                             setVerificationState({
                                 status: 'error',
-                                message: 'Email verification failed',
-                                debugInfo: JSON.stringify(debugInfo, null, 2)
+                                message: 'Email verification failed'
                             })
                         }
                         return
@@ -146,8 +138,7 @@ function AuthConfirmPage() {
                     } else {
                         setVerificationState({
                             status: 'error',
-                            message: 'Verification failed - no session created',
-                            debugInfo: JSON.stringify(debugInfo, null, 2)
+                            message: 'Verification failed - no session created'
                         })
                     }
                     return
@@ -163,8 +154,7 @@ function AuthConfirmPage() {
                     if (sessionErr) {
                         setVerificationState({
                             status: 'error',
-                            message: 'Failed to create session from verification link',
-                            debugInfo: JSON.stringify(debugInfo, null, 2)
+                            message: 'Failed to create session from verification link'
                         })
                         return
                     }
@@ -182,8 +172,7 @@ function AuthConfirmPage() {
                     } else {
                         setVerificationState({
                             status: 'error',
-                            message: 'Verification failed - no session created',
-                            debugInfo: JSON.stringify(debugInfo, null, 2)
+                            message: 'Verification failed - no session created'
                         })
                     }
                     return
@@ -192,8 +181,7 @@ function AuthConfirmPage() {
                 // No valid parameters found
                 setVerificationState({
                     status: 'error',
-                    message: 'Invalid verification link - missing required parameters',
-                    debugInfo: JSON.stringify(debugInfo, null, 2)
+                    message: 'Invalid verification link - missing required parameters'
                 })
 
             } catch (error) {
@@ -209,7 +197,7 @@ function AuthConfirmPage() {
     }, [])
 
     return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-4 relative">
+        <main id="main-content" className="min-h-screen bg-background flex items-center justify-center p-4 relative">
             {/* Background pattern */}
             <div className="absolute inset-0 bg-background">
                 <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
@@ -268,18 +256,6 @@ function AuthConfirmPage() {
                     <p className="text-muted-foreground mb-6">
                         {verificationState.message}
                     </p>
-
-                    {/* Debug info in development */}
-                    {process.env.NODE_ENV === 'development' && verificationState.debugInfo && (
-                        <details className="mb-6 text-left">
-                            <summary className="text-xs text-muted-foreground cursor-pointer mb-2">
-                                Debug Information
-                            </summary>
-                            <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-40">
-                                {verificationState.debugInfo}
-                            </pre>
-                        </details>
-                    )}
 
                     {/* Actions */}
                     <div className="space-y-3">
@@ -366,7 +342,7 @@ function AuthConfirmPage() {
                     </div>
                 </Card>
             </div>
-        </div>
+        </main>
     )
 }
 

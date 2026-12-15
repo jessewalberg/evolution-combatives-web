@@ -3,12 +3,28 @@ import { shownText } from '@/src/lib/shown-error'
 import { hasPermission, validateApiAuthWithSession } from '@/src/lib/api-auth'
 import { CloudflareStreamError, isValidStreamVideoId } from '@/src/services/cloudflare-stream'
 
+async function parseJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+    try {
+        const parsed: unknown = await request.json()
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null
+    } catch {
+        return null
+    }
+}
+
 export async function POST({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('users.read')
     if ('error' in authResult) return authResult.error
 
+    const body = await parseJsonObject(request)
+    if (!body) {
+        return json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
+    }
+
     try {
-        const { action, ...data } = await request.json()
+        const { action, ...data } = body
         if ((action === 'generateAdminPreviewUrl' || action === 'generateThumbnailUrl') &&
             !hasPermission(authResult.user.role, 'content.read')) {
             return json({ success: false, error: 'Insufficient permissions' }, { status: 403 })
@@ -21,7 +37,7 @@ export async function POST({ request }: { request: Request }) {
         const { cloudflareStreamService } = await import('@/src/services/cloudflare-stream')
 
         switch (action) {
-            case 'getUploadUrl':
+            case 'getUploadUrl': {
                 const uploadOptions: {
                     maxDurationSeconds?: number
                     allowedOrigins?: string[]
@@ -36,7 +52,7 @@ export async function POST({ request }: { request: Request }) {
                 }
                 if (Array.isArray(data.allowedOrigins)) {
                     uploadOptions.allowedOrigins = data.allowedOrigins.filter(
-                        (o: unknown) => typeof o === 'string'
+                        (o: unknown): o is string => typeof o === 'string'
                     )
                 }
                 if (typeof data.thumbnailTimestampPct === 'number') {
@@ -51,9 +67,9 @@ export async function POST({ request }: { request: Request }) {
                 if (typeof data.scheduledDeletion === 'string') {
                     uploadOptions.scheduledDeletion = data.scheduledDeletion
                 }
-                if (data.metadata && typeof data.metadata === 'object') {
+                if (data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata)) {
                     uploadOptions.metadata = {}
-                    for (const [k, v] of Object.entries(data.metadata)) {
+                    for (const [k, v] of Object.entries(data.metadata as Record<string, unknown>)) {
                         if (typeof v === 'string') {
                             uploadOptions.metadata[k] = v
                         }
@@ -61,13 +77,21 @@ export async function POST({ request }: { request: Request }) {
                 }
                 const uploadUrl = await cloudflareStreamService.upload.getUploadUrl(uploadOptions)
                 return json({ success: true, data: uploadUrl })
+            }
 
-            case 'checkUploadStatus':
+            case 'checkUploadStatus': {
+                if (typeof data.streamId !== 'string' || !isValidStreamVideoId(data.streamId)) {
+                    return json(
+                        { success: false, error: 'Invalid video ID format' },
+                        { status: 400 }
+                    )
+                }
                 const status = await cloudflareStreamService.upload.checkUploadStatus(data.streamId)
                 return json({ success: true, data: status })
+            }
 
             case 'generateAdminPreviewUrl': {
-                if (!isValidStreamVideoId(data.videoId)) {
+                if (typeof data.videoId !== 'string' || !isValidStreamVideoId(data.videoId)) {
                     return json(
                         { success: false, error: 'Invalid video ID format' },
                         { status: 400 }
@@ -78,19 +102,31 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true, data: { previewUrl } })
             }
 
-            case 'generateThumbnailUrl':
-                if (!isValidStreamVideoId(data.videoId)) {
+            case 'generateThumbnailUrl': {
+                if (typeof data.videoId !== 'string' || !isValidStreamVideoId(data.videoId)) {
                     return json(
                         { success: false, error: 'Invalid video ID format' },
                         { status: 400 }
                     )
                 }
-                const thumbnailUrl = await cloudflareStreamService.video.generateThumbnailUrl(data.videoId, data.options)
+                const thumbnailOptions =
+                    data.options && typeof data.options === 'object' && !Array.isArray(data.options)
+                        ? (data.options as Parameters<typeof cloudflareStreamService.video.generateThumbnailUrl>[1])
+                        : undefined
+                const thumbnailUrl = await cloudflareStreamService.video.generateThumbnailUrl(data.videoId, thumbnailOptions)
                 return json({ success: true, data: { thumbnailUrl } })
+            }
 
-            case 'retryProcessing':
+            case 'retryProcessing': {
+                if (typeof data.videoId !== 'string' || !isValidStreamVideoId(data.videoId)) {
+                    return json(
+                        { success: false, error: 'Invalid video ID format' },
+                        { status: 400 }
+                    )
+                }
                 await cloudflareStreamService.video.retryProcessing(data.videoId)
                 return json({ success: true })
+            }
 
             default:
                 return json(

@@ -55,7 +55,7 @@ export interface Database {
                     id: string;
                     user_id: string;
                     tier: 'none' | 'tier1' | 'tier2' | 'tier3';
-                    status: 'active' | 'canceled' | 'past_due' | 'incomplete' | 'incomplete_expired' | 'trialing' | 'unpaid';
+                    status: SubscriptionStatus;
                     stripe_subscription_id: string | null;
                     stripe_customer_id: string | null;
                     current_period_start: string;
@@ -69,7 +69,7 @@ export interface Database {
                     id?: string;
                     user_id: string;
                     tier: 'none' | 'tier1' | 'tier2' | 'tier3';
-                    status: 'active' | 'canceled' | 'past_due' | 'incomplete' | 'incomplete_expired' | 'trialing' | 'unpaid';
+                    status: SubscriptionStatus;
                     stripe_subscription_id?: string | null;
                     stripe_customer_id?: string | null;
                     current_period_start: string;
@@ -81,7 +81,7 @@ export interface Database {
                     id?: string;
                     user_id?: string;
                     tier?: 'none' | 'tier1' | 'tier2' | 'tier3';
-                    status?: 'active' | 'canceled' | 'past_due' | 'incomplete' | 'incomplete_expired' | 'trialing' | 'unpaid';
+                    status?: SubscriptionStatus;
                     stripe_subscription_id?: string | null;
                     stripe_customer_id?: string | null;
                     current_period_start?: string;
@@ -405,7 +405,7 @@ export interface Database {
         Enums: {
             subscription_tier: 'tier1' | 'tier2' | 'tier3';
             admin_role: 'super_admin' | 'content_admin' | 'support_admin';
-            subscription_status: 'active' | 'canceled' | 'past_due' | 'incomplete' | 'incomplete_expired' | 'trialing' | 'unpaid';
+            subscription_status: SubscriptionStatus;
             video_difficulty: 'none' | 'tier1' | 'tier2' | 'tier3';
             processing_status: 'uploading' | 'processing' | 'ready' | 'error';
             question_status: 'pending' | 'answered' | 'closed';
@@ -424,7 +424,7 @@ export type Enums<T extends keyof Database['public']['Enums']> = Database['publi
 // Use database enum for subscription tiers to match the database schema
 export type SubscriptionTier = 'none' | 'tier1' | 'tier2' | 'tier3';
 export type AdminRole = 'super_admin' | 'content_admin' | 'support_admin';
-export type SubscriptionStatus = 'active' | 'canceled' | 'past_due' | 'incomplete' | 'incomplete_expired' | 'trialing' | 'unpaid';
+export type SubscriptionStatus = 'active' | 'canceled' | 'past_due' | 'incomplete' | 'incomplete_expired' | 'trialing' | 'unpaid' | 'paused';
 export type VideoDifficulty = 'none' | 'tier1' | 'tier2' | 'tier3';
 export type ProcessingStatus = 'uploading' | 'processing' | 'ready' | 'error';
 export type QuestionStatus = 'pending' | 'answered' | 'closed';

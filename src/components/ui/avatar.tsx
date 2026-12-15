@@ -46,7 +46,7 @@ const avatarVariants = cva(
 
             variant: {
                 // Default - Neutral background
-                default: 'bg-neutral-700 border-neutral-600',
+                default: 'bg-neutral-700 border-neutral-600 [.light_&]:text-white!',
 
                 // Primary - Brand colored background
                 primary: 'bg-primary-600 border-primary-500',

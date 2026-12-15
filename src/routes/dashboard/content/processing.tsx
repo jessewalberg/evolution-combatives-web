@@ -544,8 +544,9 @@ function ProcessingPage() {
                 </div>
                 <div className="flex items-center gap-3">
                     <div className="flex items-center gap-2">
-                        <label className="text-sm text-neutral-300">Auto-refresh:</label>
+                        <label htmlFor="processing-auto-refresh" className="text-sm text-neutral-300">Auto-refresh:</label>
                         <input
+                            id="processing-auto-refresh"
                             type="checkbox"
                             checked={autoRefresh}
                             onChange={(e) => setAutoRefresh(e.target.checked)}
@@ -553,6 +554,7 @@ function ProcessingPage() {
                         />
                     </div>
                     <select
+                        aria-label="Auto-refresh interval"
                         value={refreshInterval}
                         onChange={(e) => setRefreshInterval(Number(e.target.value))}
                         disabled={!autoRefresh}
