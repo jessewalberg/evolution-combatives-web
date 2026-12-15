@@ -405,6 +405,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                                 <TableHead className="w-12">
                                     <input
                                         type="checkbox"
+                                        aria-label="Select all videos"
                                         checked={paginatedVideos.length > 0 && paginatedVideos.every(v => selectedVideos.has(v.id))}
                                         onChange={(e) => handleSelectAll(e.target.checked)}
                                         className="rounded border-input bg-background text-primary focus:ring-primary"
@@ -464,6 +465,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                                     <TableCell>
                                         <input
                                             type="checkbox"
+                                            aria-label={`Select ${video.title}`}
                                             checked={selectedVideos.has(video.id)}
                                             onChange={(e) => handleVideoSelect(video.id, e.target.checked)}
                                             className="rounded border-input bg-background text-primary focus:ring-primary"

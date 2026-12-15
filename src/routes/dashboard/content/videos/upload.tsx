@@ -91,6 +91,7 @@ function VideoUploadPage() {
                     <Button
                         variant="ghost"
                         size="sm"
+                        aria-label="Go back"
                         onClick={() => window.history.back()}
                         className="p-2 self-start"
                     >
