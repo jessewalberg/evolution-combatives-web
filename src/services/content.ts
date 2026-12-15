@@ -239,29 +239,17 @@ export const contentQueries = {
             }
         }
 
-        let instructorVideoIds: string[] | undefined
-        if (filters.instructorId) {
-            const { data: links, error: linkErr } = await supabase
-                .from('video_instructors')
-                .select('video_id')
-                .eq('instructor_id', filters.instructorId)
-            if (linkErr) throw handleSupabaseError(linkErr)
-            instructorVideoIds = [...new Set(
-                (links || [])
-                    .map((row: { video_id?: unknown }) => row.video_id)
-                    .filter((id: unknown): id is string => typeof id === 'string' && VIDEO_UUID_RE.test(id))
-            )]
-        }
+        const selectClause = `
+            *,
+            categories!category_id(
+                *,
+                disciplines!discipline_id(*)
+            )${filters.instructorId ? ',\n            video_instructors!video_instructors_video_id_fkey()' : ''}
+        `
 
         let query = supabase
             .from('videos')
-            .select(`
-                *,
-                categories!category_id(
-                    *,
-                    disciplines!discipline_id(*)
-                )
-            `, { count: 'exact' })
+            .select(selectClause, { count: 'exact' })
 
         // Apply filters
         if (filters.search) {
@@ -273,11 +261,9 @@ export const contentQueries = {
             query = query.in('category_id', disciplineCategoryIds)
         }
         if (filters.instructorId) {
-            if (instructorVideoIds && instructorVideoIds.length > 0) {
-                query = query.or(`instructor_id.eq.${filters.instructorId},id.in.(${instructorVideoIds.join(',')})`)
-            } else {
-                query = query.eq('instructor_id', filters.instructorId)
-            }
+            query = query
+                .eq('video_instructors.instructor_id', filters.instructorId)
+                .or(`instructor_id.eq.${filters.instructorId},video_instructors.not.is.null`)
         }
         if (filters.subscriptionTier) {
             query = query.eq('tier_required', filters.subscriptionTier)
@@ -302,7 +288,7 @@ export const contentQueries = {
         const total = count || 0
         const totalPages = total > 0 ? Math.ceil(total / pageSize) : 0
         return {
-            data: (error?.code === 'PGRST103' ? [] : data || []) as VideoWithRelations[],
+            data: (error?.code === 'PGRST103' ? [] : data || []) as unknown as VideoWithRelations[],
             count: total, totalCount: total, page, pageSize, totalPages,
             hasMore: page < totalPages
         }
