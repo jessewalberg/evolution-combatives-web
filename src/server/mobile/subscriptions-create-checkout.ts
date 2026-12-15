@@ -51,7 +51,15 @@ export async function POST({ request }: { request: Request }) {
     }
 
     try {
-        const requestBody = await request.json()
+        let requestBody: unknown
+        try {
+            requestBody = await request.json()
+        } catch {
+            return json({ success: false, error: 'Invalid JSON request body' }, { status: 400 })
+        }
+        if (requestBody === null || typeof requestBody !== 'object' || Array.isArray(requestBody)) {
+            return json({ success: false, error: 'Request body must be a JSON object' }, { status: 400 })
+        }
         const validatedData = CreateCheckoutSchema.parse(requestBody)
         const { tier, successUrl, cancelUrl, upgradeFromTier, stripeSubscriptionId } = validatedData
 

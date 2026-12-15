@@ -31,7 +31,15 @@ const loginRequestSchema = z.object({
 export async function POST({ request }: { request: Request }) {
     try {
         // Parse and validate request body
-        const body = await request.json()
+        let body: unknown
+        try {
+            body = await request.json()
+        } catch {
+            return json({ success: false, error: 'Validation error', message: 'Invalid JSON request body' }, { status: 400 })
+        }
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+            return json({ success: false, error: 'Validation error', message: 'Request body must be a JSON object' }, { status: 400 })
+        }
         const validatedData = loginRequestSchema.parse(body)
 
         // Create Supabase client
