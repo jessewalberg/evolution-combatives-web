@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+sandbox="$(git config --bool --get lifeT3.builderSandbox 2>/dev/null || echo false)"
+if [ "$sandbox" = "true" ] && [ "${LIFE_T3_GATE_PUBLISHING:-0}" != "1" ]; then
+  echo "pre-push: direct git push inside a builder sandbox is forbidden; publish via 'python3 -m life_t3.gate publish'." >&2
+  exit 1
+fi
+
+zero_sha="0000000000000000000000000000000000000000"
+saw_stdin=0
+outgoing_shas=()
+
+if [ ! -t 0 ]; then
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [ -z "${remote_ref:-}" ] && continue
+    saw_stdin=1
+    if [ "$remote_ref" = "refs/heads/main" ] || [ "$remote_ref" = "refs/heads/master" ] || [ "$remote_ref" = "main" ] || [ "$remote_ref" = "master" ]; then
+      echo "pre-push: direct push to protected destination $remote_ref is forbidden." >&2
+      exit 1
+    fi
+    case "$remote_ref" in
+      refs/heads/*)
+        if [ "${local_sha:-$zero_sha}" != "$zero_sha" ]; then
+          outgoing_shas+=("$local_sha")
+        fi
+        ;;
+    esac
+  done
+fi
+
+if [ "$saw_stdin" -eq 0 ]; then
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
+  if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+    echo "pre-push: direct push to $branch is forbidden." >&2
+    exit 1
+  fi
+  outgoing_shas+=("$(git rev-parse HEAD)")
+fi
+
+if [ "${#outgoing_shas[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+ctl_root="${LIFE_T3_CONTROL_ROOT:-/home/thesortinghat/.navi-app}"
+if [ "${LIFE_T3_GATE_PUBLISHING:-0}" = "1" ] && [ ! -f "$ctl_root/life_t3/attestation.py" ]; then
+  echo "pre-push: attestation verifier missing at $ctl_root/life_t3/attestation.py; refusing publish." >&2
+  exit 1
+fi
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+work_dir="$repo_root"
+if [ -f "$repo_root/stack/package.json" ]; then
+  work_dir="$repo_root/stack"
+fi
+
+TURBO_FORCE=1 bun run --cwd "$work_dir" verify:gates
+
+if [ "${LIFE_T3_GATE_PUBLISHING:-0}" = "1" ]; then
+  for sha in "${outgoing_shas[@]}"; do
+    PYTHONPATH="$ctl_root" python3 -P -m life_t3.attestation verify \
+      --repo "$repo_root" \
+      --commit "$sha" \
+      --signers "$repo_root/.github/attestation-signers"
+  done
+fi

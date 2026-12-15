@@ -24,7 +24,17 @@
     "test:e2e:ui": "playwright test --ui --project=chromium --project=webkit",
     "test:e2e:headed": "playwright test --headed --project=chromium --project=webkit",
     "test:e2e:visual": "playwright test --grep @visual",
-    "test:e2e:visual:update": "playwright test --grep @visual --update-snapshots"
+    "test:e2e:visual:update": "playwright test --grep @visual --update-snapshots",
+    "lint:anti-slop": "bun scripts/run-anti-slop.mjs",
+    "check:suppressions": "bun scripts/check-lint-suppressions.mjs",
+    "check:agent-docs": "bun scripts/check-agent-docs.mjs",
+    "check:e2e-workflows": "bun scripts/check-e2e-workflows.mjs",
+    "verify:persistence": "bun scripts/verify-persistence-coverage.mjs",
+    "check:authz-swarm": "bun scripts/check-authz-swarm.mjs",
+    "e2e:measured": "bun scripts/run-e2e-measured.mjs",
+    "test:scripts": "bun test --coverage scripts/primitives.spec.mjs",
+    "verify:gates": "bun run lint:anti-slop && bun run check:suppressions && bun run check:agent-docs && bun run check:e2e-workflows && bun run verify:persistence && bun run check:authz-swarm && bun run test:scripts && bun run lint",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -1,0 +1,197 @@
+name: final-boss-check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  final-boss-check:
+    name: final-boss-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      PINNED_SIGNER_LINE: 'life-t3-gate@omarchy-hp namespaces="life-t3-attestation,life-t3-policy-approval" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBY4vtAMNLB3o2On3lJDpDUldp8Z7exp7/RHAEbiahUh'
+    steps:
+      - name: Checkout trusted base branch only
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR commit object and signed Git notes (hooks disabled)
+        run: |
+          set -euo pipefail
+          git -c core.hooksPath=/dev/null fetch --no-tags \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "${BASE_REF}:refs/remotes/trusted/base" \
+            "${PR_HEAD}" \
+            "+refs/notes/attestations:refs/notes/attestations"
+          git -c core.hooksPath=/dev/null fetch --no-tags \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "+refs/notes/policy-approvals:refs/notes/policy-approvals" 2>/dev/null || true
+
+      - name: Verify signed attestation and policy approval from trusted code
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          GIT_PINS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"]
+          PROTECTED_PREFIXES = (
+              ".github/", "CODEOWNERS", "AGENTS.md", "CLAUDE.md", ".agents/", ".claude/",
+              ".githooks/", ".husky/", "oxlint.config.mjs", ".oxlintrc.json", "biome.json",
+              "eslint.config.mjs", ".eslintrc.js", "tools/oxlint/", "scripts/check-",
+              "stack/biome.json", "stack/oxlint.config.mjs", "stack/scripts/check-",
+              "migrations/", "stack/migrations/", "supabase/migrations/",
+              "docs/hard-rules.md", "life_t3/authority_policy.json",
+          )
+          SUPPRESSION_WORDS = (
+              "oxlint-disable", "eslint-disable", "biome-ignore",
+              "@ts-ignore", "@ts-expect-error", "# noqa", "# type: ignore",
+          )
+          SCANNER_SELF_PATHS = frozenset({
+              "life_t3/authority_policy.json",
+              "life_t3/anti_slop.py",
+              "life_t3/gate.py",
+              "life_t3/github_merge.py",
+              "life_t3/specs/primitives_spec.py",
+              ".github/workflows/final-boss-check.yml",
+              "tools/portfolio-primitives/workflows/final-boss-check.yml",
+              "tools/portfolio-primitives/scripts-mjs/lib/primitives.mjs",
+              "tools/portfolio-primitives/scripts-mjs/primitives.spec.mjs",
+              "tools/portfolio-primitives/scripts-mjs/check-lint-suppressions.mjs",
+              "scripts/lib/primitives.mjs",
+              "scripts/primitives.spec.mjs",
+              "scripts/check-lint-suppressions.mjs",
+              "stack/scripts/lib/primitives.mjs",
+              "stack/scripts/primitives.spec.mjs",
+              "stack/scripts/check-lint-suppressions.mjs",
+          })
+          DOCS_ONLY = re.compile(r"^(?:docs/|README\.md$|CHANGELOG\.md$|map/model/)")
+          PR_HEAD = os.environ["PR_HEAD"].strip()
+
+          def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+              proc = subprocess.run(["git", *GIT_PINS, *args], text=True, capture_output=True, check=False)
+              if check and proc.returncode != 0:
+                  raise SystemExit(f"git {' '.join(args[:3])} failed: {(proc.stderr or proc.stdout).strip()}")
+              return proc
+
+          def verify_ssh_note(note_raw: str, signers_file: Path, expected_ns: str, commit_sha: str, tree_sha: str) -> dict:
+              doc = json.loads(note_raw)
+              if doc.get("namespace") != expected_ns:
+                  raise SystemExit(f"namespace mismatch: {doc.get('namespace')!r} != {expected_ns!r}")
+              identity = doc.get("identity", "")
+              payload = doc.get("payload")
+              sig = doc.get("signature", "")
+              if not isinstance(payload, dict) or not identity or not sig:
+                  raise SystemExit("malformed signed git note")
+              canonical = (json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+              with tempfile.TemporaryDirectory() as tmp:
+                  sig_path = Path(tmp) / "note.sig"
+                  sig_path.write_text(sig.strip() + "\n", encoding="utf-8")
+                  res = subprocess.run(
+                      ["ssh-keygen", "-Y", "verify", "-f", str(signers_file), "-I", identity, "-n", expected_ns, "-s", str(sig_path)],
+                      input=canonical, capture_output=True, check=False,
+                  )
+                  if res.returncode != 0:
+                      raise SystemExit(f"OpenSSH signature verification failed ({expected_ns}): {res.stderr.decode('utf-8', 'replace').strip()}")
+              if payload.get("commit_sha") != commit_sha or payload.get("tree_sha") != tree_sha:
+                  raise SystemExit(f"commit/tree binding mismatch in {expected_ns} note")
+              return payload
+
+          def verify_role_verdicts(roles: dict) -> None:
+              if not isinstance(roles, dict):
+                  raise SystemExit("verify-attestation FAILED: attestation payload missing roles dictionary")
+              impl = roles.get("implementer") or {}
+              impl_prov = str(impl.get("provider") or "")
+              rev = roles.get("code_reviewer")
+              if not isinstance(rev, dict) or rev.get("verdict") != "approve" or not str(rev.get("evidence_ref") or "").strip():
+                  raise SystemExit("verify-attestation FAILED: missing passing code_reviewer ('approve') and evidence_ref")
+              ver = roles.get("runtime_verifier")
+              if not isinstance(ver, dict) or ver.get("verdict") != "pass" or not str(ver.get("evidence_ref") or "").strip():
+                  raise SystemExit("verify-attestation FAILED: missing passing runtime_verifier ('pass') and evidence_ref")
+              if impl_prov not in ("", "local"):
+                  if rev.get("provider") == impl_prov or ver.get("provider") == impl_prov:
+                      raise SystemExit("verify-attestation FAILED: reviewer/verifier provider must differ from implementer")
+
+          tree_sha = git("rev-parse", f"{PR_HEAD}^{{tree}}").stdout.strip()
+          merge_base = git("merge-base", "refs/remotes/trusted/base", PR_HEAD).stdout.strip()
+
+          trusted_signers_proc = git("show", "refs/remotes/trusted/base:.github/attestation-signers", check=False)
+          bootstrap_mode = trusted_signers_proc.returncode != 0
+          signers_content = trusted_signers_proc.stdout if not bootstrap_mode else (os.environ["PINNED_SIGNER_LINE"] + "\n")
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              signers_path = Path(tmpdir) / "allowed_signers"
+              signers_path.write_text(signers_content, encoding="utf-8")
+
+              att_proc = git("notes", "--ref=refs/notes/attestations", "show", PR_HEAD, check=False)
+              if att_proc.returncode != 0 or not att_proc.stdout.strip():
+                  raise SystemExit(f"verify-attestation FAILED: no signed note at refs/notes/attestations for {PR_HEAD}")
+              att_payload = verify_ssh_note(att_proc.stdout, signers_path, "life-t3-attestation", PR_HEAD, tree_sha)
+              if att_payload.get("diff_guard") != "pass" or att_payload.get("verification") != "pass":
+                  raise SystemExit("verify-attestation FAILED: receipt does not record passing diff_guard and verification")
+              verify_role_verdicts(att_payload.get("roles"))
+
+              changed = [p.strip() for p in git("diff", "--no-renames", "--name-only", f"{merge_base}..{PR_HEAD}").stdout.splitlines() if p.strip()]
+              req_mode = "docs" if (changed and all(DOCS_ONLY.search(p) and p != "docs/hard-rules.md" for p in changed)) else "full"
+              if req_mode == "full" and att_payload.get("mode") != "full":
+                  raise SystemExit("verify-attestation FAILED: diff requires 'full' mode but receipt recorded 'docs'")
+
+              protected_hits = [
+                  p for p in changed
+                  if any(p == pref or p.startswith(pref) or (pref.endswith("/") and f"/{pref}" in p) for pref in PROTECTED_PREFIXES)
+              ]
+              diff_u0 = git("diff", "--no-renames", "--unified=0", "--no-color", f"{merge_base}..{PR_HEAD}").stdout
+              cur_file = ""
+              suppression_hits = []
+              for line in diff_u0.splitlines():
+                  if line.startswith("+++ "):
+                      t = line[4:].strip()
+                      cur_file = "" if t == "/dev/null" else t.removeprefix("b/")
+                  elif line.startswith("+") and not line.startswith("+++") and cur_file:
+                      if cur_file in SCANNER_SELF_PATHS or cur_file.endswith(".gen.ts") or cur_file.startswith("convex/_generated/"):
+                          continue
+                      if any(w in line[1:] for w in SUPPRESSION_WORDS):
+                          suppression_hits.append(cur_file)
+
+              needs_policy = bool(protected_hits or suppression_hits)
+              policy_status = "not-required"
+              if needs_policy:
+                  pol_proc = git("notes", "--ref=refs/notes/policy-approvals", "show", PR_HEAD, check=False)
+                  if pol_proc.returncode != 0 or not pol_proc.stdout.strip():
+                      raise SystemExit(
+                          f"policy-approval FAILED on {PR_HEAD}: protected paths ({protected_hits[:4]}) or suppressions "
+                          f"({sorted(set(suppression_hits))[:4]}) require signed refs/notes/policy-approvals on exact HEAD"
+                      )
+                  pol_payload = verify_ssh_note(pol_proc.stdout, signers_path, "life-t3-policy-approval", PR_HEAD, tree_sha)
+                  card_id = str(pol_payload.get("card_id") or "").strip()
+                  if not card_id:
+                      raise SystemExit("policy-approval FAILED: signed policy-approval note lacks card_id")
+                  policy_status = f"linear-card:{card_id}"
+
+              print(json.dumps({
+                  "attestation": "verified",
+                  "bootstrap_signer_pin": bootstrap_mode,
+                  "commit_sha": PR_HEAD,
+                  "mode": req_mode,
+                  "needs_policy_approval": needs_policy,
+                  "ok": True,
+                  "policy_approval": policy_status,
+                  "tree_sha": tree_sha,
+              }, indent=2, sort_keys=True))
+          PY

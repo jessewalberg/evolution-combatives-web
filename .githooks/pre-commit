@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
+if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+  echo "pre-commit: direct commits on $branch are forbidden; use an isolated worktree branch." >&2
+  exit 1
+fi
+
+work_dir="$repo_root"
+if [ -f "$repo_root/stack/package.json" ]; then
+  work_dir="$repo_root/stack"
+fi
+
+cd "$work_dir"
+bun scripts/check-lint-suppressions.mjs
+bun scripts/check-agent-docs.mjs
+bun run lint:anti-slop
