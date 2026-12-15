@@ -846,6 +846,7 @@ function UsersPage() {
                         />
                     </div>
                     <select
+                        aria-label="Filter by account status"
                         value={filters.status[0] || ''}
                         onChange={(e) => setFilters(prev => ({
                             ...prev,
@@ -860,6 +861,7 @@ function UsersPage() {
                         <option value="inactive">Inactive</option>
                     </select>
                     <select
+                        aria-label="Filter by subscription tier"
                         value={filters.tier[0] || ''}
                         onChange={(e) => setFilters(prev => ({
                             ...prev,
