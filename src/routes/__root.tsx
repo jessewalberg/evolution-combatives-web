@@ -76,7 +76,18 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                 <ThemeProvider defaultTheme="dark">
                     <QueryClientProvider client={queryClient}>
                         {children}
-                        <Toaster position="top-right" expand={true} richColors closeButton theme="system" />
+                        <Toaster
+                            position="top-right" expand richColors closeButton theme="system"
+                            toastOptions={{
+                                classNames: {
+                                    success: '[[data-sonner-theme=light]_&]:[--success-text:#065f46]',
+                                    info: '[[data-sonner-theme=light]_&]:[--info-text:#1e40af]',
+                                    warning: '[[data-sonner-theme=light]_&]:[--warning-text:#92400e]',
+                                    error: '[[data-sonner-theme=light]_&]:[--error-text:#991b1b]',
+                                    closeButton: 'min-h-6 min-w-6 size-7!',
+                                },
+                            }}
+                        />
                         <ReactQueryDevtools initialIsOpen={false} />
                     </QueryClientProvider>
                 </ThemeProvider>

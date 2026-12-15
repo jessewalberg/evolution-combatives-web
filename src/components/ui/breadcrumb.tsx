@@ -198,7 +198,7 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
             const variant = item.isCurrent || isLast ? 'current' : 'link'
 
             return (
-                <React.Fragment key={`${item.label}-${index}`}>
+                <li className="contents" key={`${item.label}-${index}`}>
                     {item.href ? (
                         <Link
                             href={item.href}
@@ -248,16 +248,16 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
 
                     {/* Separator */}
                     {!isLast && (
-                        <span className="flex-shrink-0">
+                        <span aria-hidden="true" className="flex-shrink-0">
                             {separator || <BreadcrumbSeparator />}
                         </span>
                     )}
-                </React.Fragment>
+                </li>
             )
         }
 
         const renderCollapsedIndicator = () => (
-            <React.Fragment key="collapsed">
+            <li className="contents" key="collapsed">
                 <button
                     onClick={handleCollapsedClick}
                     className={cn(breadcrumbItemVariants({ variant: 'collapsed' }))}
@@ -269,10 +269,10 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                         {collapsedItems.length} more items
                     </span>
                 </button>
-                <span className="flex-shrink-0">
+                <span aria-hidden="true" className="flex-shrink-0">
                     {separator || <BreadcrumbSeparator />}
                 </span>
-            </React.Fragment>
+            </li>
         )
 
         if (items.length === 0) {
@@ -286,16 +286,11 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                 aria-label="Breadcrumb navigation"
                 {...props}
             >
-                <ol className="flex items-center space-x-1 min-w-0 flex-1">
+                <ol className="flex items-center gap-1 min-w-0 flex-1">
                     {isCollapsed ? (
                         <>
                             {/* First item */}
                             {renderBreadcrumbItem(visibleItems[0], 0, false)}
-
-                            {/* Separator */}
-                            <span className="flex-shrink-0">
-                                {separator || <BreadcrumbSeparator />}
-                            </span>
 
                             {/* Collapsed indicator */}
                             {renderCollapsedIndicator()}

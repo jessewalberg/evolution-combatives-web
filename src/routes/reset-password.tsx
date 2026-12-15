@@ -178,19 +178,19 @@ function ResetPasswordPage() {
     // this spinner's box would grow into the next state's full-page background and count as a layout shift.
     if (isValidToken === null) {
         return (
-            <div key="validating" className="min-h-screen bg-background flex items-center justify-center">
+            <main id="main-content" key="validating" className="min-h-screen bg-background flex items-center justify-center">
                 <div className="text-center">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
                     <p className="text-muted-foreground">Validating reset link...</p>
                 </div>
-            </div>
+            </main>
         )
     }
 
     // Invalid token state
     if (isValidToken === false) {
         return (
-            <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+            <main id="main-content" className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
                 <div className="absolute inset-0 bg-background">
                     <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
                 </div>
@@ -238,14 +238,14 @@ function ResetPasswordPage() {
                         </div>
                     </div>
                 </div>
-            </div>
+            </main>
         )
     }
 
     // Success state
     if (isSuccess) {
         return (
-            <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+            <main id="main-content" className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
                 <div className="absolute inset-0 bg-background">
                     <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
                 </div>
@@ -277,7 +277,7 @@ function ResetPasswordPage() {
                         </div>
                     </div>
                 </div>
-            </div>
+            </main>
         )
     }
 
@@ -297,7 +297,7 @@ function ResetPasswordPage() {
     const strengthColors = ['bg-error-500', 'bg-warning-500', 'bg-warning-400', 'bg-primary-500', 'bg-success-500']
 
     return (
-        <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+        <main id="main-content" className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
             {/* Background pattern */}
             <div className="absolute inset-0 bg-background">
                 <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
@@ -480,7 +480,7 @@ function ResetPasswordPage() {
                     </p>
                 </div>
             </div>
-        </div>
+        </main>
     )
 }
 

@@ -430,7 +430,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </div>
 
                 {/* Navigation */}
-                <nav className="flex-1 overflow-y-auto p-2 space-y-1">
+                <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto p-2 space-y-1">
                     {navigation.map((item) => (
                         <NavItemComponent
                             key={item.href}
@@ -466,7 +466,7 @@ interface BreadcrumbProps {
 
 const Breadcrumb: React.FC<BreadcrumbProps> = ({ items }) => {
     return (
-        <nav className="flex items-center space-x-2 text-sm min-w-0 overflow-hidden whitespace-nowrap">
+        <nav aria-label="Current section" className="flex items-center space-x-2 text-sm min-w-0 overflow-hidden whitespace-nowrap">
             {items.map((item, index) => (
                 <React.Fragment key={index}>
                     {index > 0 && (
@@ -730,6 +730,12 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
 
     return (
         <div className="min-h-screen bg-background">
+            <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring"
+            >
+                Skip to main content
+            </a>
             {/* Sidebar */}
             <Sidebar
                 isCollapsed={sidebarCollapsed}
@@ -758,7 +764,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
                 />
 
                 {/* Main Content Area */}
-                <main className="flex-1 p-6">
+                <main id="main-content" tabIndex={-1} className="flex-1 p-6">
                     {children}
                 </main>
 
