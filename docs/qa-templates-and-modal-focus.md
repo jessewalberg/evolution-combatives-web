@@ -12,7 +12,10 @@ Treat an SDK error, explicit failure or string error as failed delivery. Accept 
 success responses. Retry delivery without posting the answer again.
 
 The quick editor uses the shared dialog. Escape and Cancel discard that draft.
-Run `bun scripts/check-qa-admin.mjs` for the local Chromium flow. Run `bun run cf-typegen`
+Run `bun scripts/check-qa-admin.mjs` for the local Chromium flow. Set
+`QA_PG_BIN` to a PostgreSQL bin directory with `psql` on PATH to replay the metric
+against a fresh socket-only cluster under `/var/tmp` with fixture profiles and questions.
+Run `bun run cf-typegen`
 before the build. Roll back the UI independently and retain the tables and records.
 
 References consulted 2026-12-15
