@@ -35,8 +35,8 @@
   --muted-foreground: 100 116 139;
   --accent: 241 245 249;
   --accent-foreground: 15 23 42;
-  --destructive: 239 68 68;
-  --destructive-foreground: 248 250 252;
+  --destructive: 220 38 38;
+  --destructive-foreground: 255 255 255;
   --border: 226 232 240;
   --input: 226 232 240;
   --ring: 37 130 246;
@@ -61,8 +61,8 @@
   --muted-foreground: 148 163 184;
   --accent: 51 65 85;
   --accent-foreground: 248 250 252;
-  --destructive: 239 68 68;
-  --destructive-foreground: 248 250 252;
+  --destructive: 220 38 38;
+  --destructive-foreground: 255 255 255;
   --border: 71 85 105;
   --input: 71 85 105;
   --ring: 37 130 246;
@@ -86,8 +86,8 @@
   --muted-foreground: 148 163 184;
   --accent: 51 65 85;
   --accent-foreground: 248 250 252;
-  --destructive: 239 68 68;
-  --destructive-foreground: 248 250 252;
+  --destructive: 220 38 38;
+  --destructive-foreground: 255 255 255;
   --border: 71 85 105;
   --input: 71 85 105;
   --ring: 37 130 246;
@@ -101,20 +101,35 @@ html {
   text-rendering: optimizeLegibility;
 }
 
-body {
-  background-color: rgb(var(--background));
-  color: rgb(var(--foreground));
-  font-family: 'Inter Variable', 'Inter', sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  
-  /* Enable font feature settings for better readability */
-  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-  font-variant-numeric: tabular-nums;
-  
-  /* Smooth scrolling and transitions */
-  scroll-behavior: smooth;
-  transition: var(--transition-theme);
+@layer base {
+  body {
+    background-color: rgb(var(--background));
+    color: rgb(var(--foreground));
+    font-family: 'Inter Variable', 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    font-variant-numeric: tabular-nums;
+
+    scroll-behavior: smooth;
+    transition: var(--transition-theme);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    color: rgb(var(--foreground));
+  }
+
+  /* Ensure buttons have proper contrast */
+  button:not([class*="bg-"]) {
+    background-color: rgb(var(--primary-action));
+    color: rgb(var(--primary-foreground));
+  }
+
+  /* Preserve the destructive button label in both themes (PROD-2847). */
+  button.bg-error-600 {
+    --destructive-foreground: 248 250 252;
+  }
 }
 
 /* Remove default margins and improve box-sizing */
@@ -126,6 +141,15 @@ body {
 *:focus-visible {
   outline: 2px solid rgb(var(--primary));
   outline-offset: 2px;
+}
+
+@layer utilities {
+  /* Legacy dashboard copy assumes a dark canvas. Keep bare labels legible
+     on light surfaces while allowing filled controls to set their own ink. */
+  .light main :where(h1, h2, h3, h4, h5, h6, p).text-white:not([class*="bg-"]),
+  .light main :where(h1, h2, h3, h4, h5, h6, p, span, div):is(.text-neutral-0, .text-neutral-300, .text-neutral-400):not([class*="bg-"]) {
+    color: inherit;
+  }
 }
 
 /* Utility classes for theme-aware styling */
@@ -208,21 +232,6 @@ body {
 /* Smooth transitions for all interactive elements */
 button, input, textarea, select {
   transition: var(--transition-theme);
-}
-
-/* Force proper contrast for common elements */
-h1, h2, h3, h4, h5, h6 {
-  color: rgb(var(--foreground));
-}
-
-p, span, div {
-  color: inherit;
-}
-
-/* Ensure buttons have proper contrast */
-button:not([class*="bg-"]) {
-  background-color: rgb(var(--primary-action));
-  color: rgb(var(--primary-foreground));
 }
 
 /* Fix any white text on light backgrounds */
