@@ -3,6 +3,18 @@ import { shownText } from '@/src/lib/shown-error';
 import { validateApiAuthWithSession } from '@/src/lib/api-auth';
 import { createAdminClient } from '@/src/lib/supabase';
 
+const SUBSCRIPTION_MONTHLY_CENTS: Record<string, number> = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
+const tierMonthlyCents = (tier: string | null | undefined) => SUBSCRIPTION_MONTHLY_CENTS[tier ?? ''] ?? 0
+const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
+async function fetchAllActiveSubscriptions(supabase: ReturnType<typeof createAdminClient>) {
+    const all: Array<{ id: string; tier: string; status: string; current_period_end: string | null; created_at: string }> = []
+    for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('subscriptions').select('id, tier, status, current_period_end, created_at').eq('status', 'active').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999)
+        if (error || !data || data.length < 1000) return error ? { data: null, error } : { data: [...all, ...(data || [])], error: null }
+        all.push(...data)
+    }
+}
+
 export async function GET() {
     console.log('Dashboard metrics API called')
 
@@ -22,7 +34,9 @@ export async function GET() {
         const [
             usersResult,
             subscriptionsResult,
-            videosResult
+            videosResult,
+            pendingQuestionsResult,
+            progressResult
         ] = await Promise.all([
             // Users metrics
             supabase
@@ -31,16 +45,15 @@ export async function GET() {
                 .order('created_at', { ascending: false }),
 
             // Subscriptions metrics
-            supabase
-                .from('subscriptions')
-                .select('id, tier, status, current_period_end, created_at')
-                .eq('status', 'active'),
+            fetchAllActiveSubscriptions(supabase),
 
             // Videos metrics
             supabase
                 .from('videos')
                 .select('id, created_at, processing_status, view_count')
-                .order('created_at', { ascending: false })
+                .order('created_at', { ascending: false }),
+            supabase.from('questions').select('id', { count: 'exact' }).eq('status', 'pending'),
+            supabase.from('user_progress').select('progress_seconds, last_watched_at')
         ])
 
         if (usersResult.error) {
@@ -55,6 +68,7 @@ export async function GET() {
             console.error('Videos query error:', videosResult.error)
             throw videosResult.error
         }
+        if (pendingQuestionsResult.error || progressResult.error) throw pendingQuestionsResult.error || progressResult.error
 
         console.log('Dashboard API queries done')
 
@@ -71,21 +85,9 @@ export async function GET() {
             new Date(u.created_at) >= sixtyDaysAgo && new Date(u.created_at) < thirtyDaysAgo
         ).length || 0
 
-        const activeSubscriptions = subscriptionsResult.data?.length || 0
-        const monthlyRevenue = subscriptionsResult.data?.reduce((sum, sub) => {
-            // Updated tier prices for new tier system
-            const tierPrices = {
-                none: 0,
-                tier1: 9,
-                tier2: 19,
-                tier3: 49,
-                // Legacy support
-                beginner: 9,
-                intermediate: 19,
-                advanced: 49
-            }
-            return sum + (tierPrices[sub.tier as keyof typeof tierPrices] || 0)
-        }, 0) || 0
+        const activeSubs = subscriptionsResult.data || [], activeSubscriptions = activeSubs.length
+        const sumCents = (rows: typeof activeSubs) => rows.reduce((sum, sub) => sum + tierMonthlyCents(sub.tier), 0), monthlyRevenue = sumCents(activeSubs) / 100
+        const revenueThisMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= thirtyDaysAgo)), revenueLastMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= sixtyDaysAgo && new Date(s.created_at) < thirtyDaysAgo))
 
         const totalVideos = videosResult.data?.length || 0
         const videosThisMonth = videosResult.data?.filter(v =>
@@ -94,24 +96,28 @@ export async function GET() {
         const processingVideos = videosResult.data?.filter(v =>
             v.processing_status === 'processing' || v.processing_status === 'uploading'
         ).length || 0
+        const videosLastMonth = videosResult.data?.filter(v => new Date(v.created_at) >= sixtyDaysAgo && new Date(v.created_at) < thirtyDaysAgo).length || 0
+        const systemAlerts = videosResult.data?.filter(v => v.processing_status === 'error').length || 0
 
-        // Mock engagement data for now since user_progress table schema is unclear
-        const avgEngagementTime = 0
+        const progressRows = progressResult.data || [], avgSeconds = (rows: typeof progressRows) => rows.length > 0 ? Math.round(rows.reduce((sum, r) => sum + (r.progress_seconds || 0), 0) / rows.length) : 0
+        const avgEngagementTime = avgSeconds(progressRows), pendingQA = pendingQuestionsResult.count ?? pendingQuestionsResult.data?.length ?? 0
+        const engagementThisMonth = avgSeconds(progressRows.filter(p => p.last_watched_at && new Date(p.last_watched_at) >= thirtyDaysAgo)), engagementLastMonth = avgSeconds(progressRows.filter(p => p.last_watched_at && new Date(p.last_watched_at) >= sixtyDaysAgo && new Date(p.last_watched_at) < thirtyDaysAgo))
 
         const metrics = {
             totalUsers,
-            totalUsersGrowth: usersLastMonth > 0 ?
-                ((usersThisMonth - usersLastMonth) / usersLastMonth) * 100 : 0,
+            totalUsersGrowth: percentGrowth(usersThisMonth, usersLastMonth),
             activeSubscriptions,
             monthlyRevenue,
-            revenueGrowth: 12.5, // Mock data - would calculate from historical data
+            revenueBasis: 'estimated_monthly_plan_value' as const,
+            revenueGrowth: percentGrowth(revenueThisMonthCents, revenueLastMonthCents),
             totalVideos,
             videosThisMonth,
+            videoGrowth: percentGrowth(videosThisMonth, videosLastMonth),
             avgEngagementTime,
-            engagementGrowth: 8.3, // Mock data
+            engagementGrowth: percentGrowth(engagementThisMonth, engagementLastMonth),
             processingVideos,
-            pendingQA: 5, // Mock data - would come from Q&A system
-            systemAlerts: 2 // Mock data - would come from monitoring system
+            pendingQA,
+            systemAlerts
         }
 
         return json({
