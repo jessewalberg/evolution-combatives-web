@@ -168,7 +168,7 @@ function ProcessingJobRow({
         : 0
 
     return (
-        <TableRow className="hover:bg-neutral-800/50">
+        <TableRow className="hover:bg-slate-100 dark:hover:bg-neutral-800/50">
             <TableCell>
                 <div className="flex items-center gap-3">
                     <div className="w-16 h-12 bg-neutral-700 rounded overflow-hidden">
@@ -195,17 +195,17 @@ function ProcessingJobRow({
                 <StatusBadge status={job.status} progress={job.progress} />
             </TableCell>
             <TableCell>
-                <div className="text-sm text-neutral-300">
+                <div className="text-sm text-slate-700 dark:text-neutral-300">
                     {processingTime > 0 ? `${processingTime}m` : 'Just started'}
                 </div>
             </TableCell>
             <TableCell>
-                <div className="text-sm text-neutral-300">
+                <div className="text-sm text-slate-700 dark:text-neutral-300">
                     {job.status === 'processing' ? estimatedTime : '-'}
                 </div>
             </TableCell>
             <TableCell>
-                <div className="text-sm text-neutral-300">
+                <div className="text-sm text-slate-700 dark:text-neutral-300">
                     {job.retryCount > 0 ? `${job.retryCount} attempts` : 'First attempt'}
                 </div>
             </TableCell>
@@ -241,7 +241,7 @@ function ProcessingJobRow({
                             variant="ghost"
                             size="sm"
                             onClick={() => onRetry(job)}
-                            className="h-8 w-8 p-0 text-warning-400 hover:text-warning-300"
+                            className="h-8 w-8 p-0 text-warning-800 hover:text-warning-900 dark:text-warning-400 dark:hover:text-warning-300"
                         >
                             <ArrowPathIcon className="h-4 w-4" />
                             <span className="sr-only">Retry processing</span>
@@ -252,7 +252,7 @@ function ProcessingJobRow({
                             variant="ghost"
                             size="sm"
                             onClick={() => onCancel(job)}
-                            className="h-8 w-8 p-0 text-error-400 hover:text-error-300"
+                            className="h-8 w-8 p-0 text-error-700 hover:text-error-800 dark:text-error-400 dark:hover:text-error-300"
                         >
                             <XMarkIcon className="h-4 w-4" />
                             <span className="sr-only">Cancel processing</span>
@@ -543,8 +543,8 @@ function ProcessingPage() {
                     </p>
                 </div>
                 <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2">
-                        <label htmlFor="processing-auto-refresh" className="text-sm text-neutral-300">Auto-refresh:</label>
+                    <label htmlFor="processing-auto-refresh" className="flex items-center gap-2 min-h-6 -my-0.5 pr-1.5 -mr-1.5 cursor-pointer text-sm text-slate-700 dark:text-neutral-300">
+                        Auto-refresh:
                         <input
                             id="processing-auto-refresh"
                             type="checkbox"
@@ -552,7 +552,7 @@ function ProcessingPage() {
                             onChange={(e) => setAutoRefresh(e.target.checked)}
                             className="h-4 w-4 rounded border-neutral-600 bg-neutral-800 text-primary-600"
                         />
-                    </div>
+                    </label>
                     <select
                         aria-label="Auto-refresh interval"
                         value={refreshInterval}
@@ -645,7 +645,7 @@ function ProcessingPage() {
                         <div className="space-y-4">
                             <div>
                                 <div className="flex justify-between text-sm mb-2">
-                                    <span className="text-neutral-300">System Load</span>
+                                    <span className="text-slate-700 dark:text-neutral-300">System Load</span>
                                     <span className="text-neutral-0">{Math.round(stats.systemLoad)}%</span>
                                 </div>
                                 <div className="w-full bg-neutral-700 rounded-full h-2">
@@ -658,7 +658,7 @@ function ProcessingPage() {
                                 </div>
                             </div>
                             <div className="pt-2 border-t border-neutral-700">
-                                <p className="text-sm text-neutral-300">
+                                <p className="text-sm text-slate-700 dark:text-neutral-300">
                                     Average Processing Time: <span className="text-neutral-0">{stats.averageProcessingTime}m</span>
                                 </p>
                             </div>
@@ -673,15 +673,15 @@ function ProcessingPage() {
                     <CardContent>
                         <div className="space-y-3">
                             <div className="flex justify-between items-center">
-                                <span className="text-sm text-neutral-300">Queued</span>
+                                <span className="text-sm text-slate-700 dark:text-neutral-300">Queued</span>
                                 <Badge variant="warning">{queuedJobs.length}</Badge>
                             </div>
                             <div className="flex justify-between items-center">
-                                <span className="text-sm text-neutral-300">Active</span>
+                                <span className="text-sm text-slate-700 dark:text-neutral-300">Active</span>
                                 <Badge variant="info">{activeJobs.length}</Badge>
                             </div>
                             <div className="flex justify-between items-center">
-                                <span className="text-sm text-neutral-300">Failed</span>
+                                <span className="text-sm text-slate-700 dark:text-neutral-300">Failed</span>
                                 <Badge variant="error">{failedJobs.length}</Badge>
                             </div>
                         </div>

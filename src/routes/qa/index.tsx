@@ -724,7 +724,7 @@ function QAManagementPage() {
                                 <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Status</label>
                                 <div className="space-y-1">
                                     {statusOptions.map(option => (
-                                        <label key={option.value} className="flex items-center gap-2">
+                                        <label key={option.value} className="flex items-center gap-2 min-h-6 cursor-pointer">
                                             <input
                                                 type="checkbox"
                                                 checked={filters.status.includes(option.value)}
@@ -746,7 +746,7 @@ function QAManagementPage() {
                                 <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Priority</label>
                                 <div className="space-y-1">
                                     {priorityOptions.map(option => (
-                                        <label key={option.value} className="flex items-center gap-2">
+                                        <label key={option.value} className="flex items-center gap-2 min-h-6 cursor-pointer">
                                             <input
                                                 type="checkbox"
                                                 checked={filters.priority.includes(option.value)}
@@ -768,7 +768,7 @@ function QAManagementPage() {
                                 <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">User Tier</label>
                                 <div className="space-y-1">
                                     {tierOptions.map(option => (
-                                        <label key={option.value} className="flex items-center gap-2">
+                                        <label key={option.value} className="flex items-center gap-2 min-h-6 cursor-pointer">
                                             <input
                                                 type="checkbox"
                                                 checked={filters.userTier.includes(option.value)}
@@ -859,13 +859,15 @@ function QAManagementPage() {
                             <TableRow>
                                 <TableHead className="w-12">
                                     <span className="sr-only">Select</span>
-                                    <input
-                                        type="checkbox"
-                                        aria-label="Select all questions"
-                                        checked={questions.length > 0 && questions.every(q => selectedQuestions.has(q.id))}
-                                        onChange={(e) => handleSelectAll(e.target.checked)}
-                                        className="rounded border-neutral-600"
-                                    />
+                                    <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            aria-label="Select all questions"
+                                            checked={questions.length > 0 && questions.every(q => selectedQuestions.has(q.id))}
+                                            onChange={(e) => handleSelectAll(e.target.checked)}
+                                            className="rounded border-neutral-600"
+                                        />
+                                    </label>
                                 </TableHead>
                                 <TableHead>Question</TableHead>
                                 <TableHead>User</TableHead>
@@ -881,13 +883,15 @@ function QAManagementPage() {
                             {questions.map(question => (
                                 <TableRow key={question.id}>
                                     <TableCell>
-                                        <input
-                                            type="checkbox"
-                                            aria-label={`Select question: ${question.title}`}
-                                            checked={selectedQuestions.has(question.id)}
-                                            onChange={(e) => handleSelectQuestion(question.id, e.target.checked)}
-                                            className="rounded border-neutral-600"
-                                        />
+                                        <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Select question: ${question.title}`}
+                                                checked={selectedQuestions.has(question.id)}
+                                                onChange={(e) => handleSelectQuestion(question.id, e.target.checked)}
+                                                className="rounded border-neutral-600"
+                                            />
+                                        </label>
                                     </TableCell>
                                     <TableCell>
                                         <div className="max-w-md">

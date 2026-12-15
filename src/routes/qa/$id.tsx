@@ -671,7 +671,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
 
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div className="flex items-center gap-4">
-                                        <div className="flex items-center gap-2">
+                                        <label htmlFor="email-notification" className="flex items-center gap-2 min-h-6 py-0.5 -my-0.5 cursor-pointer text-sm text-neutral-700 dark:text-neutral-300">
                                             <input
                                                 type="checkbox"
                                                 id="email-notification"
@@ -682,11 +682,9 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                                 }))}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <label htmlFor="email-notification" className="text-sm text-neutral-700 dark:text-neutral-300">
-                                                Send email notification
-                                            </label>
-                                        </div>
-                                        <div className="flex items-center gap-2">
+                                            <span>Send email notification</span>
+                                        </label>
+                                        <label htmlFor="push-notification" className="flex items-center gap-2 min-h-6 py-0.5 -my-0.5 cursor-pointer text-sm text-neutral-700 dark:text-neutral-300">
                                             <input
                                                 type="checkbox"
                                                 id="push-notification"
@@ -697,10 +695,8 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                                 }))}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <label htmlFor="push-notification" className="text-sm text-neutral-700 dark:text-neutral-300">
-                                                Send push notification
-                                            </label>
-                                        </div>
+                                            <span>Send push notification</span>
+                                        </label>
                                     </div>
                                     <Button
                                         onClick={handleSubmitAnswer}

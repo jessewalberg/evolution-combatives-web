@@ -325,29 +325,61 @@ async function sendAdminNotification(
         if (adminsError) return 'failed'
         if (!admins?.length) return 'skipped'
 
-        const { data: existing, error: existingError } = await supabase
-            .from('notifications').select('user_id')
-            .in('user_id', admins.map((a: { id: string }) => a.id))
-            .eq('category', 'video_processing').eq('metadata->>delivery_key', deliveryKey)
-        if (existingError) return MISSING_RELATION_CODES.has(existingError.code ?? '') ? 'unavailable' : 'failed'
+        const adminIds = admins.map((a: { id: string }) => a.id)
+        const fetchNotified = async (): Promise<Set<string> | 'unavailable' | 'failed'> => {
+            const { data: existing, error: existingError } = await supabase
+                .from('notifications').select('user_id')
+                .in('user_id', adminIds)
+                .eq('category', 'video_processing').eq('metadata->>delivery_key', deliveryKey)
+            if (existingError) return MISSING_RELATION_CODES.has(existingError.code ?? '') ? 'unavailable' : 'failed'
+            return new Set((existing ?? []).map((row: { user_id: string }) => row.user_id))
+        }
 
-        const notified = new Set((existing ?? []).map((row: { user_id: string }) => row.user_id))
-        const notifications = admins.filter((a: { id: string }) => !notified.has(a.id)).map((admin: { id: string }) => ({
-            user_id: admin.id,
-            title: notificationTitle,
-            message: notificationMessage,
-            type: isError ? 'error' : 'success',
-            category: 'video_processing',
-            metadata: {
-                video_uid: payload.uid,
-                state: state,
-                delivery_key: deliveryKey,
-                timestamp: new Date().toISOString()
-            },
-            created_at: new Date().toISOString()
-        }))
+        const buildRows = (alreadyNotified: Set<string>) => {
+            const now = new Date().toISOString()
+            return admins.filter((a: { id: string }) => !alreadyNotified.has(a.id)).map((admin: { id: string }) => ({
+                user_id: admin.id,
+                title: notificationTitle,
+                message: notificationMessage,
+                type: isError ? 'error' : 'success',
+                category: 'video_processing',
+                metadata: {
+                    video_uid: payload.uid,
+                    state: state,
+                    delivery_key: deliveryKey,
+                    timestamp: now
+                },
+                created_at: now
+            }))
+        }
+
+        const notified = await fetchNotified()
+        if (typeof notified === 'string') return notified
+
+        const notifications = buildRows(notified)
         if (!notifications.length) return 'duplicate'
-        return persist(() => supabase.from('notifications').insert(notifications))
+
+        const { error: insertError } = await supabase.from('notifications').insert(notifications)
+        if (!insertError) return 'stored'
+        if (insertError.code !== '23505') {
+            return MISSING_RELATION_CODES.has(insertError.code ?? '') ? 'unavailable' : 'failed'
+        }
+        if (notifications.length === 1) return 'duplicate'
+
+        // Re-check after a multi-admin 23505 race so a partial prior insert never drops remaining admins.
+        const afterConflict = await fetchNotified()
+        if (typeof afterConflict === 'string') return afterConflict
+        const remaining = buildRows(afterConflict)
+        if (!remaining.length) return 'duplicate'
+
+        let insertedAny = false
+        for (const row of remaining) {
+            const { error } = await supabase.from('notifications').insert(row)
+            if (!error) { insertedAny = true; continue }
+            if (error.code === '23505') continue
+            return MISSING_RELATION_CODES.has(error.code ?? '') ? 'unavailable' : 'failed'
+        }
+        return insertedAny ? 'stored' : 'duplicate'
     }
 
     const notifications = await notify().catch((): Persistence => 'failed')

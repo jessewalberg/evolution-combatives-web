@@ -9,6 +9,7 @@
 import { useState, useCallback } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
+import { useTheme } from '@/src/providers/ThemeProvider'
 import { useAuth } from '@/src/hooks/useAuth'
 import { SUBSCRIPTION_MONTHLY_CENTS, tierMonthlyCents } from '@/src/lib/shared/subscription-pricing'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
@@ -175,6 +176,8 @@ const timeRanges: TimeRange[] = [
 ]
 
 function AnalyticsPage() {
+    const { resolvedTheme } = useTheme()
+    const axisStroke = resolvedTheme === 'dark' ? '#9CA3AF' : '#475569'
     const navigate = useNavigate()
     const { user, profile, isLoading: authLoading } = useAuth()
     const supabase = createClientComponentClient()
@@ -335,10 +338,10 @@ function AnalyticsPage() {
 
     // Custom chart colors matching Evolution Combatives theme
     const chartColors = {
-        primary: '#3B82F6',
+        primary: resolvedTheme === 'dark' ? '#3B82F6' : '#1D4ED8',
         success: '#10B981',
         warning: '#F59E0B',
-        error: '#EF4444',
+        error: resolvedTheme === 'dark' ? '#EF4444' : '#B91C1C',
         info: '#8B5CF6',
         neutral: '#6B7280'
     }
@@ -346,25 +349,25 @@ function AnalyticsPage() {
     // Check permissions
     if (authLoading) {
         return (
-            <div className="flex items-center justify-center min-h-screen">
+            <main id="main-content" className="flex items-center justify-center min-h-screen">
                 <Spinner size="lg" />
-            </div>
+            </main>
         )
     }
 
     // Analytics is content_admin + super_admin only — see ROUTE_CONFIG.roleAccess
     if (!user || !profile?.admin_role || profile.admin_role === 'support_admin') {
         return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
+            <main id="main-content" className="min-h-screen bg-background flex items-center justify-center">
                 <div className="text-center max-w-md mx-auto p-8">
                     <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
                         <svg className="w-8 h-8 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 18.5c-.77.833.192 2.5 1.732 2.5z" />
                         </svg>
                     </div>
-                    <h2 className="text-2xl font-semibold text-foreground mb-4">
+                    <h1 className="text-2xl font-semibold text-foreground mb-4">
                         Access Denied
-                    </h2>
+                    </h1>
                     <p className="text-muted-foreground mb-6">
                         Your account does not have permission to view analytics data.
                     </p>
@@ -375,14 +378,14 @@ function AnalyticsPage() {
                         Go to Dashboard
                     </button>
                 </div>
-            </div>
+            </main>
         )
     }
 
     // Loading state
     if (analyticsQuery.isLoading) {
         return (
-            <div className="space-y-8">
+            <main id="main-content" className="space-y-8">
                 <div className="flex items-center justify-between">
                     <div>
                         <div className="h-8 w-64 bg-neutral-700 rounded animate-pulse" />
@@ -394,31 +397,33 @@ function AnalyticsPage() {
                         <div key={i} className="h-32 bg-neutral-800 rounded-lg animate-pulse" />
                     ))}
                 </div>
-            </div>
+            </main>
         )
     }
 
     // Error state
     if (analyticsQuery.error) {
         return (
-            <EmptyState
-                icon={ExclamationTriangleIcon}
-                title="Failed to load analytics"
-                description="There was an error loading your analytics data. Please try again."
-                primaryAction={{
-                    label: "Retry",
-                    onClick: () => analyticsQuery.refetch(),
-                    variant: "primary"
-                }}
-                iconVariant="error"
-            />
+            <main id="main-content">
+                <EmptyState
+                    icon={ExclamationTriangleIcon}
+                    title="Failed to load analytics"
+                    description="There was an error loading your analytics data. Please try again."
+                    primaryAction={{
+                        label: "Retry",
+                        onClick: () => analyticsQuery.refetch(),
+                        variant: "primary"
+                    }}
+                    iconVariant="error"
+                />
+            </main>
         )
     }
 
     const data = analyticsQuery.data!
 
     return (
-        <div className="space-y-8">
+        <main id="main-content" className="space-y-8">
             {/* Page Header */}
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div>
@@ -578,11 +583,11 @@ function AnalyticsPage() {
                                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                                 <XAxis
                                     dataKey="date"
-                                    stroke="#9CA3AF"
+                                    stroke={axisStroke}
                                     fontSize={12}
                                     tickFormatter={(value: string) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                                 />
-                                <YAxis stroke="#9CA3AF" fontSize={12} />
+                                <YAxis stroke={axisStroke} fontSize={12} />
                                 <Tooltip
                                     contentStyle={{
                                         backgroundColor: '#1F2937',
@@ -623,11 +628,11 @@ function AnalyticsPage() {
                                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                                 <XAxis
                                     dataKey="date"
-                                    stroke="#9CA3AF"
+                                    stroke={axisStroke}
                                     fontSize={12}
                                     tickFormatter={(value: string) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                                 />
-                                <YAxis stroke="#9CA3AF" fontSize={12} />
+                                <YAxis stroke={axisStroke} fontSize={12} />
                                 <Tooltip
                                     contentStyle={{
                                         backgroundColor: '#1F2937',
@@ -669,11 +674,11 @@ function AnalyticsPage() {
                         <ResponsiveContainer width="100%" height={300}>
                             <BarChart data={data.videoEngagement} layout="horizontal">
                                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                                <XAxis type="number" stroke="#9CA3AF" fontSize={12} />
+                                <XAxis type="number" stroke={axisStroke} fontSize={12} />
                                 <YAxis
                                     type="category"
                                     dataKey="title"
-                                    stroke="#9CA3AF"
+                                    stroke={axisStroke}
                                     fontSize={12}
                                     width={120}
                                 />
@@ -779,7 +784,7 @@ function AnalyticsPage() {
                         {data.systemHealth ? (
                         <div className="space-y-4">
                             <div className="flex items-center justify-between">
-                                <span className="text-neutral-300">CPU Usage</span>
+                                <span className="text-slate-700! dark:text-neutral-300!">CPU Usage</span>
                                 <div className="flex items-center gap-2">
                                     <div className="w-24 h-2 bg-neutral-700 rounded-full">
                                         <div
@@ -794,7 +799,7 @@ function AnalyticsPage() {
                             </div>
 
                             <div className="flex items-center justify-between">
-                                <span className="text-neutral-300">Memory Usage</span>
+                                <span className="text-slate-700! dark:text-neutral-300!">Memory Usage</span>
                                 <div className="flex items-center gap-2">
                                     <div className="w-24 h-2 bg-neutral-700 rounded-full">
                                         <div
@@ -809,7 +814,7 @@ function AnalyticsPage() {
                             </div>
 
                             <div className="flex items-center justify-between">
-                                <span className="text-neutral-300">Disk Usage</span>
+                                <span className="text-slate-700! dark:text-neutral-300!">Disk Usage</span>
                                 <div className="flex items-center gap-2">
                                     <div className="w-24 h-2 bg-neutral-700 rounded-full">
                                         <div
@@ -825,11 +830,11 @@ function AnalyticsPage() {
 
                             <div className="pt-2 border-t border-neutral-700">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-neutral-300">Uptime</span>
+                                    <span className="text-slate-700! dark:text-neutral-300!">Uptime</span>
                                     <Badge variant="success">{data.systemHealth.uptime}%</Badge>
                                 </div>
                                 <div className="flex items-center justify-between mt-2">
-                                    <span className="text-neutral-300">Active Errors</span>
+                                    <span className="text-slate-700! dark:text-neutral-300!">Active Errors</span>
                                     <Badge variant={data.systemHealth.errors > 0 ? "error" : "success"}>
                                         {data.systemHealth.errors}
                                     </Badge>
@@ -873,7 +878,7 @@ function AnalyticsPage() {
                     </div>
                 </CardContent>
             </Card>
-        </div>
+        </main>
     )
 }
 
