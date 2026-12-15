@@ -355,25 +355,25 @@ function QuestionEditor({ questionId }: { questionId: string }) {
 
     if (authLoading) {
         return (
-            <div className="flex items-center justify-center min-h-screen">
+            <main id="main-content" className="flex items-center justify-center min-h-screen">
                 <LoadingOverlay isVisible={true} />
-            </div>
+            </main>
         )
     }
 
     // Q&A is support_admin + super_admin only — see ROUTE_CONFIG.roleAccess
     if (!user || !profile?.admin_role || profile.admin_role === 'content_admin') {
         return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
+            <main id="main-content" className="min-h-screen bg-background flex items-center justify-center">
                 <div className="text-center max-w-md mx-auto p-8">
                     <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
                         <svg className="w-8 h-8 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 18.5c-.77.833.192 2.5 1.732 2.5z" />
                         </svg>
                     </div>
-                    <h2 className="text-2xl font-semibold text-foreground mb-4">
+                    <h1 className="text-2xl font-semibold text-foreground mb-4">
                         Access Denied
-                    </h2>
+                    </h1>
                     <p className="text-muted-foreground mb-6">
                         Your account does not have permission to manage Q&A.
                     </p>
@@ -384,34 +384,34 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                         Go to Dashboard
                     </button>
                 </div>
-            </div>
+            </main>
         )
     }
 
     if (questionQuery.isLoading) {
         return (
-            <div className="flex items-center justify-center min-h-screen">
+            <main id="main-content" className="flex items-center justify-center min-h-screen">
                 <LoadingOverlay isVisible={true} message="Loading question details..." />
-            </div>
+            </main>
         )
     }
 
     if (!question) {
         return (
-            <div className="flex items-center justify-center min-h-screen">
+            <main id="main-content" className="flex items-center justify-center min-h-screen">
                 <div className="text-center">
-                    <h2 className="text-xl font-semibold text-white mb-2">Question not found</h2>
+                    <h1 className="text-xl font-semibold text-white mb-2">Question not found</h1>
                     <p className="text-neutral-400 mb-4">The question you&apos;re looking for doesn&apos;t exist.</p>
                     <Button onClick={() => navigate({ to: '/qa' as never })} variant="outline">
                         Back to Q&A
                     </Button>
                 </div>
-            </div>
+            </main>
         )
     }
 
     return (
-        <div className="space-y-6">
+        <main id="main-content" className="space-y-6">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-y-3">
                 <div className="flex items-center gap-4">
@@ -545,13 +545,14 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                             </h3>
                             <div className="space-y-4">
                                 {question.answers.map(answer => (
-                                    <div key={answer.id} className="border border-neutral-700 rounded-lg p-4">
+                                    <div key={answer.id} className="border border-neutral-200 dark:border-neutral-700 rounded-lg p-4">
                                         <div className="flex items-start justify-between mb-3">
                                             <div className="flex items-center gap-3">
                                                 <Avatar
                                                     src={answer.admin.avatar_url}
                                                     alt={answer.admin.full_name}
                                                     size="sm"
+                                                    aria-label={undefined}
                                                 />
                                                 <div>
                                                     <p className="font-medium text-white text-sm">
@@ -624,7 +625,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                     <p role="alert">Templates unavailable. You can still write an answer.</p>
                                 )}
                                 {showTemplates && templatesQuery.isSuccess && (
-                                    <div className="border border-neutral-700 rounded-lg p-4 bg-neutral-800">
+                                    <div className="border border-neutral-200 dark:border-neutral-700 rounded-lg p-4 bg-neutral-50 dark:bg-neutral-800">
                                         <h4 className="font-medium text-white mb-3">Answer Templates</h4>
                                         {templatesQuery.data.length === 0 && <p>No templates yet.</p>}
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -632,7 +633,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                                 <button
                                                     key={template.id}
                                                     onClick={() => handleTemplateSelect(template)}
-                                                    className="text-left p-3 border border-neutral-600 rounded-lg hover:border-primary-500 transition-colors"
+                                                    className="text-left p-3 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-600 rounded-lg hover:border-primary-500 transition-colors"
                                                 >
                                                     <h5 className="font-medium text-white text-sm mb-1">
                                                         {template.title}
@@ -655,15 +656,16 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                 )}
 
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-2">
+                                    <label htmlFor="qa-answer-content" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
                                         Your Answer
                                     </label>
                                     <textarea
+                                        id="qa-answer-content"
                                         value={answerContent}
                                         onChange={(e) => setAnswerContent(e.target.value)}
                                         placeholder="Provide a detailed, helpful answer..."
                                         rows={8}
-                                        className="w-full px-4 py-3 bg-neutral-800 border border-neutral-700 rounded-lg text-white placeholder-neutral-400 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 resize-none"
+                                        className="w-full px-4 py-3 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-lg text-neutral-900 dark:text-neutral-50 placeholder-neutral-500 dark:placeholder-neutral-400 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 resize-none"
                                     />
                                 </div>
 
@@ -680,7 +682,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                                 }))}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <label htmlFor="email-notification" className="text-sm text-neutral-300">
+                                            <label htmlFor="email-notification" className="text-sm text-neutral-700 dark:text-neutral-300">
                                                 Send email notification
                                             </label>
                                         </div>
@@ -695,7 +697,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                                 }))}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <label htmlFor="push-notification" className="text-sm text-neutral-300">
+                                            <label htmlFor="push-notification" className="text-sm text-neutral-700 dark:text-neutral-300">
                                                 Send push notification
                                             </label>
                                         </div>
@@ -730,6 +732,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                     src={question.user.avatar_url}
                                     alt={question.user.full_name}
                                     size="lg"
+                                    aria-label={undefined}
                                 />
                                 <div>
                                     <h4 className="font-medium text-white">{question.user.full_name}</h4>
@@ -811,7 +814,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                         <button
                                             key={related.id}
                                             onClick={() => navigate({ to: `/qa/${related.id}` as never })}
-                                            className="w-full text-left p-3 border border-neutral-700 rounded-lg hover:border-primary-500 transition-colors"
+                                            className="w-full text-left p-3 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-lg hover:border-primary-500 transition-colors"
                                         >
                                             <h4 className="font-medium text-white text-sm mb-1 line-clamp-2">
                                                 {related.title}
@@ -862,7 +865,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                     )}
                 </div>
             </div>
-        </div>
+        </main>
     )
 }
 
