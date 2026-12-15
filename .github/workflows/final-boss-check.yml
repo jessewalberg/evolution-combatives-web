@@ -71,9 +71,6 @@ jobs:
               "life_t3/specs/primitives_spec.py",
               ".github/workflows/final-boss-check.yml",
               "tools/portfolio-primitives/workflows/final-boss-check.yml",
-              "tools/portfolio-primitives/scripts/lib/primitives.ts",
-              "tools/portfolio-primitives/scripts/primitives.spec.ts",
-              "tools/portfolio-primitives/scripts/check-lint-suppressions.ts",
               "tools/portfolio-primitives/scripts-mjs/lib/primitives.mjs",
               "tools/portfolio-primitives/scripts-mjs/primitives.spec.mjs",
               "tools/portfolio-primitives/scripts-mjs/check-lint-suppressions.mjs",
@@ -180,11 +177,17 @@ jobs:
               if needs_policy:
                   approved = False
                   rev_proc = subprocess.run(
-                      ["gh", "api", f"repos/{REPO}/pulls/{PR_NUMBER}/reviews?per_page=100"],
+                      ["gh", "api", "--paginate", "--slurp", f"repos/{REPO}/pulls/{PR_NUMBER}/reviews?per_page=100"],
                       text=True, capture_output=True, check=False,
                   )
                   if rev_proc.returncode == 0:
-                      reviews = json.loads(rev_proc.stdout) or []
+                      raw_reviews = json.loads(rev_proc.stdout) or []
+                      reviews = []
+                      for entry in raw_reviews:
+                          if isinstance(entry, list):
+                              reviews.extend(entry)
+                          elif isinstance(entry, dict):
+                              reviews.append(entry)
                       latest_by_user = {}
                       for r in reviews:
                           user = ((r.get("user") or {}).get("login") or "").lower()
