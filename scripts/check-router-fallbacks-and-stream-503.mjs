@@ -28,6 +28,7 @@ const appCssText = readFileSync(join(assetsDir, appCssFile), 'utf8')
 const STREAM_VIDEO_ID = '0123456789abcdef0123456789abcdef'
 const VIDEO_UUID = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b'
 const EXPECTED_404_TITLE = 'Page not found — Evolution Combatives'
+const EXPECTED_ADMIN_TITLE = 'Evolution Combatives Admin'
 
 async function checkDirectStreamErrorCodes() {
     const keys = ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_CUSTOMER_SUBDOMAIN']
@@ -144,6 +145,28 @@ async function assertMinTargetSize(locator, label) {
     assert.ok(box && box.width >= 24 && box.height >= 24, `${label}: target ${box?.width}x${box?.height} below 24x24`)
 }
 
+async function checkRawSsr404Title(localOrigin) {
+    for (const [path, headers] of [['/category/ground-control', {}], ['/dashboard/does-not-exist', { cookie: `${cookie.name}=${cookie.value}`, 'MF-Original-URL': 'https://evolutioncombatives.com/dashboard/does-not-exist' }]]) {
+        const res = await fetch(localOrigin + path, { headers })
+        assert.equal(res.status, 404, `raw SSR ${path}: expected 404, got ${res.status}`)
+        const titles = [...(await res.text()).matchAll(/<title\b[^>]*>([\s\S]*?)<\/title>/gi)].map((m) => m[1].trim())
+        assert.deepEqual(titles, [EXPECTED_404_TITLE], `raw SSR ${path}: expected single 404 <title>, got ${JSON.stringify(titles)}`)
+    }
+    console.log('PASS raw SSR HTML emits single 404 <title> on /category/ground-control and /dashboard/does-not-exist')
+}
+
+async function checkNoJsChromium404Title(browser, localOrigin) {
+    const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block' })
+    try {
+        const page = await context.newPage()
+        await page.route('**/*', (r) => (new URL(r.request().url()).origin === localOrigin && r.request().method() === 'GET' ? r.continue() : r.abort()))
+        assert.equal((await page.goto(localOrigin + '/category/ground-control'))?.status(), 404)
+        assert.equal(await page.title(), EXPECTED_404_TITLE, 'no-JS Chromium /category/ground-control: unexpected title')
+        assert.equal(await page.locator('head title').count(), 1, 'no-JS Chromium /category/ground-control: expected 1 <title>')
+        console.log('PASS no-JS Chromium sees single 404 <title> on /category/ground-control')
+    } finally { await context.close() }
+}
+
 async function checkBrowserFallbacks(browser, localOrigin, theme, catchHtml) {
     const newThemedPage = async () => {
         const p = await browser.newPage({ colorScheme: theme, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -163,11 +186,19 @@ async function checkBrowserFallbacks(browser, localOrigin, theme, catchHtml) {
         assert.equal(await page.locator('main').count(), 1, `${label}: expected 1 <main>`)
         assert.equal(await page.locator('main#main-content').count(), 1, `${label}: expected main#main-content`)
         assert.equal(await page.evaluate(() => document.querySelectorAll('main main').length), 0, `${label}: nested <main>`)
+        assert.equal(await page.locator('head title').count(), 1, `${label}: expected 1 <title>`)
         assert.equal(await page.title(), EXPECTED_404_TITLE, `${label}: unexpected title`)
         await assertMinTargetSize(page.getByRole('link', { name: 'Back to home' }), `${label} Back to home`)
         await runAxeChecks(page, label)
         if (process.env.CAPTURE_SCREENSHOT_PATH && browser.browserType().name() === 'chromium' && theme === 'dark' && path === '/category/ground-control') {
             await page.locator('main#main-content').screenshot({ path: process.env.CAPTURE_SCREENSHOT_PATH })
+        }
+        if (path === '/category/ground-control') {
+            await page.getByRole('link', { name: 'Back to home' }).click()
+            await page.waitForURL((u) => u.pathname === '/dashboard' || u.pathname === '/login')
+            await page.getByRole('heading', { name: 'Page not found' }).waitFor({ state: 'hidden' })
+            assert.equal(await page.locator('head title').count(), 1, `${label} post-nav: expected 1 <title>`)
+            assert.equal(await page.title(), EXPECTED_ADMIN_TITLE, `${label} post-nav: expected admin title`)
         }
     }
     for (const [mode, html, fullAxe] of [['standalone', catchHtml.standalone, true], ['dashboard-self-error', catchHtml.dashboardSelfError, true], ['nested-admin', catchHtml.nestedAdmin, false]]) {
@@ -212,9 +243,15 @@ async function checkBrowserFallbacks(browser, localOrigin, theme, catchHtml) {
     await adminPage.locator('html[data-hydrated="true"]').waitFor()
     assert.equal(await adminPage.locator('main').count(), 1, `${adminLabel}: expected 1 <main>`)
     assert.equal(await adminPage.evaluate(() => document.querySelectorAll('main main').length), 0, `${adminLabel}: nested <main>`)
+    assert.equal(await adminPage.locator('head title').count(), 1, `${adminLabel}: expected 1 <title>`)
     assert.equal(await adminPage.title(), EXPECTED_404_TITLE, `${adminLabel}: expected 404 title`)
     const adminLandmarks = await adminPage.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'rule', values: ['landmark-one-main', 'landmark-no-duplicate-main'] } })).violations.map((v) => v.id))
     assert.deepEqual(adminLandmarks, [], `${adminLabel} violations: ${JSON.stringify(adminLandmarks)}`)
+    await adminPage.getByRole('link', { name: 'Back to home' }).click()
+    await adminPage.waitForURL(origin + '/dashboard')
+    await adminPage.getByRole('heading', { name: 'Page not found' }).waitFor({ state: 'hidden' })
+    assert.equal(await adminPage.locator('head title').count(), 1, `${adminLabel} post-nav: expected 1 <title>`)
+    assert.equal(await adminPage.title(), EXPECTED_ADMIN_TITLE, `${adminLabel} post-nav: expected admin title`)
     await adminPage.close()
     console.log(`PASS ${browser.browserType().name()} ${theme}: 404 fallbacks, DefaultCatchBoundary standalone/nested, and admin nested 404`)
 }
@@ -224,9 +261,13 @@ try {
     const catchHtml = { standalone: await renderCatchBoundaryHtml('standalone'), nestedAdmin: await renderCatchBoundaryHtml('nested-admin'), dashboardSelfError: await renderCatchBoundaryHtml('dashboard-self-error') }
     const { origin: localOrigin } = await mf.ready
     await checkQaVideoThumbnailRoute(localOrigin)
+    await checkRawSsr404Title(localOrigin)
     for (const engine of [chromium, webkit]) {
         const browser = await engine.launch()
-        try { for (const theme of ['light', 'dark']) await checkBrowserFallbacks(browser, localOrigin, theme, catchHtml) } finally { await browser.close() }
+        try {
+            if (engine === chromium) await checkNoJsChromium404Title(browser, localOrigin)
+            for (const theme of ['light', 'dark']) await checkBrowserFallbacks(browser, localOrigin, theme, catchHtml)
+        } finally { await browser.close() }
     }
     console.log('ALL PASS')
 } finally {

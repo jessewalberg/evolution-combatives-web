@@ -31,11 +31,15 @@ const errorsConfig = createIsomorphicFn()
 export const Route = createRootRouteWithContext<RouterAppContext>()({
     loader: () => ({ errors: errorsConfig() }),
     staleTime: Infinity,
-    head: () => ({
+    head: ({ matches }) => ({
         meta: [
             { charSet: 'utf-8' },
             { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-            { title: 'Evolution Combatives Admin' },
+            {
+                title: matches.some((m) => m.status === 'notFound' || Boolean(m._notFound))
+                    ? 'Page not found — Evolution Combatives'
+                    : 'Evolution Combatives Admin',
+            },
             {
                 name: 'description',
                 content: 'Admin dashboard for the Evolution Combatives tactical training platform.',
