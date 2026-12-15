@@ -498,7 +498,7 @@ function DisciplinesPage() {
                     resetForm()
                 }
             }}>
-                <DialogContent size="lg">
+                <DialogContent size="lg" scrollable>
                     <DialogHeader>
                         <DialogTitle>
                             {selectedDiscipline ? 'Edit Discipline' : 'Create Discipline'}
@@ -513,10 +513,13 @@ function DisciplinesPage() {
 
                     <div className="space-y-4">
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                Name <span className="text-error-400">*</span>
+                            <label htmlFor="discipline-name" className="text-sm font-medium text-foreground mb-2 block">
+                                Name <span aria-hidden="true">*</span>
                             </label>
                             <Input
+                                id="discipline-name"
+                                required
+                                className="bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 placeholder="e.g., Law Enforcement"
                                 value={formData.name}
                                 onChange={(e) => {
@@ -530,10 +533,13 @@ function DisciplinesPage() {
                         </div>
 
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                Slug <span className="text-error-400">*</span>
+                            <label htmlFor="discipline-slug" className="text-sm font-medium text-foreground mb-2 block">
+                                Slug <span aria-hidden="true">*</span>
                             </label>
                             <Input
+                                id="discipline-slug"
+                                required
+                                className="bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 placeholder="e.g., law-enforcement"
                                 value={formData.slug}
                                 onChange={(e) => {
@@ -543,12 +549,13 @@ function DisciplinesPage() {
                         </div>
 
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
+                            <label htmlFor="discipline-description" className="text-sm font-medium text-foreground mb-2 block">
                                 Description
                             </label>
                             <textarea
+                                id="discipline-description"
                                 placeholder="Brief description of this discipline..."
-                                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-sm text-neutral-0 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-none"
+                                className="w-full px-3 py-2 border rounded-md text-sm bg-background text-foreground border-button-muted-foreground placeholder:text-button-muted-foreground focus:ring-2 focus:ring-button-muted-foreground resize-none"
                                 rows={3}
                                 value={formData.description}
                                 onChange={(e) => {
@@ -559,24 +566,28 @@ function DisciplinesPage() {
 
                         <div className="grid grid-cols-2 gap-4">
                             <div>
-                                <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                    Color <span className="text-error-400">*</span>
+                                <label htmlFor="discipline-color" className="text-sm font-medium text-foreground mb-2 block">
+                                    Color <span aria-hidden="true">*</span>
                                 </label>
                                 <Input
+                                    id="discipline-color"
+                                    required
                                     type="color"
                                     value={formData.color}
                                     onChange={(e) => {
                                         setFormData(prev => ({ ...prev, color: e.target.value }))
                                     }}
-                                    className="h-12"
+                                    className="h-12 bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 />
                             </div>
 
                             <div>
-                                <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                    Required Subscription Tier <span className="text-error-400">*</span>
+                                <label htmlFor="discipline-tier" className="text-sm font-medium text-foreground mb-2 block">
+                                    Required Subscription Tier <span aria-hidden="true">*</span>
                                 </label>
                                 <select
+                                    id="discipline-tier"
+                                    required
                                     value={formData.subscriptionTierRequired}
                                     onChange={(e) => {
                                         setFormData(prev => ({
@@ -584,7 +595,7 @@ function DisciplinesPage() {
                                             subscriptionTierRequired: e.target.value as SubscriptionTier
                                         }))
                                     }}
-                                    className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-sm text-neutral-0 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                                    className="w-full px-3 py-2 border rounded-md text-sm bg-background text-foreground border-button-muted-foreground focus:ring-2 focus:ring-button-muted-foreground"
                                 >
                                     {SUBSCRIPTION_TIERS.map((tier) => (
                                         <option key={tier.value} value={tier.value}>
@@ -597,14 +608,15 @@ function DisciplinesPage() {
 
                         <div className="flex items-center space-x-2">
                             <input
+                                id="discipline-active"
                                 type="checkbox"
                                 checked={formData.isActive}
                                 onChange={(e) => {
                                     setFormData(prev => ({ ...prev, isActive: e.target.checked }))
                                 }}
-                                className="h-4 w-4 rounded border-neutral-600 bg-neutral-800 text-primary-600 focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 focus:ring-offset-neutral-800"
+                                className="h-6 w-6 accent-button-primary outline-1 outline-button-muted-foreground"
                             />
-                            <label className="text-sm font-medium text-neutral-0">
+                            <label htmlFor="discipline-active" className="text-sm font-medium text-foreground">
                                 Active (visible to users)
                             </label>
                         </div>
@@ -614,6 +626,7 @@ function DisciplinesPage() {
                     <DialogFooter>
                         <Button
                             variant="outline"
+                            className="border-button-muted-foreground hover:border-button-muted-foreground"
                             onClick={() => {
                                 setCreateDialogOpen(false)
                                 setEditDialogOpen(false)
@@ -624,6 +637,7 @@ function DisciplinesPage() {
                             Cancel
                         </Button>
                         <Button
+                            className="border-button-primary disabled:border-button-muted-foreground"
                             onClick={onSubmit}
                             disabled={createMutation.isPending || updateMutation.isPending || !formData.name || !formData.slug}
                         >

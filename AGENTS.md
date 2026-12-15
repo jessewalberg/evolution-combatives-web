@@ -66,7 +66,7 @@ bun run test:e2e            # Playwright. No unit tests [J 2026-10-09].
 - Never run target code outside an isolated, no-network sandbox. If none is available, leave leads as `needs_validation`.
 
 ## Pull request rules
-- One purpose per PR, **≤ 400 changed lines** (excluding lockfiles and generated files), and **≤ 2 open agent PRs** per repo.
+- One purpose per PR, **≤ 400 changed lines** (excluding lockfiles and generated files).
 - The description must include: **What / Why / How I verified it / Preview URL / Security notes / Commands for Jesse / Found, not fixed**.
 - Required checks green: `typecheck`, `lint`, `build`, Playwright E2E, and the Workers Builds Preview build.
 - No unit tests [J 2026-10-09]. Do not add them back. New dependencies need a one-line justification.

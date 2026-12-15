@@ -56,12 +56,12 @@ function SubscriptionSuccessPage() {
     const displayInfo = tier ? TIER_DISPLAY_INFO[tier] : null;
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-green-50 to-blue-50 flex items-center justify-center p-4">
+        <main className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
             <Card className="max-w-full sm:max-w-lg mx-auto p-6 sm:p-8 text-center shadow-xl">
                 {/* Success Icon */}
-                <div className="w-20 h-20 mx-auto mb-6 bg-green-100 rounded-full flex items-center justify-center">
+                <div className="w-20 h-20 mx-auto mb-6 bg-success-500/15 rounded-full flex items-center justify-center">
                     <svg
-                        className="w-10 h-10 text-green-600"
+                        className="w-10 h-10 text-success-700 dark:text-success-400"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -76,21 +76,21 @@ function SubscriptionSuccessPage() {
                 </div>
 
                 {/* Success Message */}
-                <h1 className="text-3xl font-bold text-gray-900 mb-4">
+                <h1 className="text-3xl font-bold text-card-foreground mb-4">
                     Subscription Activated!
                 </h1>
 
-                <p className="text-gray-600 mb-6">
+                <p className="text-muted-foreground mb-6">
                     Welcome to Evolution Combatives! Your subscription has been successfully activated.
                 </p>
 
                 {/* Subscription Details */}
                 {displayInfo && (
-                    <div className="bg-gray-50 rounded-lg p-4 mb-6">
+                    <div className="bg-muted text-foreground rounded-lg p-4 mb-6">
                         <Badge className="mb-2" variant="secondary">
                             {displayInfo.name} Tier
                         </Badge>
-                        <p className="text-sm text-gray-600">
+                        <p className="text-sm">
                             {displayInfo.description}
                         </p>
                     </div>
@@ -98,29 +98,29 @@ function SubscriptionSuccessPage() {
 
                 {/* What's Next */}
                 <div className="text-left mb-6">
-                    <h3 className="font-semibold text-gray-900 mb-3">What&apos;s next?</h3>
-                    <ul className="space-y-2 text-sm text-gray-600">
+                    <h2 className="font-semibold text-card-foreground mb-3">What&apos;s next?</h2>
+                    <ul className="space-y-2 text-sm text-muted-foreground">
                         <li className="flex items-center">
-                            <svg className="w-4 h-4 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                            <svg className="w-4 h-4 shrink-0 text-success-700 dark:text-success-400 mr-2" fill="currentColor" viewBox="0 0 20 20">
                                 <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                             </svg>
                             Access to premium training content
                         </li>
                         <li className="flex items-center">
-                            <svg className="w-4 h-4 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                            <svg className="w-4 h-4 shrink-0 text-success-700 dark:text-success-400 mr-2" fill="currentColor" viewBox="0 0 20 20">
                                 <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                             </svg>
                             Progress tracking and analytics
                         </li>
                         <li className="flex items-center">
-                            <svg className="w-4 h-4 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                            <svg className="w-4 h-4 shrink-0 text-success-700 dark:text-success-400 mr-2" fill="currentColor" viewBox="0 0 20 20">
                                 <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                             </svg>
                             Mobile app with offline viewing
                         </li>
                         {tier === 'tier2' || tier === 'tier3' ? (
                             <li className="flex items-center">
-                                <svg className="w-4 h-4 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                                <svg className="w-4 h-4 shrink-0 text-success-700 dark:text-success-400 mr-2" fill="currentColor" viewBox="0 0 20 20">
                                     <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                                 </svg>
                                 Instructor Q&A access
@@ -133,29 +133,29 @@ function SubscriptionSuccessPage() {
                 <Button
                     onClick={redirectToMobileApp}
                     disabled={redirecting}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 text-base sm:text-lg font-semibold"
+                    className="w-full h-auto border-button-primary whitespace-normal py-3 text-base sm:text-lg font-semibold"
                 >
                     {redirecting ? 'Opening App...' : 'Return to Evolution Combatives'}
                 </Button>
 
                 {/* Auto-redirect Notice */}
-                <p className="text-xs text-gray-500 mt-4">
+                <p className="text-xs text-muted-foreground mt-4">
                     You&apos;ll be automatically redirected to the app in a few seconds
                 </p>
 
                 {/* Support Link */}
-                <div className="mt-6 pt-4 border-t border-gray-200">
-                    <p className="text-sm text-gray-600">
+                <div className="mt-6 pt-4 border-t border-border">
+                    <p className="text-sm text-muted-foreground">
                         Need help? Contact{' '}
                         <a
                             href="mailto:support@evolutioncombatives.com"
-                            className="text-blue-600 hover:underline"
+                            className="text-primary-700 dark:text-primary-300 underline underline-offset-2 break-words"
                         >
                             support@evolutioncombatives.com
                         </a>
                     </p>
                 </div>
             </Card>
-        </div>
+        </main>
     );
 }
