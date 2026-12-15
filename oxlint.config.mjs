@@ -1,0 +1,37 @@
+export default {
+	categories: {
+		correctness: "off",
+	},
+	ignorePatterns: [
+		"**/node_modules/**",
+		"**/dist/**",
+		"**/build/**",
+		"**/.astro/**",
+		"**/.wrangler/**",
+		"**/.alchemy/**",
+		"**/.turbo/**",
+		"**/coverage/**",
+		"**/*.gen.ts",
+		"convex/**",
+		"tools/oxlint/**",
+		"scripts/primitives.spec.mjs",
+	],
+	jsPlugins: [
+		{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.mjs" },
+		{ name: "anti-slop-e2e", specifier: "./tools/oxlint/anti-slop-e2e/index.mjs" },
+	],
+	rules: {
+		"eslint/complexity": ["error", 20],
+		"anti-slop/layer-boundaries": "error",
+		"anti-slop/no-chained-type-assertions": "error",
+		"anti-slop/no-fixed-sleeps": "error",
+		"anti-slop/no-module-mocking": "error",
+		"anti-slop/no-raw-sql-outside-db": "error",
+		"anti-slop/no-skipped-or-focused-tests": "error",
+		"anti-slop-e2e/no-e2e-custom-timeouts": "error",
+		"anti-slop-e2e/no-e2e-sleeps": "error",
+		"anti-slop-e2e/no-is-visible-branching": "error",
+		"anti-slop-e2e/no-swallowed-e2e-errors": "error",
+		"anti-slop-e2e/no-tautological-assertions": "error",
+	},
+};

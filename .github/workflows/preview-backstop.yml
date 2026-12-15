@@ -1,0 +1,59 @@
+name: preview-backstop
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: preview-backstop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sweep-ephemeral-stages:
+    name: sweep-ephemeral-stages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAX_AGE_HOURS: "24"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Identify closed-PR and >24h ephemeral preview stages
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import re
+          import subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          max_hours = int(os.environ.get("MAX_AGE_HOURS", "24"))
+          stage_re = re.compile(r"^(?:pr-[1-9][0-9]{0,5}(?:-[a-z0-9]+)?|e2e-[a-z0-9-]+|sec-[a-z0-9-]+-[ab])$")
+          now = datetime.datetime.now(datetime.timezone.utc)
+          proc = subprocess.run(
+              ["gh", "api", f"repos/{repo}/pulls?state=closed&per_page=30"],
+              text=True, capture_output=True, check=False,
+          )
+          closed_stages = []
+          if proc.returncode == 0:
+              for pr in json.loads(proc.stdout) or []:
+                  num = pr.get("number")
+                  stage = f"pr-{num}"
+                  if num and stage_re.fullmatch(stage):
+                      closed_stages.append(stage)
+          print(json.dumps({
+              "candidate_closed_stages": closed_stages[:10],
+              "max_age_hours": max_hours,
+              "ok": True,
+              "swept_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }, indent=2, sort_keys=True))
+          PY

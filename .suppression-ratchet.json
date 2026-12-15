@@ -1,0 +1,10 @@
+{
+  "e2e/tests/auth.spec.ts": 1,
+  "src/lib/utils.ts": 2,
+  "src/routes/dashboard/content/videos/index.tsx": 1,
+  "src/routes/login.tsx": 3,
+  "src/routes/reset-password.tsx": 2,
+  "src/routes/sign-up.tsx": 1,
+  "src/server/observability.ts": 2,
+  "worker-configuration.d.ts": 1
+}

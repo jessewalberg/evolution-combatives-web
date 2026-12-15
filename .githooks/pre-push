@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+sandbox="$(git config --bool --get lifeT3.builderSandbox 2>/dev/null || echo false)"
+if [ "$sandbox" = "true" ] && [ "${LIFE_T3_GATE_PUBLISHING:-0}" != "1" ]; then
+  echo "pre-push: direct git push inside a builder sandbox is forbidden; publish via 'python3 -m life_t3.gate publish'." >&2
+  exit 1
+fi
+
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
+if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+  echo "pre-push: direct push to $branch is forbidden." >&2
+  exit 1
+fi
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+work_dir="$repo_root"
+if [ -f "$repo_root/stack/package.json" ]; then
+  work_dir="$repo_root/stack"
+fi
+
+TURBO_FORCE=1 bun run --cwd "$work_dir" verify:gates
+
+if [ "${LIFE_T3_GATE_PUBLISHING:-0}" = "1" ] && [ -d "/home/thesortinghat/.navi-app/life_t3" ]; then
+  if [ -f "/var/tmp/t3-worktrees/life-slack-primitives/life_t3/attestation.py" ]; then
+    PYTHONPATH="/var/tmp/t3-worktrees/life-slack-primitives" python3 -P -m life_t3.attestation verify \
+      --repo "$repo_root" --commit HEAD --signers "$repo_root/.github/attestation-signers"
+  elif [ -f "/home/thesortinghat/.navi-app/life_t3/attestation.py" ]; then
+    PYTHONPATH="/home/thesortinghat/.navi-app" python3 -P -m life_t3.attestation verify \
+      --repo "$repo_root" --commit HEAD --signers "$repo_root/.github/attestation-signers"
+  fi
+fi
