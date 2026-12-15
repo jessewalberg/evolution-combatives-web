@@ -44,7 +44,8 @@ export async function GET({ request }: { request: Request }) {
         const filters: ContentFilters = {
             search: (searchParams.get('search') ?? searchParams.get('searchQuery'))?.trim() || undefined,
             categoryId: searchParams.get('categoryId')?.trim() || undefined,
-            disciplineId: searchParams.get('disciplineId')?.trim() || undefined
+            disciplineId: searchParams.get('disciplineId')?.trim() || undefined,
+            instructorId: searchParams.get('instructorId')?.trim() || undefined
         }
         const rawStatus = (searchParams.get('processingStatus') ?? searchParams.get('status'))?.trim()
         const rawPublished = searchParams.get('isPublished')?.trim()

@@ -115,6 +115,7 @@ export interface BulkOperationResult {
 }
 
 const ALLOWED_VIDEO_ORDER_COLUMNS = new Set(['created_at', 'updated_at', 'title', 'view_count', 'duration_seconds', 'sort_order', 'id'])
+const VIDEO_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface ContentStats {
     totalDisciplines: number
@@ -222,25 +223,33 @@ export const contentQueries = {
         const from = (page - 1) * pageSize
         const to = from + pageSize - 1
 
+        const emptyResult = { data: [] as VideoWithRelations[], count: 0, totalCount: 0, page, pageSize, totalPages: 0, hasMore: false }
+
+        if (filters.instructorId && !VIDEO_UUID_RE.test(filters.instructorId)) {
+            return emptyResult
+        }
+
         let disciplineCategoryIds: string[] | undefined
         if (filters.disciplineId) {
             const { data: cats, error: catErr } = await supabase.from('categories').select('id').eq('discipline_id', filters.disciplineId)
             if (catErr) throw handleSupabaseError(catErr)
             disciplineCategoryIds = (cats || []).map((c) => c.id)
             if (!disciplineCategoryIds.length || (filters.categoryId && !disciplineCategoryIds.includes(filters.categoryId))) {
-                return { data: [], count: 0, totalCount: 0, page, pageSize, totalPages: 0, hasMore: false }
+                return emptyResult
             }
         }
 
+        const selectClause = `
+            *,
+            categories!category_id(
+                *,
+                disciplines!discipline_id(*)
+            )${filters.instructorId ? ',\n            video_instructors!video_instructors_video_id_fkey()' : ''}
+        `
+
         let query = supabase
             .from('videos')
-            .select(`
-                *,
-                categories!category_id(
-                    *,
-                    disciplines!discipline_id(*)
-                )
-            `, { count: 'exact' })
+            .select(selectClause, { count: 'exact' })
 
         // Apply filters
         if (filters.search) {
@@ -251,10 +260,11 @@ export const contentQueries = {
         } else if (disciplineCategoryIds) {
             query = query.in('category_id', disciplineCategoryIds)
         }
-        // Instructor relationship removed - instructor_id column may not exist
-        // if (filters.instructorId) {
-        //     query = query.eq('instructor_id', filters.instructorId)
-        // }
+        if (filters.instructorId) {
+            query = query
+                .eq('video_instructors.instructor_id', filters.instructorId)
+                .or(`instructor_id.eq.${filters.instructorId},video_instructors.not.is.null`)
+        }
         if (filters.subscriptionTier) {
             query = query.eq('tier_required', filters.subscriptionTier)
         }
@@ -278,7 +288,7 @@ export const contentQueries = {
         const total = count || 0
         const totalPages = total > 0 ? Math.ceil(total / pageSize) : 0
         return {
-            data: (error?.code === 'PGRST103' ? [] : data || []) as VideoWithRelations[],
+            data: (error?.code === 'PGRST103' ? [] : data || []) as unknown as VideoWithRelations[],
             count: total, totalCount: total, page, pageSize, totalPages,
             hasMore: page < totalPages
         }
