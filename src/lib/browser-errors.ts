@@ -25,7 +25,7 @@ export interface BrowserErrorsConfig {
  */
 const MEMBER_PAGES = new Set([
     '/login', '/sign-up', '/forgot-password', '/reset-password', '/auth/confirm', '/subscription-success',
-    '/dashboard', '/analytics', '/users', '/qa', '/users/:id', '/qa/:id',
+    '/subscription-cancel', '/dashboard', '/analytics', '/users', '/qa', '/users/:id', '/qa/:id',
 ])
 /** The content admin's pages: they send the whole fixed event. */
 const CONTENT_PAGES = new Set([

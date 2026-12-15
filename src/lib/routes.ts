@@ -21,6 +21,7 @@ export const ROUTES = {
     FORGOT_PASSWORD: '/forgot-password',
     RESET_PASSWORD: '/reset-password',
     SUBSCRIPTION_SUCCESS: '/subscription-success',
+    SUBSCRIPTION_CANCEL: '/subscription-cancel',
 
     // Auth routes
     AUTH: {
@@ -133,6 +134,7 @@ export const RouteHelpers = {
             ROUTES.RESET_PASSWORD,
             ROUTES.AUTH.CONFIRM,
             ROUTES.SUBSCRIPTION_SUCCESS,
+            ROUTES.SUBSCRIPTION_CANCEL,
         ]
         return publicRoutes.includes(path) || path.startsWith('/api/')
     },
