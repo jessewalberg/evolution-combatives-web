@@ -7,6 +7,14 @@ import { createAdminClient } from '@/src/lib/supabase';
 const SUBSCRIPTION_MONTHLY_CENTS: Record<string, number> = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
 const tierMonthlyCents = (tier: string | null | undefined) => SUBSCRIPTION_MONTHLY_CENTS[tier ?? ''] ?? 0
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
+async function fetchAllActiveSubscriptions(supabase: ReturnType<typeof createAdminClient>) {
+    const all: Array<{ id: string; tier: string; status: string; current_period_end: string | null; created_at: string }> = []
+    for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('subscriptions').select('id, tier, status, current_period_end, created_at').eq('status', 'active').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999)
+        if (error) return { data: null, error }
+        const batch = data || []; all.push(...batch); if (batch.length < 1000) return { data: all, error: null }
+    }
+}
 
 export async function GET() {
     console.log('Dashboard metrics API called')
@@ -37,11 +45,8 @@ export async function GET() {
                 .select('id, created_at')
                 .order('created_at', { ascending: false }),
 
-            // Subscriptions metrics
-            supabase
-                .from('subscriptions')
-                .select('id, tier, status, current_period_end, created_at')
-                .eq('status', 'active'),
+            // Subscriptions metrics (paged past PostgREST 1000-row cap)
+            fetchAllActiveSubscriptions(supabase),
 
             // Videos metrics
             supabase

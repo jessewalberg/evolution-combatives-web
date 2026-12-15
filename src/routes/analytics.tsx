@@ -124,11 +124,16 @@ interface AnalyticsData {
 }
 
 const SUBSCRIPTION_MONTHLY_CENTS: Record<string, number> = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
-const TIER_BREAKDOWN_DEFS = [
-    { label: 'Tier 1 ($19.99/mo)', aliases: ['tier1', 'beginner'], cents: 1999, color: '#10B981' },
-    { label: 'Tier 2 ($29.99/mo)', aliases: ['tier2', 'intermediate'], cents: 2999, color: '#3B82F6' },
-    { label: 'Tier 3 ($39.99/mo)', aliases: ['tier3', 'advanced'], cents: 3999, color: '#8B5CF6' },
-] as const
+const TIER_BREAKDOWN_DEFS = [{ label: 'Tier 1 ($19.99/mo)', aliases: ['tier1', 'beginner'], cents: 1999, color: '#10B981' }, { label: 'Tier 2 ($29.99/mo)', aliases: ['tier2', 'intermediate'], cents: 2999, color: '#3B82F6' }, { label: 'Tier 3 ($39.99/mo)', aliases: ['tier3', 'advanced'], cents: 3999, color: '#8B5CF6' }] as const
+type SubRow = { id: string; tier: string; status: string; created_at: string; current_period_end: string | null; canceled_at?: string | null }
+async function fetchAllSubscriptions(supabase: ReturnType<typeof createClientComponentClient>) {
+    const all: SubRow[] = []
+    for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('subscriptions').select('id, tier, status, created_at, current_period_end, canceled_at').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999)
+        if (error) return { data: null, error }
+        const batch = (data || []) as unknown as SubRow[]; all.push(...batch); if (batch.length < 1000) return { data: all, error: null }
+    }
+}
 const tierMonthlyCents = (tier: string | null | undefined) => SUBSCRIPTION_MONTHLY_CENTS[tier ?? ''] ?? 0
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
 const csvCell = (val: string | number) => {
@@ -194,9 +199,7 @@ function AnalyticsPage() {
                     .select('id, created_at, last_login_at')
                     .order('created_at', { ascending: false }),
 
-                supabase
-                    .from('subscriptions')
-                    .select('id, tier, status, created_at, current_period_end, canceled_at'),
+                fetchAllSubscriptions(supabase),
 
                 supabase
                     .from('videos')
@@ -220,14 +223,7 @@ function AnalyticsPage() {
                 created_at: string
                 last_login_at: string | null
             }>
-            const subscriptions = (subscriptionsResult.data || []) as unknown as Array<{
-                id: string
-                tier: string
-                status: string
-                created_at: string
-                current_period_end: string | null
-                canceled_at?: string | null
-            }>
+            const subscriptions: SubRow[] = subscriptionsResult.data || []
             const videos = (videosResult.data || []) as unknown as Array<{
                 id: string
                 title: string
