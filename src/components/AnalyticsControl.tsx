@@ -13,13 +13,15 @@ export function AnalyticsControl() {
         setConsent(readConsent())
     }, [])
     if (!available) return null
-    const className = 'text-xs text-muted-foreground/60'
-    if (consent === 'blocked') return <p className={className}>Analytics off (browser privacy setting)</p>
+    const className = 'mt-2 text-xs text-foreground'
+    if (consent === 'blocked') {
+        return <p className={`${className} inline-block bg-background`}>Analytics off (browser privacy setting)</p>
+    }
     const on = consent === 'granted'
     return (
         <button
             type="button"
-            className={`${className} underline-offset-2 hover:text-muted-foreground hover:underline`}
+            className={`${className} inline-flex min-h-8 items-center justify-center rounded bg-muted px-2 py-1 underline-offset-2 hover:underline`}
             aria-pressed={on}
             data-consent-mode={consentMode}
             onClick={async () => {
