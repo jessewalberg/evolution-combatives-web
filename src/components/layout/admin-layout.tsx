@@ -799,7 +799,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
     const menuButtonRef = React.useRef<HTMLButtonElement>(null)
 
     React.useEffect(() => {
-        const mediaQuery = window.matchMedia('(min-width: 1024px)')
+        const mediaQuery = window.matchMedia('(min-width: 64rem)')
         const syncViewport = () => {
             setIsDesktop(mediaQuery.matches)
             if (mediaQuery.matches) {

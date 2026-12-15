@@ -379,6 +379,62 @@ async function verifyCategoriesReflow(browser, viewport, screenshotDir) {
     }
 }
 
+async function verifyDrawerFontSizeBreakpoint(browser) {
+    const page = await openPage(browser, { theme: 'dark', viewport: { width: 1100, height: 800 }, signedIn: true })
+    try {
+        const cdp = await page.context().newCDPSession(page)
+        await cdp.send('Page.enable')
+        await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20 } })
+
+        await visit(page, '/dashboard/content/categories')
+        await page.getByRole('heading', { level: 1, name: 'Categories' }).waitFor()
+
+        const matchesBelow = await page.evaluate(() => window.matchMedia('(min-width: 64rem)').matches)
+        assert.equal(matchesBelow, false, 'Expected (min-width: 64rem) to be false at 1100px with 20px standard font')
+
+        const toggle = page.getByRole('button', { name: 'Toggle menu' })
+        const close = page.getByRole('button', { name: 'Close menu' })
+        const sidebar = page.locator('#admin-sidebar')
+
+        await expect(toggle).toBeVisible()
+        await expect(sidebar).toHaveAttribute('inert', '')
+
+        // Open drawer at 1100px (below 64rem=1280px): enters focus, traps Tab/Shift+Tab, closes on Escape
+        await toggle.click()
+        await expect(sidebar).toHaveAttribute('role', 'dialog')
+        await expect(sidebar).toHaveAttribute('aria-modal', 'true')
+        await expect(close).toBeFocused()
+        await page.keyboard.press('Shift+Tab')
+        const wrappedInside = await page.evaluate(() => {
+            const active = document.activeElement
+            const drawer = document.getElementById('admin-sidebar')
+            return Boolean(drawer && active && drawer.contains(active) && active.getAttribute('aria-label') !== 'Close menu')
+        })
+        assert.equal(wrappedInside, true, 'Expected Shift+Tab to stay trapped in drawer at 20px font / 1100px')
+        await page.keyboard.press('Tab')
+        await expect(close).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(sidebar).toHaveAttribute('inert', '')
+        await expect(toggle).toBeFocused()
+
+        // Re-open and resize across 64rem (1280px) to 1300px: desktop sidebar active, inert & trap cleared
+        await toggle.click()
+        await expect(close).toBeFocused()
+        await page.setViewportSize({ width: 1300, height: 800 })
+        await page.waitForFunction(() => window.matchMedia('(min-width: 64rem)').matches)
+        await expect(sidebar).not.toHaveAttribute('inert', '')
+        await expect(sidebar).not.toHaveAttribute('role', 'dialog')
+        const desktopLink = sidebar.getByRole('link', { name: 'Dashboard' })
+        await expect(desktopLink).toBeVisible()
+        await desktopLink.focus()
+        await expect(desktopLink).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(sidebar).not.toHaveAttribute('inert', '')
+    } finally {
+        await page.close()
+    }
+}
+
 const screenshotDir = process.env.SCREENSHOT_DIR && existsSync(process.env.SCREENSHOT_DIR)
     ? process.env.SCREENSHOT_DIR
     : null
@@ -388,6 +444,9 @@ try {
         const browser = await engine.launch()
         const captureDir = engine === chromium ? screenshotDir : null
         try {
+            if (engine === chromium) {
+                await verifyDrawerFontSizeBreakpoint(browser)
+            }
             for (const theme of ['light', 'dark']) {
                 await verifyAuthConfirm(browser, theme, captureDir)
                 await verifyCategoriesStates(browser, theme)
