@@ -198,7 +198,8 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
             const variant = item.isCurrent || isLast ? 'current' : 'link'
 
             return (
-                <li className="inline-flex min-w-0 items-center gap-1" key={`${item.label}-${index}`}>
+                <React.Fragment key={`${item.label}-${index}`}>
+                <li className="flex min-w-0">
                     {item.href ? (
                         <Link
                             href={item.href}
@@ -245,19 +246,21 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                             </span>
                         </span>
                     )}
+                </li>
 
                     {/* Separator */}
                     {!isLast && (
-                        <span aria-hidden="true" className="flex-shrink-0">
+                        <li aria-hidden="true" className="flex-shrink-0">
                             {separator || <BreadcrumbSeparator />}
-                        </span>
+                        </li>
                     )}
-                </li>
+                </React.Fragment>
             )
         }
 
         const renderCollapsedIndicator = () => (
-            <li className="inline-flex min-w-0 items-center gap-1" key="collapsed">
+            <React.Fragment key="collapsed">
+                <li className="flex min-w-0">
                 <button
                     onClick={handleCollapsedClick}
                     className={cn(breadcrumbItemVariants({ variant: 'collapsed' }))}
@@ -269,10 +272,11 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                         {collapsedItems.length} more items
                     </span>
                 </button>
-                <span aria-hidden="true" className="flex-shrink-0">
+                </li>
+                <li aria-hidden="true" className="flex-shrink-0">
                     {separator || <BreadcrumbSeparator />}
-                </span>
-            </li>
+                </li>
+            </React.Fragment>
         )
 
         if (items.length === 0) {
