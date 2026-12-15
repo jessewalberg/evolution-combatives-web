@@ -12,6 +12,7 @@ import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '@/src/hooks/useAuth'
+import { tierMonthlyCents } from '@/src/lib/shared/subscription-pricing'
 import { Button } from '@/src/components/ui/button'
 import { Card } from '@/src/components/ui/card'
 import { Badge } from '@/src/components/ui/badge'
@@ -37,6 +38,20 @@ import {
 /** Reject a URL that still addresses the video by its bare id. */
 function signedUrlReplacesVideoId(url: string, videoId: string): boolean {
     return !url.includes(`/${videoId}/`) && !url.endsWith(`/${videoId}`)
+}
+
+function relationName(value: unknown, fallback: string) {
+    return value && typeof value === 'object' && 'name' in value && typeof value.name === 'string'
+        ? value.name : fallback
+}
+
+function classification({ category, instructor }: VideoWithRelations) {
+    const discipline = category && typeof category === 'object' && 'disciplines' in category ? category.disciplines : null
+    return {
+        categoryName: relationName(category, 'Uncategorized'),
+        disciplineName: relationName(discipline, 'N/A'),
+        instructorName: relationName(instructor, 'Unknown') || 'Unknown',
+    }
 }
 
 function VideoPreviewPage() {
@@ -240,23 +255,15 @@ function VideoPreviewPage() {
     }
 
     // Render tier badge
-    const renderTierBadge = (tier: string) => {
-        const tierConfig = {
-            'none': { label: 'Free Content', color: 'secondary' },
-            'tier1': { label: 'Tier 1 ($9)', color: 'info' },
-            'tier2': { label: 'Tier 2 ($19)', color: 'warning' },
-            'tier3': { label: 'Tier 3 ($49)', color: 'success' },
-            // Legacy support for old values
-            'beginner': { label: 'Tier 1 ($9)', color: 'info' },
-            'intermediate': { label: 'Tier 2 ($19)', color: 'warning' },
-            'advanced': { label: 'Tier 3 ($49)', color: 'success' }
-        }[tier] || { label: tier, color: 'secondary' }
-
-        return (
-            <Badge variant={tierConfig.color as 'default' | 'secondary' | 'success' | 'warning' | 'error' | 'info'}>
-                {tierConfig.label}
-            </Badge>
-        )
+    const renderTierBadge = (tier: string | null) => {
+        const config = ([
+            { number: 1, aliases: ['tier1', 'basic', 'beginner'], color: 'info' },
+            { number: 2, aliases: ['tier2', 'intermediate'], color: 'warning' },
+            { number: 3, aliases: ['tier3', 'advanced'], color: 'success' },
+        ] as const).find(option => option.aliases.some(alias => alias === tier))
+        if (!config) return <Badge variant="secondary">{!tier || tier === 'none' ? 'Free Content' : tier}</Badge>
+        const price = (tierMonthlyCents(`tier${config.number}`) / 100).toFixed(2)
+        return <Badge variant={config.color}>Tier {config.number} (${price}/mo)</Badge>
     }
 
     if (authLoading || !user || !profile?.admin_role) {
@@ -299,8 +306,9 @@ function VideoPreviewPage() {
         )
     }
 
-    return (
-        <div className="min-h-screen bg-background p-6">
+    const renderPreview = () => {
+        const { categoryName, disciplineName, instructorName } = classification(video)
+        return (
             <div className="max-w-6xl mx-auto space-y-6">
                 {/* Header */}
                 <div className="space-y-4">
@@ -399,7 +407,7 @@ function VideoPreviewPage() {
                                             Your video is being processed by Cloudflare Stream. This usually takes a few minutes.
                                         </p>
                                         <div className="mt-4 text-xs text-gray-400">
-                                            Status: {video?.processing_status || 'processing'}
+                                            Status: {video.processing_status}
                                         </div>
                                     </div>
                                 ) : video?.processing_status === 'error' ? (
@@ -459,11 +467,11 @@ function VideoPreviewPage() {
                                     </span>
                                     {renderStatusBadge(video.processing_status || 'ready')}
                                 </div>
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-sm text-muted-foreground">
                                         Subscription Tier
                                     </span>
-                                    {renderTierBadge(video.tier_required || 'none')}
+                                    {renderTierBadge(video.tier_required)}
                                 </div>
                             </div>
                         </Card>
@@ -488,11 +496,11 @@ function VideoPreviewPage() {
                                         Views: {(video.view_count || 0).toLocaleString()}
                                     </span>
                                 </div>
-                                {video.tags && video.tags.length > 0 && (
+                                {Boolean(video.tags?.length) && (
                                     <div className="flex items-start gap-2">
                                         <TagIcon className="h-4 w-4 text-muted-foreground mt-0.5" />
                                         <div className="flex flex-wrap gap-1">
-                                            {video.tags.map((tag, index) => (
+                                            {video.tags?.map((tag, index) => (
                                                 <Badge key={index} variant="secondary" className="text-xs">
                                                     {tag}
                                                 </Badge>
@@ -512,21 +520,20 @@ function VideoPreviewPage() {
                                 <div>
                                     <span className="text-sm text-muted-foreground">Category</span>
                                     <p className="font-medium text-foreground">
-                                        {(video.category && typeof video.category === 'object' && 'name' in video.category) ? (video.category as { name: string }).name : 'Uncategorized'}
+                                        {categoryName}
                                     </p>
                                 </div>
                                 <div>
                                     <span className="text-sm text-muted-foreground">Discipline</span>
                                     <p className="font-medium text-foreground">
-                                        {(video.category && typeof video.category === 'object' && 'disciplines' in video.category && video.category.disciplines && typeof video.category.disciplines === 'object' && 'name' in video.category.disciplines) ? (video.category.disciplines as { name: string }).name : 'N/A'}
+                                        {disciplineName}
                                     </p>
                                 </div>
                                 {video.instructor && (
                                     <div>
                                         <span className="text-sm text-muted-foreground">Instructor</span>
                                         <p className="font-medium text-foreground">
-                                            {typeof video.instructor === 'object' && 'name' in video.instructor ?
-                                                (video.instructor as { name?: string }).name || 'Unknown' : 'Unknown'}
+                                            {instructorName}
                                         </p>
                                     </div>
                                 )}
@@ -564,6 +571,12 @@ function VideoPreviewPage() {
                     </div>
                 </div>
             </div>
+        )
+    }
+
+    return (
+        <div className="min-h-screen bg-background p-6">
+            {renderPreview()}
         </div>
     )
 }

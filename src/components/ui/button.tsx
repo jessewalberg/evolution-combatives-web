@@ -104,19 +104,19 @@ const buttonVariants = cva(
 
                 // Success - Green for positive actions
                 success: [
-                    'bg-green-600 dark:bg-green-700 text-white border border-green-600 dark:border-green-700',
-                    'hover:bg-green-700 dark:hover:bg-green-800 hover:border-green-700 dark:hover:border-green-800',
+                    'bg-green-700 text-white border border-green-700',
+                    'hover:bg-green-800 hover:border-green-800',
                     'hover:shadow-lg hover:-translate-y-0.5',
-                    'active:bg-green-800 dark:active:bg-green-900 active:translate-y-0',
+                    'active:bg-green-900 active:translate-y-0',
                     'disabled:bg-muted disabled:border-muted disabled:text-muted-foreground'
                 ],
 
                 // Warning - Orange for warning actions
                 warning: [
-                    'bg-yellow-600 dark:bg-yellow-700 text-white border border-yellow-600 dark:border-yellow-700',
-                    'hover:bg-yellow-700 dark:hover:bg-yellow-800 hover:border-yellow-700 dark:hover:border-yellow-800',
+                    'bg-amber-800 text-white border border-amber-800',
+                    'hover:bg-amber-900 hover:border-amber-900',
                     'hover:shadow-lg hover:-translate-y-0.5',
-                    'active:bg-yellow-800 dark:active:bg-yellow-900 active:translate-y-0',
+                    'active:bg-amber-950 active:translate-y-0',
                     'disabled:bg-muted disabled:border-muted disabled:text-muted-foreground'
                 ]
             },

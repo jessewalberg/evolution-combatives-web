@@ -361,15 +361,15 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
         return (
             <div ref={ref} className={cn('space-y-4', className)} {...props}>
                 {/* Results Summary */}
-                <div className="flex items-center justify-between text-sm text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
                     <span>
                         Showing {paginatedVideos.length} of {totalItems} videos
                     </span>
                     {selectedVideos.size > 0 && (
-                        <div className="flex items-center gap-3">
-                            <span>{selectedVideos.size} videos selected</span>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span>{selectedVideos.size} selected</span>
                             {onBulkAction && (
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <Button
                                         variant="success"
                                         size="sm"
