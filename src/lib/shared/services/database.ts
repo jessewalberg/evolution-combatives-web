@@ -29,6 +29,23 @@ import type {
 } from '../types/services'
 import { handleSupabaseError, withRetry, safeQuery } from '../utils/supabase-errors'
 
+interface VideoQueryRow extends Record<string, unknown> {
+    tags?: Array<{ tag?: { id: string; name: string } | null }>
+}
+
+interface ProfileWithSubscriptionRow extends Record<string, unknown> {
+    subscription?: Array<NonNullable<UserProfileWithSubscription['subscription']>>
+}
+
+interface CategoryCountRow extends Record<string, unknown> {
+    videos?: Array<{ count?: number }>
+}
+
+interface InstructorStatsRow extends Record<string, unknown> {
+    videos?: Array<{ count?: number }>
+    video_views?: Array<{ views?: number }>
+}
+
 /**
  * Database service class that provides common database operations
  * Works with any Supabase client (browser, server, admin, mobile)
@@ -113,12 +130,13 @@ export class DatabaseService {
                 if (error) throw error
 
                 // Transform the data to match our interface
-                const transformedData = (data as Array<Record<string, any>> | null)?.map(video => ({
+                const rows = data as VideoQueryRow[] | null
+                const transformedData = rows?.map(video => ({
                     ...video,
-                    tags: video.tags?.map((t: { tag: { id: string; name: string } }) => t.tag).filter(Boolean) || []
+                    tags: video.tags?.map(t => t.tag).filter(Boolean) || []
                 })) || []
 
-                return transformedData as VideoWithRelations[]
+                return transformedData as unknown as VideoWithRelations[]
             }, 3, 1000, 'getVideos')
 
             return { data: result, error: null }
@@ -165,11 +183,11 @@ export class DatabaseService {
             if (error) throw error
 
             // Transform the data
-            const row = data as Record<string, any> | null
+            const row = data as VideoQueryRow | null
             const transformedData = (row ? {
                 ...row,
-                tags: row.tags?.map((t: { tag: { id: string; name: string } }) => t.tag).filter(Boolean) || []
-            } : null) as VideoWithRelations | null
+                tags: row.tags?.map(t => t.tag).filter(Boolean) || []
+            } : null) as unknown as VideoWithRelations | null
 
             return { data: transformedData, error }
         })
@@ -215,11 +233,11 @@ export class DatabaseService {
             if (error) throw error
 
             // Transform subscription data
-            const row = data as Record<string, any> | null
+            const row = data as ProfileWithSubscriptionRow | null
             const transformedData = (row ? {
                 ...row,
                 subscription: row.subscription?.[0] || null
-            } : null) as UserProfileWithSubscription | null
+            } : null) as unknown as UserProfileWithSubscription | null
 
             return { data: transformedData, error }
         })
@@ -363,10 +381,11 @@ export class DatabaseService {
             if (error) throw error
 
             // Transform data to include video count
-            const transformedData = (data as Array<Record<string, any>> | null)?.map(category => ({
+            const rows = data as CategoryCountRow[] | null
+            const transformedData = (rows?.map(category => ({
                 ...category,
                 video_count: category.videos?.[0]?.count || 0
-            })) as CategoryWithCount[] || []
+            })) || []) as unknown as CategoryWithCount[]
 
             return { data: transformedData, error }
         })
@@ -409,11 +428,12 @@ export class DatabaseService {
             if (error) throw error
 
             // Transform data to include stats
-            const transformedData = (data as Array<Record<string, any>> | null)?.map(instructor => ({
+            const rows = data as InstructorStatsRow[] | null
+            const transformedData = (rows?.map(instructor => ({
                 ...instructor,
                 video_count: instructor.videos?.[0]?.count || 0,
-                total_views: instructor.video_views?.reduce((sum: number, v: { views: number }) => sum + (v.views || 0), 0) || 0
-            })) as InstructorWithStats[] || []
+                total_views: instructor.video_views?.reduce((sum, v) => sum + (v.views || 0), 0) || 0
+            })) || []) as unknown as InstructorWithStats[]
 
             return { data: transformedData, error }
         })
@@ -528,11 +548,12 @@ export class DatabaseService {
 
             const totalPages = Math.ceil((count || 0) / pageSize)
 
+            const rows = data as ProfileWithSubscriptionRow[] | null
             const result: PaginatedResponse<UserProfileWithSubscription> = {
-                data: ((data as Array<Record<string, any>> | null)?.map(user => ({
+                data: (rows?.map(user => ({
                     ...user,
                     subscription: user.subscription?.[0] || null
-                })) || []) as UserProfileWithSubscription[],
+                })) || []) as unknown as UserProfileWithSubscription[],
                 count: count || 0,
                 page,
                 pageSize,

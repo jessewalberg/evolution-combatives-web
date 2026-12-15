@@ -42,8 +42,46 @@ const RETRY_CONFIG = {
     backoffMultiplier: 2
 }
 
-// Maximum age for webhook requests (5 minutes)
+// Maximum age for webhook requests (5 minutes) and raw payload cap (256 KiB)
 const MAX_TIMESTAMP_AGE_SECONDS = 300
+const MAX_PAYLOAD_BYTES = 256 * 1024
+const MISSING_RELATION_CODES = new Set(['42P01', 'PGRST205'])
+const MISSING_COLUMN_CODES = new Set(['42703', 'PGRST204'])
+
+function isContentLengthTooLarge(request: Request, maxBytes: number): boolean {
+    const header = request.headers.get('content-length')?.trim()
+    return header !== undefined && /^\d+$/.test(header) && Number(header) > maxBytes
+}
+
+async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+    if (isContentLengthTooLarge(request, maxBytes)) return null
+    if (!request.body) return new Uint8Array(0)
+    const reader = request.body.getReader()
+    const chunks: Uint8Array[] = []
+    let totalBytes = 0
+    try {
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (!value?.byteLength) continue
+            totalBytes += value.byteLength
+            if (totalBytes > maxBytes) {
+                await reader.cancel().catch(() => undefined)
+                return null
+            }
+            chunks.push(value)
+        }
+    } finally {
+        reader.releaseLock()
+    }
+    const body = new Uint8Array(totalBytes)
+    let offset = 0
+    for (const chunk of chunks) {
+        body.set(chunk, offset)
+        offset += chunk.byteLength
+    }
+    return body
+}
 
 // Constant-time comparison for both Node.js and Cloudflare Workers.
 function timingSafeEqual(expected: Uint8Array, received: Uint8Array): boolean {
@@ -63,9 +101,9 @@ async function verifyWebhookSignature(
     payload: Uint8Array,
     signatureHeader: string | null,
     secret: string
-): Promise<boolean> {
+): Promise<{ valid: true; deliveryKey: string } | { valid: false }> {
     if (!signatureHeader || !secret) {
-        return false
+        return { valid: false }
     }
 
     try {
@@ -81,18 +119,18 @@ async function verifyWebhookSignature(
         const receivedSig = parts['sig1']
 
         if (!time || !/^\d+$/.test(time) || !receivedSig) {
-            return false
+            return { valid: false }
         }
 
         // Validate timestamp (two-sided: reject old AND future requests)
         const timestamp = parseInt(time, 10)
         if (isNaN(timestamp)) {
-            return false
+            return { valid: false }
         }
         const now = Math.floor(Date.now() / 1000)
         const diff = now - timestamp
         if (diff > MAX_TIMESTAMP_AGE_SECONDS || diff < -MAX_TIMESTAMP_AGE_SECONDS) {
-            return false
+            return { valid: false }
         }
 
         // Build source string: "<time>.<body>"
@@ -124,9 +162,18 @@ async function verifyWebhookSignature(
         const expectedBytes = encoder.encode(expectedSig)
         const receivedBytes = encoder.encode(receivedSig)
 
-        return timingSafeEqual(expectedBytes, receivedBytes)
+        if (!timingSafeEqual(expectedBytes, receivedBytes)) {
+            return { valid: false }
+        }
+
+        const digest = await crypto.subtle.digest('SHA-256', source)
+        const deliveryKey = Array.from(new Uint8Array(digest))
+            .map(b => b.toString(16).padStart(2, '0'))
+            .join('')
+
+        return { valid: true, deliveryKey }
     } catch {
-        return false
+        return { valid: false }
     }
 }
 
@@ -251,13 +298,13 @@ async function updateVideoStatus(
     return true
 }
 
-type Persistence = 'stored' | 'unavailable' | 'failed' | 'skipped'
+type Persistence = 'stored' | 'unavailable' | 'failed' | 'skipped' | 'duplicate'
 
 async function persist(write: () => PromiseLike<{ error: { code?: string } | null }>): Promise<Persistence> {
     try {
         const { error } = await write()
         if (!error) return 'stored'
-        return ['42P01', 'PGRST205'].includes(error.code ?? '') ? 'unavailable' : 'failed'
+        return MISSING_RELATION_CODES.has(error.code ?? '') ? 'unavailable' : 'failed'
     } catch {
         return 'failed'
     }
@@ -329,23 +376,52 @@ async function sendAdminNotification(
 const ERROR_CODES = new Set(['ERR_NON_VIDEO', 'ERR_DURATION_EXCEED_CONSTRAINT', 'ERR_FETCH_ORIGIN_ERROR',
     'ERR_MALFORMED_VIDEO', 'ERR_DURATION_TOO_SHORT', 'ERR_UNKNOWN'])
 
-async function logWebhookEvent(payload: CloudflareStreamWebhookPayload, success: boolean) {
+async function hasProcessedDelivery(deliveryKey: string): Promise<boolean> {
+    try {
+        const { data, error } = await createAdminClient()
+            .from('webhook_logs').select('id').eq('delivery_key', deliveryKey).eq('success', true).limit(1)
+        return !error && Array.isArray(data) && data.length > 0
+    } catch {
+        return false
+    }
+}
+
+async function logWebhookEvent(
+    payload: CloudflareStreamWebhookPayload,
+    success: boolean,
+    deliveryKey?: string
+): Promise<Persistence> {
     const { width, height } = payload.input ?? {}
     const state = payload.status?.state
     const reason = payload.status?.errReasonCode || payload.status?.errorReasonCode
-    return persist(() => createAdminClient().from('webhook_logs').insert({
+    const row = {
         cloudflare_video_id: payload.uid,
         event_type: KNOWN_STATES.has(state) ? state : 'unknown',
         resolution: Number.isInteger(width) && Number.isInteger(height) ? `${width}x${height}` : null,
         error_code: state === 'error' ? (reason && ERROR_CODES.has(reason) ? reason : 'ERR_UNKNOWN') : null,
         error_message: state === 'error' ? 'Stream could not process this video' : null,
         success,
-    }))
+    }
+    const supabase = createAdminClient()
+    const insert = (record: typeof row & { delivery_key?: string }) => supabase.from('webhook_logs').insert(record)
+    try {
+        const { error } = await (deliveryKey ? insert({ ...row, delivery_key: deliveryKey }) : insert(row))
+        if (!error) return 'stored'
+        if (error.code === '23505') return 'duplicate'
+        if (deliveryKey && MISSING_COLUMN_CODES.has(error.code ?? '')) return persist(() => insert(row))
+        return MISSING_RELATION_CODES.has(error.code ?? '') ? 'unavailable' : 'failed'
+    } catch {
+        return 'failed'
+    }
+}
+
+function deduplicatedResponse(payload: CloudflareStreamWebhookPayload) {
+    return json({ success: true, videoUid: payload.uid, state: payload.status?.state, updated: false, deduplicated: true }, { status: 200 })
 }
 
 // Main webhook handler
 export async function POST({ request }: { request: Request }) {
-    let payload: CloudflareStreamWebhookPayload
+    let payload: CloudflareStreamWebhookPayload | undefined
 
     try {
         // Verify webhook signature
@@ -359,15 +435,17 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
+        if (isContentLengthTooLarge(request, MAX_PAYLOAD_BYTES)) return json({ error: 'Payload too large' }, { status: 413 })
         if (!signature) return json({ error: 'Invalid signature' }, { status: 401 })
-        const webhookPayload = new Uint8Array(await request.arrayBuffer())
-        const isValidSignature = await verifyWebhookSignature(
+        const webhookPayload = await readBoundedBody(request, MAX_PAYLOAD_BYTES)
+        if (webhookPayload === null) return json({ error: 'Payload too large' }, { status: 413 })
+        const verification = await verifyWebhookSignature(
             webhookPayload,
             signature,
             webhookSecret
         )
 
-        if (!isValidSignature) {
+        if (!verification.valid) {
             return json(
                 { error: 'Invalid signature' },
                 { status: 401 }
@@ -392,10 +470,15 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
+        // Deduplicate repeated signed deliveries within the replay window
+        if (await hasProcessedDelivery(verification.deliveryKey)) return deduplicatedResponse(payload)
+
         // Process the webhook event with retry logic
-        const updated = await withRetry(() => updateVideoStatus(payload.uid, payload))
+        const updated = await withRetry(() => updateVideoStatus(payload!.uid, payload!))
+        const webhookLogs = await logWebhookEvent(payload, true, verification.deliveryKey)
+        if (webhookLogs === 'duplicate') return deduplicatedResponse(payload)
         const notices = await sendAdminNotification(payload)
-        const persistence = { ...notices, webhook_logs: await logWebhookEvent(payload, true) }
+        const persistence = { ...notices, webhook_logs: webhookLogs }
         if (Object.values(persistence).some(status => status === 'unavailable' || status === 'failed')) {
             console.warn('Stream webhook optional records could not be stored')
         }
@@ -414,7 +497,7 @@ export async function POST({ request }: { request: Request }) {
     } catch {
 
         // Log failed webhook processing
-        if (payload! && await logWebhookEvent(payload, false) !== 'stored') {
+        if (payload && await logWebhookEvent(payload, false) !== 'stored') {
             console.warn('Stream webhook failure record could not be stored')
         }
 

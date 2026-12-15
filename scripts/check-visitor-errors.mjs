@@ -66,9 +66,7 @@ for (const file of sources(join(root, 'src'))) {
 console.log(`INFO ${marked} shown(...) calls checked: each marks a fixed message`)
 // No answer the server builds carries a caught error's message: in the server's handlers a `.message` is only
 // tested (`.includes(…)`), carried into a thrown Error (never answered: shownText answers only shown() errors),
-// or read from handleSupabaseError's fixed text. The Stream webhook keeps the error's message for its own
-// webhook_logs row, which is stored, never answered (its answer is fixed text).
-const STORED = ['src/server/webhooks/cloudflare.ts: const errorMessage = error instanceof Error ? error.message : \'Unknown error\'']
+// or read from handleSupabaseError's fixed text.
 let messageReads = 0
 for (const file of [...sources(join(root, 'src/server')), ...sources(join(root, 'src/routes/api'))]) {
     const name = relative(root, file)
@@ -76,7 +74,6 @@ for (const file of [...sources(join(root, 'src/server')), ...sources(join(root, 
     readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
         if (!/\b\w+\??\.message\b/.test(line) || line.trim().startsWith('//') || line.trim().startsWith('*')) return
         messageReads++
-        if (STORED.includes(`${name.split('\\').join('/')}: ${line.trim()}`)) return
         if (!/\.message\??\.includes\(|throw new Error\(|handleSupabaseError\(error\)\.message/.test(line))
             fail(`${name}:${index + 1}: an answer may carry an error's message: ${line.trim().slice(0, 120)}`)
     })
