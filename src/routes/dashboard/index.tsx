@@ -64,10 +64,9 @@ interface QuickAction {
     title: string
     description: string
     icon: React.ComponentType<{ className?: string }>
-    href?: string
-    onClick?: () => void
+    href: string
     variant?: 'primary' | 'secondary' | 'outline'
-    permissions?: string[]
+    permission: string
 }
 
 function DashboardPage() {
@@ -168,56 +167,63 @@ function DashboardPage() {
     // Quick actions configuration
     const quickActions: QuickAction[] = [
         {
+            id: 'videos', title: 'Upload & Manage Videos', description: 'Access video library and upload new content',
+            icon: VideoCameraIcon, href: ROUTES.DASHBOARD.CONTENT.VIDEOS, variant: 'primary', permission: 'content.read',
+        },
+        {
+            id: 'categories', title: 'Manage Categories', description: 'Organize video content by categories',
+            icon: DocumentTextIcon, href: ROUTES.DASHBOARD.CONTENT.CATEGORIES, permission: 'content.read',
+        },
+        {
+            id: 'users', title: 'Manage Users', description: 'View and manage user accounts',
+            icon: UsersIcon, href: ROUTES.USERS.LIST, permission: 'users.read',
+        },
+        {
+            id: 'analytics', title: 'View Analytics', description: 'Check performance metrics and insights',
+            icon: ChartBarIcon, href: ROUTES.ANALYTICS.HOME, permission: 'analytics.read',
+        },
+        {
             id: 'upload-video',
             title: 'Upload Video',
             description: 'Add new training content',
             icon: VideoCameraIcon,
-            href: '/dashboard/content/videos/upload',
+            href: ROUTES.DASHBOARD.CONTENT.VIDEO_UPLOAD,
             variant: 'primary',
-            permissions: ['content.write']
+            permission: 'content.write'
         },
         {
             id: 'add-user',
             title: 'Add User',
             description: 'Create new admin account',
             icon: UserPlusIcon,
-            href: '/dashboard/users/create',
+            href: ROUTES.USERS.LIST,
             variant: 'secondary',
-            permissions: ['users.write']
+            permission: 'users.write'
         },
         {
             id: 'answer-qa',
             title: 'Answer Q&A',
             description: `${metricsQuery.data?.pendingQA || 0} pending questions`,
             icon: ChatBubbleLeftRightIcon,
-            href: '/dashboard/qa',
+            href: ROUTES.QA.LIST,
             variant: 'outline',
-            permissions: ['support.write']
+            permission: 'support.write'
         },
         {
             id: 'view-analytics',
             title: 'View Analytics',
             description: 'Check performance metrics',
             icon: ChartBarIcon,
-            href: '/dashboard/analytics',
+            href: ROUTES.ANALYTICS.HOME,
             variant: 'outline',
-            permissions: ['analytics.read']
+            permission: 'analytics.read'
         }
     ]
 
-    // Filter quick actions based on permissions
+    // Content admins can read profile data, but the Worker reserves /users for support and super admins.
     const availableActions = quickActions.filter(action =>
-        !action.permissions || action.permissions.some(permission => hasPermission(permission))
+        hasPermission(action.permission) && (action.href !== ROUTES.USERS.LIST || profile?.admin_role !== 'content_admin')
     )
-
-    // Handle quick action clicks
-    const handleQuickAction = (action: QuickAction) => {
-        if (action.onClick) {
-            action.onClick()
-        } else if (action.href) {
-            navigate({ to: action.href as never })
-        }
-    }
 
     // Format activity timestamp
     const formatActivityTime = (timestamp: string) => {
@@ -433,74 +439,15 @@ function DashboardPage() {
                         <PlusIcon className="h-5 w-5 text-muted-foreground" />
                     </div>
                     <div className="space-y-3">
-                        {/* Always show video upload button */}
-                        <Button
-                            onClick={() => navigate({ to: ROUTES.DASHBOARD.CONTENT.VIDEOS as never })}
-                            variant="primary"
-                            className="w-full justify-start h-auto p-4"
-                            leftIcon={<VideoCameraIcon className="h-5 w-5" />}
-                        >
-                            <div className="text-left">
-                                <div className="font-medium">Upload & Manage Videos</div>
-                                <div className="text-sm opacity-90">
-                                    Access video library and upload new content
-                                </div>
-                            </div>
-                        </Button>
-
-                        {/* Content Management */}
-                        <Button
-                            onClick={() => navigate({ to: ROUTES.DASHBOARD.CONTENT.CATEGORIES as never })}
-                            variant="outline"
-                            className="w-full justify-start h-auto p-4"
-                            leftIcon={<DocumentTextIcon className="h-5 w-5" />}
-                        >
-                            <div className="text-left">
-                                <div className="font-medium">Manage Categories</div>
-                                <div className="text-sm opacity-90">
-                                    Organize video content by categories
-                                </div>
-                            </div>
-                        </Button>
-
-                        {/* User Management */}
-                        <Button
-                            onClick={() => navigate({ to: ROUTES.USERS.LIST as never })}
-                            variant="outline"
-                            className="w-full justify-start h-auto p-4"
-                            leftIcon={<UsersIcon className="h-5 w-5" />}
-                        >
-                            <div className="text-left">
-                                <div className="font-medium">Manage Users</div>
-                                <div className="text-sm opacity-90">
-                                    View and manage user accounts
-                                </div>
-                            </div>
-                        </Button>
-
-                        {/* Analytics */}
-                        <Button
-                            onClick={() => navigate({ to: ROUTES.ANALYTICS.HOME as never })}
-                            variant="outline"
-                            className="w-full justify-start h-auto p-4"
-                            leftIcon={<ChartBarIcon className="h-5 w-5" />}
-                        >
-                            <div className="text-left">
-                                <div className="font-medium">View Analytics</div>
-                                <div className="text-sm opacity-90">
-                                    Check performance metrics and insights
-                                </div>
-                            </div>
-                        </Button>
-
                         {availableActions.map((action) => {
                             const Icon = action.icon
                             return (
                                 <Button
                                     key={action.id}
                                     variant={action.variant || 'outline'}
-                                    className="w-full justify-start h-auto p-4"
-                                    onClick={() => handleQuickAction(action)}
+                                    className={cn('w-full justify-start h-auto p-4', action.variant === 'primary' &&
+                                        'bg-[color-mix(in_srgb,var(--color-button-primary)_92%,black)]')}
+                                    onClick={() => navigate({ to: action.href as never })}
                                     leftIcon={<Icon className="h-5 w-5" />}
                                 >
                                     <div className="text-left">

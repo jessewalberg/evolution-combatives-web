@@ -92,7 +92,7 @@ export const componentClasses = {
         gold: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-amber-900 dark:text-amber-100 border border-amber-400 hover:from-amber-500 hover:to-yellow-600',
     },
     dialog: {
-        overlay: 'fixed inset-0 z-50 bg-black/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+        overlay: 'fixed inset-0 z-50 bg-black/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0',
         content: 'fixed left-[50%] top-[50%] z-50 translate-x-[-50%] translate-y-[-50%] grid w-full gap-4 border border-border bg-card shadow-xl duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-lg text-card-foreground',
     },
 };

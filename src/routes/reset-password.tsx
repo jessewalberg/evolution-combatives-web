@@ -6,8 +6,8 @@
  * @author Evolution Combatives
  */
 
-import { useState, useEffect } from 'react'
-import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
+import { useState, useEffect, useRef } from 'react'
+import { createFileRoute, useLocation, useNavigate } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { resetPasswordSchema, type ResetPasswordFormData } from '@/src/lib/form-schemas/reset-password'
@@ -22,14 +22,8 @@ import { Shield, Eye, EyeOff, CheckCircle, AlertTriangle, ArrowLeft } from 'luci
 
 function ResetPasswordPage() {
     const navigate = useNavigate()
-    const search = useSearch({ strict: false }) as {
-        code?: string
-        token_hash?: string
-        access_token?: string
-        refresh_token?: string
-        type?: string
-        error?: string
-    }
+    const cleanedEntry = useRef(false)
+    const recoveryLocation = useLocation({ select: location => location.href })
 
     const [isLoading, setIsLoading] = useState(false)
     const [isSuccess, setIsSuccess] = useState(false)
@@ -62,8 +56,9 @@ function ResetPasswordPage() {
         let active = true
         const finish = (valid: boolean) => {
             if (!active) return
-            if (valid && typeof window !== 'undefined' && (window.location.search || window.location.hash)) {
-                window.history.replaceState({}, document.title, window.location.pathname)
+            if (window.location.search || window.location.hash) {
+                cleanedEntry.current = true
+                window.history.replaceState(window.history.state, document.title, window.location.pathname)
             }
             setIsValidToken(valid)
         }
@@ -74,7 +69,9 @@ function ResetPasswordPage() {
 
         const validateToken = async () => {
             try {
-                const hash = new URLSearchParams(typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '')
+                const url = new URL(recoveryLocation, window.location.origin)
+                const search = Object.fromEntries(url.searchParams)
+                const hash = new URLSearchParams(url.hash.slice(1))
                 if (search.error || hash.get('error')) return finish(false)
 
                 const type = search.type || hash.get('type') || undefined
@@ -103,9 +100,14 @@ function ResetPasswordPage() {
             }
         }
 
-        void validateToken()
-        return () => { active = false; subscription.unsubscribe() }
-    }, [supabase, search.code, search.token_hash, search.access_token, search.refresh_token, search.type, search.error])
+        // Replacing the URL notifies the router. Keep the verdict for that entry.
+        if (cleanedEntry.current && recoveryLocation === window.location.pathname) cleanedEntry.current = false
+        else void validateToken()
+        return () => {
+            active = false
+            subscription.unsubscribe()
+        }
+    }, [supabase, recoveryLocation])
 
     // Password reset submission handler
     const onSubmit = async (data: ResetPasswordFormData) => {
@@ -243,23 +245,23 @@ function ResetPasswordPage() {
     // Success state
     if (isSuccess) {
         return (
-            <div className="min-h-screen bg-neutral-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-                <div className="absolute inset-0 bg-neutral-950">
-                    <div className="absolute inset-0 bg-gradient-to-br from-neutral-900 via-neutral-950 to-neutral-900" />
+            <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+                <div className="absolute inset-0 bg-background">
+                    <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
                 </div>
 
                 <div className="relative sm:mx-auto sm:w-full sm:max-w-md">
-                    <div className="bg-neutral-900 border border-neutral-800 py-8 px-4 shadow-xl rounded-lg sm:px-10">
+                    <div className="bg-card border border-border py-8 px-4 shadow-xl rounded-lg sm:px-10">
                         <div className="text-center">
                             <div className="mx-auto h-16 w-16 bg-success-500/20 rounded-full flex items-center justify-center mb-6">
                                 <CheckCircle className="h-8 w-8 text-success-500" />
                             </div>
 
-                            <h1 className="text-2xl font-semibold text-white mb-4">
+                            <h1 className="text-2xl font-semibold text-card-foreground mb-4">
                                 Password Reset Successful
                             </h1>
 
-                            <p className="text-neutral-300 mb-8">
+                            <p className="text-muted-foreground mb-8">
                                 Your password has been successfully updated. You can now sign in with your new password.
                             </p>
 
@@ -295,10 +297,10 @@ function ResetPasswordPage() {
     const strengthColors = ['bg-error-500', 'bg-warning-500', 'bg-warning-400', 'bg-primary-500', 'bg-success-500']
 
     return (
-        <div className="min-h-screen bg-neutral-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+        <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
             {/* Background pattern */}
-            <div className="absolute inset-0 bg-neutral-950">
-                <div className="absolute inset-0 bg-gradient-to-br from-neutral-900 via-neutral-950 to-neutral-900" />
+            <div className="absolute inset-0 bg-background">
+                <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_40%,rgba(59,130,246,0.1),transparent_70%)]" />
             </div>
 
@@ -308,23 +310,23 @@ function ResetPasswordPage() {
                     <div className="mx-auto h-16 w-16 bg-primary-600 rounded-full flex items-center justify-center mb-4">
                         <Shield className="h-8 w-8 text-white" />
                     </div>
-                    <h1 className="text-3xl font-bold text-white mb-2">
+                    <h1 className="text-3xl font-bold text-foreground mb-2">
                         Evolution Combatives
                     </h1>
-                    <p className="text-neutral-400 text-lg">
+                    <p className="text-foreground text-lg">
                         Admin Dashboard
                     </p>
                 </div>
 
                 {/* Reset form */}
-                <div className="bg-neutral-900 border border-neutral-800 py-8 px-4 shadow-xl rounded-lg sm:px-10">
+                <div className="bg-card border border-border py-8 px-4 shadow-xl rounded-lg sm:px-10">
                     <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
                         {/* Form title */}
                         <div className="text-center">
-                            <h2 className="text-2xl font-semibold text-white mb-2">
+                            <h2 className="text-2xl font-semibold text-card-foreground mb-2">
                                 Set New Password
                             </h2>
-                            <p className="text-neutral-400 text-sm">
+                            <p className="text-muted-foreground text-sm">
                                 Choose a strong password for your admin account
                             </p>
                         </div>
@@ -334,7 +336,7 @@ function ResetPasswordPage() {
                             <div className="bg-error-500/10 border border-error-500/20 rounded-md p-4">
                                 <div className="flex items-center">
                                     <AlertTriangle className="h-5 w-5 text-error-500 mr-3" />
-                                    <p className="text-error-400 text-sm">
+                                    <p className="text-error-700 dark:text-error-400 text-sm">
                                         {errors.root.message}
                                     </p>
                                 </div>
@@ -357,7 +359,7 @@ function ResetPasswordPage() {
                                         type="button"
                                         aria-label={showPassword ? 'Hide password' : 'Show password'}
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-neutral-400 hover:text-neutral-300 transition-colors"
+                                        className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors"
                                         disabled={isLoading}
                                     >
                                         {showPassword ? (
@@ -374,8 +376,8 @@ function ResetPasswordPage() {
                             {password && (
                                 <div className="space-y-2">
                                     <div className="flex justify-between text-xs">
-                                        <span className="text-neutral-400">Password Strength:</span>
-                                        <span className={`${passwordStrength >= 4 ? 'text-success-400' : passwordStrength >= 3 ? 'text-primary-400' : passwordStrength >= 2 ? 'text-warning-400' : 'text-error-400'}`}>
+                                        <span className="text-muted-foreground">Password Strength:</span>
+                                        <span className={`${passwordStrength >= 4 ? 'text-success-800 dark:text-success-400' : passwordStrength >= 3 ? 'text-primary-700 dark:text-primary-400' : passwordStrength >= 2 ? 'text-warning-800 dark:text-warning-400' : 'text-error-700 dark:text-error-400'}`}>
                                             {strengthLabels[passwordStrength - 1] || 'Very Weak'}
                                         </span>
                                     </div>
@@ -409,7 +411,7 @@ function ResetPasswordPage() {
                                     type="button"
                                     aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
                                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                    className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-neutral-400 hover:text-neutral-300 transition-colors"
+                                    className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors"
                                     disabled={isLoading}
                                 >
                                     {showConfirmPassword ? (
@@ -436,7 +438,7 @@ function ResetPasswordPage() {
                         </Button>
 
                         {/* Password requirements */}
-                        <div className="text-xs text-neutral-500 space-y-1">
+                        <div className="text-xs text-muted-foreground space-y-1">
                             <p className="font-medium">Password must contain:</p>
                             <ul className="space-y-1 ml-4">
                                 <li className="flex items-center">
@@ -463,8 +465,8 @@ function ResetPasswordPage() {
                         </div>
 
                         {/* Security notice */}
-                        <div className="text-center pt-4 border-t border-neutral-800">
-                            <p className="text-xs text-neutral-500">
+                        <div className="text-center pt-4 border-t border-border">
+                            <p className="text-xs text-muted-foreground">
                                 Your password will be securely encrypted and stored.
                             </p>
                         </div>
@@ -473,7 +475,7 @@ function ResetPasswordPage() {
 
                 {/* Footer */}
                 <div className="text-center mt-8">
-                    <p className="text-xs text-neutral-600">
+                    <p className="text-xs text-foreground">
                         © 2024 Evolution Combatives. All rights reserved.
                     </p>
                 </div>
