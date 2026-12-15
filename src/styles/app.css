@@ -101,35 +101,20 @@ html {
   text-rendering: optimizeLegibility;
 }
 
-@layer base {
-  body {
-    background-color: rgb(var(--background));
-    color: rgb(var(--foreground));
-    font-family: 'Inter Variable', 'Inter', sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-    font-variant-numeric: tabular-nums;
-
-    scroll-behavior: smooth;
-    transition: var(--transition-theme);
-  }
-
-  h1, h2, h3, h4, h5, h6 {
-    color: rgb(var(--foreground));
-  }
-
-  /* Ensure buttons have proper contrast */
-  button:not([class*="bg-"]) {
-    background-color: rgb(var(--primary-action));
-    color: rgb(var(--primary-foreground));
-  }
-
-  /* Preserve the destructive button label in both themes (PROD-2847). */
-  button.bg-error-600 {
-    --destructive-foreground: 248 250 252;
-  }
+body {
+  background-color: rgb(var(--background));
+  color: rgb(var(--foreground));
+  font-family: 'Inter Variable', 'Inter', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  
+  /* Enable font feature settings for better readability */
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  font-variant-numeric: tabular-nums;
+  
+  /* Smooth scrolling and transitions */
+  scroll-behavior: smooth;
+  transition: var(--transition-theme);
 }
 
 /* Remove default margins and improve box-sizing */
@@ -143,13 +128,9 @@ html {
   outline-offset: 2px;
 }
 
-@layer utilities {
-  /* Legacy dashboard copy assumes a dark canvas. Keep bare labels legible
-     on light surfaces while allowing filled controls to set their own ink. */
-  .light main :where(h1, h2, h3, h4, h5, h6, p).text-white:not([class*="bg-"]),
-  .light main :where(h1, h2, h3, h4, h5, h6, p, span, div):is(.text-neutral-0, .text-neutral-300, .text-neutral-400):not([class*="bg-"]) {
-    color: inherit;
-  }
+/* Preserve the destructive button label in both themes (PROD-2847). */
+button.bg-error-600 {
+  --destructive-foreground: 248 250 252;
 }
 
 /* Utility classes for theme-aware styling */
@@ -232,6 +213,21 @@ html {
 /* Smooth transitions for all interactive elements */
 button, input, textarea, select {
   transition: var(--transition-theme);
+}
+
+/* Force proper contrast for common elements */
+h1, h2, h3, h4, h5, h6 {
+  color: rgb(var(--foreground));
+}
+
+:where(p, span, div):not([data-slot="badge"], [data-slot="badge"] *) {
+  color: inherit;
+}
+
+/* Ensure buttons have proper contrast */
+button:not([class*="bg-"]) {
+  background-color: rgb(var(--primary-action));
+  color: rgb(var(--primary-foreground));
 }
 
 /* Fix any white text on light backgrounds */

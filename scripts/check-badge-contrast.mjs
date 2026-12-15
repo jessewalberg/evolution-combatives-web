@@ -2,7 +2,6 @@
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Badge, AdminRoleBadge, SubscriptionBadge, UserStatusBadge, VideoStatusBadge } from '../src/components/ui/badge.tsx'
-import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { readdirSync } from 'node:fs'
@@ -28,7 +27,7 @@ delete workerOptions.analyticsEngineDatasets
 delete workerOptions.modulesRules
 const chunks = readdirSync(dist, { recursive: true }).filter(f => /\.m?js$/.test(f) && f !== 'index.js')
 const mf = new Miniflare(convertV4MiniflareOptions({
-    host: '127.0.0.1', port: 25000 + crypto.randomInt(30000), handleStructuredLogs: () => {},
+    host: '127.0.0.1', port: 0, handleStructuredLogs: () => {},
     workers: [{
         ...workerOptions, name: 'app', modulesRoot: dist,
         modules: ['index.js', ...chunks].map(f => ({ type: 'ESModule', path: join(dist, f) })),

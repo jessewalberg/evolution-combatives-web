@@ -86,7 +86,7 @@ export const componentClasses = {
         primary: 'bg-primary text-primary-foreground border border-primary hover:bg-primary/90',
         secondary: 'bg-secondary text-secondary-foreground border border-border hover:bg-secondary/90',
         success: 'bg-green-700 text-white border border-green-700 hover:bg-green-800',
-        warning: 'bg-yellow-800 text-white border border-yellow-800 dark:border-yellow-700 hover:bg-yellow-900',
+        warning: 'bg-[#9e5c00] text-white border border-[#9e5c00] dark:border-yellow-700 hover:bg-yellow-900',
         error: 'bg-destructive text-destructive-foreground border border-destructive',
         info: 'bg-blue-600 dark:bg-blue-700 text-white border border-blue-600 dark:border-blue-700 hover:bg-blue-700 dark:hover:bg-blue-800',
         gold: 'bg-linear-to-r/srgb from-amber-400 to-yellow-500 text-amber-950 border border-amber-400 hover:from-amber-500 hover:to-yellow-600',
