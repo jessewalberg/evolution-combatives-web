@@ -45,6 +45,12 @@ if [ "${#outgoing_shas[@]}" -eq 0 ]; then
   exit 0
 fi
 
+ctl_root="${LIFE_T3_CONTROL_ROOT:-/home/thesortinghat/.navi-app}"
+if [ "${LIFE_T3_GATE_PUBLISHING:-0}" = "1" ] && [ ! -f "$ctl_root/life_t3/attestation.py" ]; then
+  echo "pre-push: attestation verifier missing at $ctl_root/life_t3/attestation.py; refusing publish." >&2
+  exit 1
+fi
+
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 work_dir="$repo_root"
@@ -54,8 +60,7 @@ fi
 
 TURBO_FORCE=1 bun run --cwd "$work_dir" verify:gates
 
-ctl_root="${LIFE_T3_CONTROL_ROOT:-/home/thesortinghat/.navi-app}"
-if [ "${LIFE_T3_GATE_PUBLISHING:-0}" = "1" ] && [ -f "$ctl_root/life_t3/attestation.py" ]; then
+if [ "${LIFE_T3_GATE_PUBLISHING:-0}" = "1" ]; then
   for sha in "${outgoing_shas[@]}"; do
     PYTHONPATH="$ctl_root" python3 -P -m life_t3.attestation verify \
       --repo "$repo_root" \

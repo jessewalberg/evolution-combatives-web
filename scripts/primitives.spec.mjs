@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import {
 	changedFilesSinceBase,
@@ -28,7 +28,7 @@ describe("portfolio verification primitives (100% covered)", () => {
 		rmSync(sandbox, { force: true, recursive: true });
 	});
 
-	test("classifyVerifyMode and changedFilesSinceBase cover git, non-git, and --no-renames paths", () => {
+	test("classifyVerifyMode, changedFilesSinceBase (--no-renames), and pre-push fail-closed verifier guard", () => {
 		assert.equal(classifyVerifyMode([]), "full");
 		assert.equal(classifyVerifyMode(["docs/guide.md", "README.md"]), "docs");
 		assert.equal(classifyVerifyMode(["docs/guide.md", "src/index.ts"]), "full");
@@ -48,6 +48,26 @@ describe("portfolio verification primitives (100% covered)", () => {
 		const changed = changedFilesSinceBase(sandbox, "main", "HEAD");
 		assert.deepEqual(changed, [".githooks/pre-push", "docs/pre-push.md"]);
 		assert.equal(classifyVerifyMode(changed), "full");
+
+		const cwd = process.cwd();
+		const hookPath = existsSync(join(cwd, ".githooks", "pre-push"))
+			? join(cwd, ".githooks", "pre-push")
+			: join(resolve(cwd, ".."), ".githooks", "pre-push");
+		if (existsSync(hookPath)) {
+			const fakeSha = "3".repeat(40);
+			const missingCtl = spawnSync("bash", [hookPath], {
+				cwd,
+				encoding: "utf8",
+				env: {
+					...process.env,
+					LIFE_T3_CONTROL_ROOT: "/var/tmp/nonexistent-life-t3-ctl",
+					LIFE_T3_GATE_PUBLISHING: "1",
+				},
+				input: `HEAD ${fakeSha} refs/heads/t3/feature ${fakeSha}\n`,
+			});
+			assert.notEqual(missingCtl.status, 0);
+			assert.equal(missingCtl.stderr.includes("attestation verifier missing"), true);
+		}
 	});
 
 	test("checkRepoSuppressions and scanSourceForSuppressions enforce exact self-skip and skip generated files", () => {
