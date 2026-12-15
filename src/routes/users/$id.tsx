@@ -63,6 +63,15 @@ interface UserProfileData extends Profile {
     questions?: (Question & {
         answers?: Answer[]
     })[]
+    progressStats?: {
+        totalWatched: number
+        completedCount: number
+        averageProgress: number
+    }
+    questionStats?: {
+        totalQuestions: number
+        answeredCount: number
+    }
     notifications?: unknown[]
     activityTimeline?: ActivityEvent[]
     deviceInfo?: DeviceInfo[]
@@ -149,6 +158,28 @@ interface UserEditForm {
     admin_role: 'super_admin' | 'content_admin' | 'support_admin' | null
 }
 
+const RECENT_PROGRESS_LIMIT = 50, RECENT_QUESTIONS_LIMIT = 20
+
+async function fetchMemberAggregateRows<T extends { id?: string }>(
+    batchSize: number,
+    fetchBatch: (from: number, to: number) => PromiseLike<{ data: readonly unknown[] | null; error: unknown }>
+): Promise<T[] | null> {
+    const rows: T[] = [], seen = new Set<string>()
+    for (let from = 0; ; from += batchSize) {
+        const { data, error } = await fetchBatch(from, from + batchSize - 1)
+        if (error) { console.warn('Aggregate page error:', error); return null }
+        const batch = (data || []) as T[]
+        let added = 0
+        for (const row of batch) {
+            if (row.id && seen.has(row.id)) continue
+            if (row.id) seen.add(row.id)
+            rows.push(row); added++
+        }
+        if (batch.length < batchSize || added === 0) break
+    }
+    return rows
+}
+
 function UserProfilePage() {
     const navigate = useNavigate()
     const { id: userId } = useParams({ strict: false }) as { id?: string }
@@ -224,38 +255,61 @@ function UserProfilePage() {
                 console.warn('Subscription fetch failed:', error)
             }
 
-            // Try to fetch user progress separately (simplified)
+            // Try to fetch user progress separately (bounded recent slice + lifetime aggregates)
             let progress: UserProgress[] = []
+            let progressStats = { totalWatched: 0, completedCount: 0, averageProgress: 0 }
             try {
                 const { data: progressData, error: progressError } = await supabase
                     .from('user_progress')
                     .select('*')
                     .eq('user_id', userId as string)
-                    .limit(50)
+                    .order('last_watched_at', { ascending: false })
+                    .order('id', { ascending: false })
+                    .limit(RECENT_PROGRESS_LIMIT)
 
                 if (progressError) {
                     console.warn('Progress error:', progressError)
                 } else {
                     progress = (progressData || []) as UserProgress[]
+                    type ProgressAgg = { id?: string; completed: boolean | null; progress_percentage: number | null }
+                    const full = progress.length >= RECENT_PROGRESS_LIMIT
+                        ? await fetchMemberAggregateRows<ProgressAgg>(RECENT_PROGRESS_LIMIT, (from, to) =>
+                            supabase.from('user_progress').select('id, completed, progress_percentage').eq('user_id', userId as string).order('id', { ascending: true }).range(from, to))
+                        : null
+                    const agg: ProgressAgg[] = full && full.length >= progress.length ? full : progress
+                    progressStats = {
+                        totalWatched: agg.length,
+                        completedCount: agg.filter(p => Boolean(p.completed)).length,
+                        averageProgress: agg.length ? agg.reduce((sum, p) => sum + (p.progress_percentage ?? 0), 0) / agg.length : 0
+                    }
                 }
             } catch (error) {
                 console.warn('Progress fetch failed:', error)
             }
 
-            // Try to fetch questions separately
+            // Try to fetch questions separately (bounded recent slice + lifetime aggregates)
             let questions: Question[] = []
+            let questionStats = { totalQuestions: 0, answeredCount: 0 }
             try {
                 const { data: questionsData, error: questionsError } = await supabase
                     .from('questions')
                     .select('*')
                     .eq('user_id', userId as string)
                     .order('created_at', { ascending: false })
-                    .limit(20)
+                    .order('id', { ascending: false })
+                    .limit(RECENT_QUESTIONS_LIMIT)
 
                 if (questionsError) {
                     console.warn('Questions error:', questionsError)
                 } else {
                     questions = (questionsData || []) as Question[]
+                    type QuestionAgg = { id?: string; status: Question['status'] | null }
+                    const full = questions.length >= RECENT_QUESTIONS_LIMIT
+                        ? await fetchMemberAggregateRows<QuestionAgg>(RECENT_QUESTIONS_LIMIT, (from, to) =>
+                            supabase.from('questions').select('id, status').eq('user_id', userId as string).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to))
+                        : null
+                    const agg: QuestionAgg[] = full && full.length >= questions.length ? full : questions
+                    questionStats = { totalQuestions: agg.length, answeredCount: agg.filter(q => q.status === 'answered').length }
                 }
             } catch (error) {
                 console.warn('Questions fetch failed:', error)
@@ -304,6 +358,8 @@ function UserProfilePage() {
                 subscriptionHistory: subscriptions || [],
                 progress: progress || [],
                 questions: questions || [],
+                progressStats,
+                questionStats,
                 supportNotes: notes,
                 paymentHistory: payments,
                 activityTimeline: generateActivityTimeline(profile, subscriptions, progress, questions, notes, payments),
@@ -637,12 +693,13 @@ function UserProfilePage() {
         )
     }
 
-    // Calculate user statistics
-    const totalVideosWatched = userData.progress?.length || 0
-    const completedVideos = userData.progress?.filter(p => p.completed).length || 0
-    const averageProgress = userData.progress?.length ?
-        userData.progress.reduce((sum, p) => sum + p.progress_percentage, 0) / userData.progress.length : 0
-    const totalQuestions = userData.questions?.length || 0
+    // Calculate lifetime user statistics (independent of recent list caps)
+    const totalVideosWatched = userData.progressStats?.totalWatched ?? (userData.progress?.length || 0)
+    const completedVideos = userData.progressStats?.completedCount ?? (userData.progress?.filter(p => p.completed).length || 0)
+    const averageProgress = userData.progressStats?.averageProgress ?? (userData.progress?.length ?
+        userData.progress.reduce((sum, p) => sum + p.progress_percentage, 0) / userData.progress.length : 0)
+    const totalQuestions = userData.questionStats?.totalQuestions ?? (userData.questions?.length || 0)
+    const answeredQuestions = userData.questionStats?.answeredCount ?? (userData.questions?.filter(q => q.status === 'answered').length || 0)
 
 
     return (
@@ -779,7 +836,7 @@ function UserProfilePage() {
                             <p className="text-sm text-neutral-400">Questions Asked</p>
                             <p className="text-2xl font-bold text-white">{totalQuestions}</p>
                             <p className="text-sm text-blue-400">
-                                {userData.questions?.filter(q => q.status === 'answered').length || 0} answered
+                                {answeredQuestions} answered
                             </p>
                         </div>
                         <ChatBubbleLeftIcon className="h-8 w-8 text-neutral-400" />

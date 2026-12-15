@@ -95,9 +95,33 @@ function effectiveTier(manualTier: string | null, subscriptions: SubscriptionDat
 }
 
 interface ProgressData {
+    id?: string
     user_id: string
-    progress_percentage: number
-    completed: boolean
+    progress_percentage: number | null
+    completed: boolean | null
+}
+
+const PROFILE_BATCH_SIZE = 50, SUBSCRIPTION_BATCH_SIZE = 200, EXPORT_USER_CHUNK_SIZE = 100, EXPORT_PROGRESS_BATCH_SIZE = 500
+const LEGACY_TIER_FILTER_MAP: Record<string, string> = { beginner: 'tier1', intermediate: 'tier2', advanced: 'tier3' }
+
+async function fetchPagedRows<T extends { id?: string }>(
+    batchSize: number,
+    fetchBatch: (from: number, to: number) => PromiseLike<{ data: readonly unknown[] | null; error: unknown }>
+): Promise<T[]> {
+    const rows: T[] = [], seenIds = new Set<string>()
+    for (let from = 0; ; from += batchSize) {
+        const { data, error } = await fetchBatch(from, from + batchSize - 1)
+        if (error) throw error
+        const batch = (data || []) as T[]
+        let added = 0
+        for (const row of batch) {
+            if (row.id && seenIds.has(row.id)) continue
+            if (row.id) seenIds.add(row.id)
+            rows.push(row); added++
+        }
+        if (batch.length < batchSize || added === 0) break
+    }
+    return rows
 }
 
 interface SubscriptionEvent {
@@ -212,25 +236,26 @@ function UsersPage() {
 
     // Fetch user statistics
     const userStatsQuery = useQuery({
-        queryKey: queryKeys.usersList(),
+        queryKey: [...queryKeys.users(), 'stats'],
         queryFn: async (): Promise<UserStats> => {
-            const [profilesResult, subscriptionsResult] = await Promise.all([
-                supabase
-                    .from('profiles')
-                    .select('id, created_at, admin_role')
-                    .order('created_at', { ascending: false }),
-
-                supabase
-                    .from('subscriptions')
-                    .select('id, tier, status, user_id')
-                    .eq('status', 'active')
+            const [profiles, subscriptions] = await Promise.all([
+                fetchPagedRows<ProfileStatsRow>(PROFILE_BATCH_SIZE, (from, to) =>
+                    supabase
+                        .from('profiles')
+                        .select('id, created_at, admin_role')
+                        .order('created_at', { ascending: false })
+                        .order('id', { ascending: false })
+                        .range(from, to)
+                ),
+                fetchPagedRows<SubscriptionStatsRow>(SUBSCRIPTION_BATCH_SIZE, (from, to) =>
+                    supabase
+                        .from('subscriptions')
+                        .select('id, tier, status, user_id')
+                        .eq('status', 'active')
+                        .order('id', { ascending: false })
+                        .range(from, to)
+                )
             ])
-
-            if (profilesResult.error) throw profilesResult.error
-            if (subscriptionsResult.error) throw subscriptionsResult.error
-
-            const profiles = (profilesResult.data || []) as ProfileStatsRow[]
-            const subscriptions = (subscriptionsResult.data || []) as SubscriptionStatsRow[]
 
             const now = new Date()
             const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
@@ -283,28 +308,28 @@ function UsersPage() {
     })
 
 
-    // Fetch users data
+    // Fetch users data across all pages with deterministic (created_at DESC, id DESC) ordering
     const usersQuery = useQuery({
-        queryKey: queryKeys.usersList(1, 50), // Fetch more users for better filtering
+        queryKey: queryKeys.usersList(1, PROFILE_BATCH_SIZE),
         queryFn: async (): Promise<User[]> => {
             // Fetch profiles and subscriptions separately since there's no FK relationship
-            const [profilesResult, subscriptionsResult] = await Promise.all([
-                supabase
-                    .from('profiles')
-                    .select('id, email, full_name, admin_role, created_at, manual_tier, last_active')
-                    .order('created_at', { ascending: false })
-                    .limit(50),
-
-                supabase
-                    .from('subscriptions')
-                    .select('id, tier, status, platform, current_period_end, user_id')
+            const [profiles, subscriptions] = await Promise.all([
+                fetchPagedRows<ProfileListRow>(PROFILE_BATCH_SIZE, (from, to) =>
+                    supabase
+                        .from('profiles')
+                        .select('id, email, full_name, admin_role, created_at, manual_tier, last_active')
+                        .order('created_at', { ascending: false })
+                        .order('id', { ascending: false })
+                        .range(from, to)
+                ),
+                fetchPagedRows<SubscriptionData>(SUBSCRIPTION_BATCH_SIZE, (from, to) =>
+                    supabase
+                        .from('subscriptions')
+                        .select('id, tier, status, platform, current_period_end, user_id')
+                        .order('id', { ascending: false })
+                        .range(from, to)
+                )
             ])
-
-            if (profilesResult.error) throw profilesResult.error
-            if (subscriptionsResult.error) throw subscriptionsResult.error
-
-            const profiles = (profilesResult.data || []) as ProfileListRow[]
-            const subscriptions = (subscriptionsResult.data || []) as SubscriptionData[]
 
 
             // Create subscription lookup map
@@ -403,10 +428,13 @@ function UsersPage() {
     const filteredUsers = useMemo(() => {
         const filtered = usersData.filter((user: User) => {
             // Search filter
-            if (filters.search) {
-                const searchLower = filters.search.toLowerCase()
+            const trimmedSearch = filters.search.trim()
+            if (trimmedSearch) {
+                const searchLower = trimmedSearch.toLowerCase()
+                const fullName = `${user.firstName} ${user.lastName}`.trim().toLowerCase()
                 const matchesSearch =
                     user.email.toLowerCase().includes(searchLower) ||
+                    fullName.includes(searchLower) ||
                     user.firstName.toLowerCase().includes(searchLower) ||
                     user.lastName.toLowerCase().includes(searchLower) ||
                     (user.department && user.department.toLowerCase().includes(searchLower)) ||
@@ -423,7 +451,8 @@ function UsersPage() {
             // Tier filter
             if (filters.tier.length > 0) {
                 const userTier = user.subscriptionTier || 'none'
-                if (!filters.tier.includes(userTier)) return false
+                const normalizedTiers = filters.tier.map(t => LEGACY_TIER_FILTER_MAP[t] || t)
+                if (!normalizedTiers.includes(userTier)) return false
             }
 
             // Admin role filter
@@ -476,7 +505,7 @@ function UsersPage() {
             label: 'Export Data',
             icon: DocumentArrowDownIcon,
             action: (userIds) => {
-                handleBulkExport(userIds)
+                void handleBulkExport(userIds)
             }
         },
         {
@@ -543,9 +572,49 @@ function UsersPage() {
         action.action(userIds)
     }
 
-    // Export users data
-    const handleBulkExport = (userIds: string[]) => {
-        const usersToExport = filteredUsers.filter(user => userIds.includes(user.id))
+    // Export users data with live per-member user_progress aggregates
+    const handleBulkExport = async (userIds: string[]) => {
+        const selectedSet = new Set(userIds)
+        const usersToExport = usersData.filter(member => selectedSet.has(member.id))
+        if (usersToExport.length === 0) {
+            toast.error('No users selected')
+            return
+        }
+
+        setBulkActionLoading(true)
+        const progressByUser = new Map<string, ProgressData[]>()
+        let progressUnavailable = false
+
+        try {
+            const exportIds = usersToExport.map(member => member.id)
+            for (let i = 0; i < exportIds.length; i += EXPORT_USER_CHUNK_SIZE) {
+                const chunk = exportIds.slice(i, i + EXPORT_USER_CHUNK_SIZE)
+                const rows = await fetchPagedRows<ProgressData>(EXPORT_PROGRESS_BATCH_SIZE, (from, to) =>
+                    supabase
+                        .from('user_progress')
+                        .select('id, user_id, progress_percentage, completed')
+                        .in('user_id', chunk)
+                        .order('id', { ascending: true })
+                        .range(from, to)
+                )
+                for (const row of rows) {
+                    const existing = progressByUser.get(row.user_id)
+                    if (existing) existing.push(row)
+                    else progressByUser.set(row.user_id, [row])
+                }
+            }
+        } catch (error) {
+            console.warn('Progress export fetch failed:', error)
+            progressUnavailable = true
+        }
+
+        const exportRates = (userId: string) => {
+            if (progressUnavailable) return { totalProgress: 'unavailable', completionRate: 'unavailable' }
+            const rows = progressByUser.get(userId) || []
+            const avg = rows.length ? rows.reduce((sum, p) => sum + (p.progress_percentage ?? 0), 0) / rows.length : 0
+            const comp = rows.length ? (rows.filter(p => Boolean(p.completed)).length / rows.length) * 100 : 0
+            return { totalProgress: `${avg.toFixed(1)}%`, completionRate: `${comp.toFixed(1)}%` }
+        }
 
         const csvData = usersToExport.map(user => ({
             email: user.email,
@@ -555,8 +624,7 @@ function UsersPage() {
             status: user.status,
             joinDate: user.joinDate,
             lastActive: user.lastActive,
-            totalProgress: `${user.totalProgress.toFixed(1)}%`,
-            completionRate: `${user.completionRate.toFixed(1)}%`,
+            ...exportRates(user.id),
             department: user.department ?? '',
             location: user.location ?? ''
         }))
@@ -568,7 +636,11 @@ function UsersPage() {
 
         setBulkActionLoading(false)
         setSelectedUsers(new Set())
-        toast.success('User data exported successfully')
+        if (progressUnavailable) {
+            toast.error('User progress unavailable; exported progress columns as unavailable')
+        } else {
+            toast.success('User data exported successfully')
+        }
     }
 
     // Clear filters
@@ -627,6 +699,7 @@ function UsersPage() {
     }
 
     const stats = userStatsQuery.data
+    const filterResetKey = `${filters.search}|${filters.status.join(',')}|${filters.tier.join(',')}|${filters.adminRole.join(',')}|${filters.activityStatus.join(',')}|${filters.dateRange.start ?? ''}|${filters.dateRange.end ?? ''}`
 
     return (
         <div className="space-y-8">
@@ -800,7 +873,7 @@ function UsersPage() {
                         <option value="advanced">Advanced</option>
                         <option value="none">No Subscription</option>
                     </select>
-                    <Button variant="outline" size="sm" onClick={() => handleBulkExport(filteredUsers.map(u => u.id))}>
+                    <Button variant="outline" size="sm" onClick={() => { void handleBulkExport(filteredUsers.map(u => u.id)) }}>
                         <DocumentArrowDownIcon className="h-4 w-4 mr-2" />
                         Export All
                     </Button>
@@ -838,6 +911,7 @@ function UsersPage() {
                 </div>
 
                 <UserTable
+                    key={filterResetKey}
                     users={filteredUsers}
                     loading={usersQuery.isLoading}
                     onViewProfile={handleViewProfile}
@@ -845,6 +919,10 @@ function UsersPage() {
                     onSendMessage={canSendMessages ? handleSendMessage : undefined}
                     onBulkAction={(action, users) => {
                         const userIds = users.map(u => u.id)
+                        if (action === 'export') {
+                            void handleBulkExport(userIds)
+                            return
+                        }
                         setSelectedUsers(new Set(userIds))
                     }}
                 />
