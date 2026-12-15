@@ -652,7 +652,7 @@ function CategoriesPage() {
                     resetForm()
                 }
             }}>
-                <DialogContent size="lg">
+                <DialogContent size="lg" scrollable>
                     <DialogHeader>
                         <DialogTitle>
                             {selectedCategory ? 'Edit Category' : 'Create Category'}
@@ -667,10 +667,13 @@ function CategoriesPage() {
 
                     <div className="space-y-4">
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                Name <span className="text-error-400">*</span>
+                            <label htmlFor="category-name" className="text-sm font-medium text-foreground mb-2 block">
+                                Name <span aria-hidden="true">*</span>
                             </label>
                             <Input
+                                id="category-name"
+                                required
+                                className="bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 placeholder="e.g., Ground Control"
                                 value={formData.name}
                                 onChange={(e) => {
@@ -684,10 +687,13 @@ function CategoriesPage() {
                         </div>
 
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                Slug <span className="text-error-400">*</span>
+                            <label htmlFor="category-slug" className="text-sm font-medium text-foreground mb-2 block">
+                                Slug <span aria-hidden="true">*</span>
                             </label>
                             <Input
+                                id="category-slug"
+                                required
+                                className="bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 placeholder="e.g., ground-control"
                                 value={formData.slug}
                                 onChange={(e) => {
@@ -697,15 +703,17 @@ function CategoriesPage() {
                         </div>
 
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
-                                Discipline <span className="text-error-400">*</span>
+                            <label htmlFor="category-discipline" className="text-sm font-medium text-foreground mb-2 block">
+                                Discipline <span aria-hidden="true">*</span>
                             </label>
                             <select
+                                id="category-discipline"
+                                required
                                 value={formData.disciplineId}
                                 onChange={(e) => {
                                     setFormData(prev => ({ ...prev, disciplineId: e.target.value }))
                                 }}
-                                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-sm text-neutral-0 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                                className="w-full px-3 py-2 border rounded-md text-sm bg-background text-foreground border-button-muted-foreground focus:ring-2 focus:ring-button-muted-foreground"
                             >
                                 <option value="">Select discipline</option>
                                 {disciplineOptions.map((option) => (
@@ -717,12 +725,13 @@ function CategoriesPage() {
                         </div>
 
                         <div>
-                            <label className="text-sm font-medium text-neutral-0 mb-2 block">
+                            <label htmlFor="category-description" className="text-sm font-medium text-foreground mb-2 block">
                                 Description
                             </label>
                             <textarea
+                                id="category-description"
                                 placeholder="Brief description of this category..."
-                                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-sm text-neutral-0 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-none"
+                                className="w-full px-3 py-2 border rounded-md text-sm bg-background text-foreground border-button-muted-foreground placeholder:text-button-muted-foreground focus:ring-2 focus:ring-button-muted-foreground resize-none"
                                 rows={3}
                                 value={formData.description}
                                 onChange={(e) => {
@@ -733,14 +742,15 @@ function CategoriesPage() {
 
                         <div className="flex items-center space-x-2">
                             <input
+                                id="category-active"
                                 type="checkbox"
                                 checked={formData.isActive}
                                 onChange={(e) => {
                                     setFormData(prev => ({ ...prev, isActive: e.target.checked }))
                                 }}
-                                className="h-4 w-4 rounded border-neutral-600 bg-neutral-800 text-primary-600 focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 focus:ring-offset-neutral-800"
+                                className="h-6 w-6 accent-button-primary outline-1 outline-button-muted-foreground"
                             />
-                            <label className="text-sm font-medium text-neutral-0">
+                            <label htmlFor="category-active" className="text-sm font-medium text-foreground">
                                 Active (visible to users)
                             </label>
                         </div>
@@ -749,6 +759,7 @@ function CategoriesPage() {
                     <DialogFooter>
                         <Button
                             variant="outline"
+                            className="border-button-muted-foreground hover:border-button-muted-foreground"
                             onClick={() => {
                                 setCreateDialogOpen(false)
                                 setEditDialogOpen(false)
@@ -759,6 +770,7 @@ function CategoriesPage() {
                             Cancel
                         </Button>
                         <Button
+                            className="border-button-primary disabled:border-button-muted-foreground"
                             onClick={onSubmit}
                             disabled={createMutation.isPending || updateMutation.isPending || !formData.name || !formData.slug || !formData.disciplineId}
                         >

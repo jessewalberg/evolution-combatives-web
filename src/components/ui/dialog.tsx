@@ -143,43 +143,59 @@ const DialogContent = React.forwardRef<
     showCloseButton = true,
     closeIcon,
     scrollable = false,
+    onOpenAutoFocus,
+    onCloseAutoFocus,
     children,
     ...props
-}, ref) => (
-    <DialogPortal>
-        <DialogOverlay />
-        <DialogPrimitive.Content
-            ref={ref}
-            className={cn(
-                contentVariants({ size }),
-                scrollable && 'max-h-[85vh] overflow-y-auto',
-                className
-            )}
-            {...props}
-        >
-            <div className={cn(
-                'p-6',
-                scrollable && 'overflow-y-auto'
-            )}>
-                {children}
-            </div>
-            {showCloseButton && (
-                <DialogPrimitive.Close className={cn(
-                    'absolute right-4 top-4',
-                    'rounded-sm opacity-70',
-                    'ring-offset-neutral-800 transition-opacity',
-                    'hover:opacity-100',
-                    'focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                    'disabled:pointer-events-none',
-                    'data-[state=open]:bg-neutral-700 data-[state=open]:text-neutral-300'
+}, ref) => {
+    // Controlled dialogs can have several openers outside the Radix root.
+    const opener = React.useRef<HTMLElement | null>(null)
+
+    return (
+        <DialogPortal>
+            <DialogOverlay className="data-[state=closed]:animate-none" />
+            <DialogPrimitive.Content
+                ref={ref}
+                onOpenAutoFocus={(event) => {
+                    const active = document.activeElement
+                    opener.current = active instanceof HTMLElement && active !== document.body ? active : null
+                    onOpenAutoFocus?.(event)
+                }}
+                onCloseAutoFocus={(event) => {
+                    onCloseAutoFocus?.(event)
+                    if (!event.defaultPrevented && opener.current?.isConnected) {
+                        event.preventDefault()
+                        opener.current.focus()
+                    }
+                    opener.current = null
+                }}
+                className={cn(
+                    contentVariants({ size }),
+                    scrollable && 'max-h-[85vh] overflow-y-auto',
+                    className
+                )}
+                {...props}
+            >
+                <div className={cn(
+                    'p-6',
+                    scrollable && 'overflow-y-auto'
                 )}>
-                    {closeIcon || <XMarkIcon className="h-4 w-4" />}
-                    <span className="sr-only">Close</span>
-                </DialogPrimitive.Close>
-            )}
-        </DialogPrimitive.Content>
-    </DialogPortal>
-))
+                    {children}
+                </div>
+                {showCloseButton && (
+                    <DialogPrimitive.Close className={cn(
+                        'absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md',
+                        'bg-transparent text-button-muted-foreground hover:bg-button-accent hover:text-button-accent-foreground',
+                        'focus-visible:ring-2 focus-visible:ring-button-muted-foreground disabled:pointer-events-none'
+                    )}>
+                        {closeIcon || <XMarkIcon className="h-4 w-4" />}
+                        <span className="sr-only">Close</span>
+                    </DialogPrimitive.Close>
+                )}
+            </DialogPrimitive.Content>
+        </DialogPortal>
+    )
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 /**
@@ -196,7 +212,7 @@ const DialogHeader = React.forwardRef<HTMLDivElement, DialogHeaderProps>(
                 ref={ref}
                 className={cn(
                     'flex flex-col space-y-1.5 text-center sm:text-left',
-                    'mb-4',
+                    'mb-4 px-6 sm:pl-0',
                     className
                 )}
                 {...props}
@@ -251,7 +267,7 @@ const DialogTitle = React.forwardRef<
         ref={ref}
         className={cn(
             'text-lg font-semibold leading-none tracking-tight',
-            'text-neutral-0',
+            'text-card-foreground',
             className
         )}
         {...props}
@@ -277,7 +293,7 @@ const DialogDescription = React.forwardRef<
     <DialogPrimitive.Description
         ref={ref}
         className={cn(
-            'text-sm text-neutral-400',
+            'text-sm text-muted-foreground',
             'leading-relaxed',
             className
         )}
@@ -408,8 +424,8 @@ const ConfirmationDialog: React.FC<ConfirmationDialogProps> = ({
                                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2',
                                 'disabled:pointer-events-none disabled:opacity-50',
                                 'h-10 px-4',
-                                'bg-transparent text-neutral-0 border border-neutral-600',
-                                'hover:bg-neutral-700 hover:border-neutral-600'
+                                'bg-transparent text-foreground border border-button-muted-foreground',
+                                'hover:bg-button-accent'
                             )}
                             disabled={loading}
                         >
@@ -429,10 +445,10 @@ const ConfirmationDialog: React.FC<ConfirmationDialogProps> = ({
                             'h-10 px-4',
                             {
                                 'bg-primary-600 text-white border border-primary-600 hover:bg-primary-700': confirmVariant === 'primary',
-                                'bg-neutral-700 text-neutral-0 border border-neutral-700 hover:bg-neutral-600': confirmVariant === 'secondary',
-                                'bg-error-600 text-white border border-error-600 hover:bg-error-700': confirmVariant === 'destructive',
-                                'bg-success-600 text-white border border-success-600 hover:bg-success-700': confirmVariant === 'success',
-                                'bg-warning-600 text-white border border-warning-600 hover:bg-warning-700': confirmVariant === 'warning',
+                                'bg-button-secondary text-foreground border border-button-muted-foreground hover:bg-button-accent': confirmVariant === 'secondary',
+                                'bg-error-600 text-primary-foreground border border-error-600 hover:bg-error-700': confirmVariant === 'destructive',
+                                'bg-success-800 text-primary-foreground border border-success-800 hover:bg-success-900': confirmVariant === 'success',
+                                'bg-warning-800 text-primary-foreground border border-warning-800 hover:bg-warning-900': confirmVariant === 'warning',
                             }
                         )}
                     >
@@ -604,8 +620,8 @@ const FormDialog: React.FC<FormDialogProps> = ({
                                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2',
                                     'disabled:pointer-events-none disabled:opacity-50',
                                     'h-10 px-4',
-                                    'bg-transparent text-neutral-0 border border-neutral-600',
-                                    'hover:bg-neutral-700 hover:border-neutral-600'
+                                    'bg-transparent text-foreground border border-button-muted-foreground',
+                                    'hover:bg-button-accent'
                                 )}
                                 disabled={loading}
                             >

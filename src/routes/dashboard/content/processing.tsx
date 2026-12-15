@@ -751,13 +751,13 @@ function ProcessingPage() {
                             selectedJob.processingLogs.map((log, index) => (
                                 <div
                                     key={index}
-                                    className={`p-3 rounded-md text-sm font-mono ${log.level === 'error' ? 'bg-error-500/10 text-error-300' :
-                                        log.level === 'warning' ? 'bg-warning-500/10 text-warning-300' :
-                                            'bg-neutral-800 text-neutral-300'
+                                    className={`p-3 rounded-md text-sm font-mono ${log.level === 'error' ? 'bg-error-500/10 text-error-900 dark:text-error-200' :
+                                        log.level === 'warning' ? 'bg-warning-500/10 text-warning-900 dark:text-warning-200' :
+                                            'bg-muted text-foreground'
                                         }`}
                                 >
                                     <div className="flex justify-between items-start mb-1">
-                                        <span className="text-xs opacity-75">
+                                        <span className="text-xs">
                                             {new Date(log.timestamp).toLocaleString()}
                                         </span>
                                         <Badge
@@ -772,14 +772,14 @@ function ProcessingPage() {
                                     </div>
                                     <div>{log.message}</div>
                                     {log.details && (
-                                        <pre className="mt-2 text-xs opacity-75 overflow-x-auto">
+                                        <pre className="mt-2 text-xs overflow-x-auto">
                                             {JSON.stringify(log.details, null, 2)}
                                         </pre>
                                     )}
                                 </div>
                             ))
                         ) : (
-                            <div className="text-center py-8 text-neutral-400">
+                            <div className="text-center py-8 text-muted-foreground">
                                 No processing logs available
                             </div>
                         )}
@@ -807,7 +807,7 @@ function ProcessingPage() {
                         <div className="space-y-4">
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300">Status</label>
+                                    <label className="text-sm font-medium text-foreground">Status</label>
                                     <div className="mt-1">
                                         <StatusBadge
                                             status={selectedJob.status}
@@ -816,20 +816,20 @@ function ProcessingPage() {
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300">Started At</label>
-                                    <div className="mt-1 text-sm text-neutral-0">
+                                    <label className="text-sm font-medium text-foreground">Started At</label>
+                                    <div className="mt-1 text-sm text-foreground">
                                         {new Date(selectedJob.startedAt).toLocaleString()}
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300">Retry Count</label>
-                                    <div className="mt-1 text-sm text-neutral-0">
+                                    <label className="text-sm font-medium text-foreground">Retry Count</label>
+                                    <div className="mt-1 text-sm text-foreground">
                                         {selectedJob.retryCount} attempts
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300">Cloudflare UID</label>
-                                    <div className="mt-1 text-sm text-neutral-0 font-mono">
+                                    <label className="text-sm font-medium text-foreground">Cloudflare UID</label>
+                                    <div className="mt-1 text-sm text-foreground font-mono">
                                         {selectedJob.video.cloudflare_video_id || 'Not available'}
                                     </div>
                                 </div>
@@ -837,16 +837,16 @@ function ProcessingPage() {
 
                             {selectedJob.error && (
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300">Error Details</label>
+                                    <label className="text-sm font-medium text-foreground">Error Details</label>
                                     <div className="mt-1 p-3 bg-error-500/10 rounded-md">
-                                        <div className="text-sm text-error-300">
+                                        <div className="text-sm text-error-900 dark:text-error-200">
                                             <strong>Code:</strong> {selectedJob.error.code || 'Unknown'}
                                         </div>
-                                        <div className="text-sm text-error-300 mt-1">
+                                        <div className="text-sm text-error-900 dark:text-error-200 mt-1">
                                             <strong>Message:</strong> {selectedJob.error.message}
                                         </div>
                                         {selectedJob.error.details && (
-                                            <pre className="mt-2 text-xs text-error-400 overflow-x-auto">
+                                            <pre className="mt-2 text-xs text-error-900 dark:text-error-200 overflow-x-auto">
                                                 {JSON.stringify(selectedJob.error.details, null, 2)}
                                             </pre>
                                         )}
@@ -855,23 +855,23 @@ function ProcessingPage() {
                             )}
 
                             <div>
-                                <label className="text-sm font-medium text-neutral-300">Video Information</label>
+                                <label className="text-sm font-medium text-foreground">Video Information</label>
                                 <div className="mt-1 space-y-2">
                                     <div className="text-sm">
-                                        <span className="text-neutral-400">Duration:</span>{' '}
-                                        <span className="text-neutral-0">
+                                        <span className="text-muted-foreground">Duration:</span>{' '}
+                                        <span className="text-foreground">
                                             {selectedJob.video.duration_seconds ? `${Math.round(selectedJob.video.duration_seconds / 60)}m` : 'Unknown'}
                                         </span>
                                     </div>
                                     <div className="text-sm">
-                                        <span className="text-neutral-400">File Size:</span>{' '}
-                                        <span className="text-neutral-0">
+                                        <span className="text-muted-foreground">File Size:</span>{' '}
+                                        <span className="text-foreground">
                                             {'Unknown'}
                                         </span>
                                     </div>
                                     <div className="text-sm">
-                                        <span className="text-neutral-400">Resolution:</span>{' '}
-                                        <span className="text-neutral-0">
+                                        <span className="text-muted-foreground">Resolution:</span>{' '}
+                                        <span className="text-foreground">
                                             {'Unknown'}
                                         </span>
                                     </div>
