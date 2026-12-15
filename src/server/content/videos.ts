@@ -1,8 +1,9 @@
+import { parseJsonObject } from './categories-reorder'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
-import { contentMutations, contentQueries } from '@/src/services/content'
-import type { ContentFilters, ProcessingStatus, SubscriptionTier } from '@/src/services/content'
+import { contentMutations, contentQueries, ContentValidationError } from '@/src/services/content'
+import type { VideoCreateData, VideoUpdate, ContentFilters, ProcessingStatus, SubscriptionTier } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 
 const VALID_STATUSES = new Set<ProcessingStatus>(['uploading', 'processing', 'ready', 'error'])
@@ -27,6 +28,30 @@ async function librarySummary(unfilteredTotal?: number) {
     return { total: total.count, published: published.count, processing: processing.count, error: error.count }
 }
 
+function videoFilters(searchParams: URLSearchParams) {
+    const filters: ContentFilters = {
+        search: (searchParams.get('search') ?? searchParams.get('searchQuery'))?.trim() || undefined,
+        categoryId: searchParams.get('categoryId')?.trim() || undefined,
+        disciplineId: searchParams.get('disciplineId')?.trim() || undefined,
+        instructorId: searchParams.get('instructorId')?.trim() || undefined
+    }
+    const rawStatus = (searchParams.get('processingStatus') ?? searchParams.get('status'))?.trim()
+    const rawPublished = searchParams.get('isPublished')?.trim()
+    const rawTier = (searchParams.get('requiredTier') ?? searchParams.get('subscriptionTier') ?? searchParams.get('tier'))?.trim()
+    if (rawStatus) {
+        if (VALID_STATUSES.has(rawStatus as ProcessingStatus)) filters.processingStatus = rawStatus as ProcessingStatus
+        else if (rawStatus === 'published') filters.isPublished = true
+        else if (rawStatus === 'draft' || rawStatus === 'unpublished' || rawStatus === 'archived') filters.isPublished = false
+        else return json({ success: false, error: 'Invalid status filter' }, { status: 400 })
+    }
+    if (rawPublished === 'true' || rawPublished === 'false') filters.isPublished = rawPublished === 'true'
+    if (rawTier) {
+        if (!VALID_TIERS.has(rawTier as SubscriptionTier)) return json({ success: false, error: 'Invalid tier filter' }, { status: 400 })
+        filters.subscriptionTier = rawTier as SubscriptionTier
+    }
+    return filters
+}
+
 export async function GET({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('content.read')
     if ('error' in authResult) {
@@ -41,26 +66,8 @@ export async function GET({ request }: { request: Request }) {
     }
 
     try {
-        const filters: ContentFilters = {
-            search: (searchParams.get('search') ?? searchParams.get('searchQuery'))?.trim() || undefined,
-            categoryId: searchParams.get('categoryId')?.trim() || undefined,
-            disciplineId: searchParams.get('disciplineId')?.trim() || undefined,
-            instructorId: searchParams.get('instructorId')?.trim() || undefined
-        }
-        const rawStatus = (searchParams.get('processingStatus') ?? searchParams.get('status'))?.trim()
-        const rawPublished = searchParams.get('isPublished')?.trim()
-        const rawTier = (searchParams.get('requiredTier') ?? searchParams.get('subscriptionTier') ?? searchParams.get('tier'))?.trim()
-        if (rawStatus) {
-            if (VALID_STATUSES.has(rawStatus as ProcessingStatus)) filters.processingStatus = rawStatus as ProcessingStatus
-            else if (rawStatus === 'published') filters.isPublished = true
-            else if (rawStatus === 'draft' || rawStatus === 'unpublished' || rawStatus === 'archived') filters.isPublished = false
-            else return json({ success: false, error: 'Invalid status filter' }, { status: 400 })
-        }
-        if (rawPublished === 'true' || rawPublished === 'false') filters.isPublished = rawPublished === 'true'
-        if (rawTier) {
-            if (!VALID_TIERS.has(rawTier as SubscriptionTier)) return json({ success: false, error: 'Invalid tier filter' }, { status: 400 })
-            filters.subscriptionTier = rawTier as SubscriptionTier
-        }
+        const filters = videoFilters(searchParams)
+        if (filters instanceof Response) return filters
         const pagination = {
             page: Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1),
             pageSize: Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') || '20', 10) || 20)),
@@ -96,18 +103,19 @@ export async function POST({ request }: { request: Request }) {
     }
 
     try {
-        const { action, ...data } = await request.json()
+        const data = await parseJsonObject(request)
+        if (!data) return json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
 
-        switch (action) {
+        switch (data.action) {
             case 'create':
                 console.log('Creating video')
-                const video = await contentMutations.createVideo(data.videoData)
+                const video = await contentMutations.createVideo(data.videoData as VideoCreateData)
                 console.log('Video created successfully:', video.id)
                 return json({ success: true, data: video })
 
             case 'update':
                 if (!isVideoUuid(data.id)) return json({ success: false, error: 'Invalid video ID' }, { status: 400 })
-                const updatedVideo = await contentMutations.updateVideo(data.id, data.updateData)
+                const updatedVideo = await contentMutations.updateVideo(data.id, data.updateData as VideoUpdate)
                 return json({ success: true, data: updatedVideo })
 
             default:
@@ -117,6 +125,9 @@ export async function POST({ request }: { request: Request }) {
                 )
         }
     } catch (error) {
+        if (error instanceof ContentValidationError) {
+            return json({ success: false, error: shownText(error, 'Invalid video update') }, { status: 400 })
+        }
         // The Error carries its code locations; its raw stack would repeat its message.
         console.error('Content API error:', error)
         return json(

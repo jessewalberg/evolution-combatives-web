@@ -137,6 +137,22 @@ export interface VideoAnalytics {
     monthlyViews: Array<{ month: string; views: number }>
 }
 
+function videoPage({ page: rawPage, pageSize: rawSize, orderBy, orderDirection = 'desc' }: PaginationOptions) {
+    const page = Math.max(1, Math.floor(Number(rawPage) || 1))
+    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(rawSize) || 20)))
+    const from = (page - 1) * pageSize
+    const column = orderBy && ALLOWED_VIDEO_ORDER_COLUMNS.has(orderBy) ? orderBy : 'created_at'
+    return { page, pageSize, orderBy: column, orderDirection, from, to: from + pageSize - 1 }
+}
+
+async function disciplineCategories(db: ReturnType<typeof createAdminClient>, { disciplineId, categoryId }: ContentFilters) {
+    if (!disciplineId) return undefined
+    const { data, error } = await db.from('categories').select('id').eq('discipline_id', disciplineId)
+    if (error) throw handleSupabaseError(error)
+    const ids = (data || []).map(c => c.id)
+    return categoryId && !ids.includes(categoryId) ? [] : ids
+}
+
 // Query Functions
 export const contentQueries = {
     /**
@@ -212,32 +228,15 @@ export const contentQueries = {
         count: number; page: number; pageSize: number; totalPages: number
     }> {
         const supabase = createAdminClient()
-        const {
-            page: rawPage = 1,
-            pageSize: rawSize = 20,
-            orderBy: rawOrder = 'created_at',
-            orderDirection = 'desc'
-        } = pagination
-        const page = Math.max(1, Math.floor(Number(rawPage) || 1)), pageSize = Math.min(100, Math.max(1, Math.floor(Number(rawSize) || 20)))
-        const orderBy = ALLOWED_VIDEO_ORDER_COLUMNS.has(rawOrder) ? rawOrder : 'created_at'
-        const from = (page - 1) * pageSize
-        const to = from + pageSize - 1
-
+        const { page, pageSize, orderBy, orderDirection, from, to } = videoPage(pagination)
         const emptyResult = { data: [] as VideoWithRelations[], count: 0, totalCount: 0, page, pageSize, totalPages: 0, hasMore: false }
 
         if (filters.instructorId && !VIDEO_UUID_RE.test(filters.instructorId)) {
             return emptyResult
         }
 
-        let disciplineCategoryIds: string[] | undefined
-        if (filters.disciplineId) {
-            const { data: cats, error: catErr } = await supabase.from('categories').select('id').eq('discipline_id', filters.disciplineId)
-            if (catErr) throw handleSupabaseError(catErr)
-            disciplineCategoryIds = (cats || []).map((c) => c.id)
-            if (!disciplineCategoryIds.length || (filters.categoryId && !disciplineCategoryIds.includes(filters.categoryId))) {
-                return emptyResult
-            }
-        }
+        const disciplineCategoryIds = await disciplineCategories(supabase, filters)
+        if (disciplineCategoryIds?.length === 0) return emptyResult
 
         const selectClause = `
             *,
@@ -279,16 +278,16 @@ export const contentQueries = {
         }
 
         query = (orderBy !== 'id' ? query.order(orderBy, { ascending: orderDirection === 'asc' }).order('id', { ascending: false }) : query.order('id', { ascending: orderDirection === 'asc' })).range(from, to)
-        const { data, error, count } = await query
+        const { data, error, count } = await query.overrideTypes<VideoWithRelations[], { merge: false }>()
 
         if (error && error.code !== 'PGRST103') {
             throw handleSupabaseError(error)
         }
 
         const total = count || 0
-        const totalPages = total > 0 ? Math.ceil(total / pageSize) : 0
+        const totalPages = Math.ceil(total / pageSize)
         return {
-            data: (error?.code === 'PGRST103' ? [] : data || []) as unknown as VideoWithRelations[],
+            data: error?.code === 'PGRST103' ? [] : data || [],
             count: total, totalCount: total, page, pageSize, totalPages,
             hasMore: page < totalPages
         }
@@ -383,6 +382,16 @@ export const contentQueries = {
     }
 }
 
+export class ContentValidationError extends Error {}
+
+export function normalizeCategoryMerge(target: string, sources: string[]) {
+    const targetId = target.trim().toLowerCase()
+    const sourceIds = [...new Set(sources.map(id => id.trim().toLowerCase()))]
+    if (!sourceIds.length) throw shown(new ContentValidationError('At least one source category is required'))
+    if (sourceIds.includes(targetId)) throw shown(new ContentValidationError('Target category cannot be in source list'))
+    return { targetId, sourceIds }
+}
+
 // Mutation Functions
 export const contentMutations = {
     /**
@@ -449,7 +458,7 @@ export const contentMutations = {
         if (filteredUpdates.is_published === true) {
             const { data: cur, error: curErr } = await supabase.from('videos').select('processing_status').eq('id', videoId).single()
             if (curErr) throw handleSupabaseError(curErr)
-            if (cur.processing_status !== 'ready') throw shown(new Error('Cannot publish a video until processing is ready'))
+            if (cur.processing_status !== 'ready') throw shown(new ContentValidationError('Cannot publish a video until processing is ready'))
         }
 
         const { data, error } = await supabase
@@ -691,14 +700,15 @@ export const contentMutations = {
             throw new Error('mergeCategories requires admin access and cannot be used in browser environment - use server-side API routes instead')
         }
 
+        const { targetId, sourceIds } = normalizeCategoryMerge(targetCategoryId, sourceCategoryIds)
         const supabase = createAdminClient()
 
         // Move all videos from source categories to target category
-        for (const sourceCategoryId of sourceCategoryIds) {
+        for (const sourceCategoryId of sourceIds) {
             const { error: moveError } = await supabase
                 .from('videos')
                 .update({
-                    category_id: targetCategoryId,
+                    category_id: targetId,
                     updated_at: new Date().toISOString()
                 })
                 .eq('category_id', sourceCategoryId)
@@ -712,7 +722,7 @@ export const contentMutations = {
         const { error: deleteError } = await supabase
             .from('categories')
             .delete()
-            .in('id', sourceCategoryIds)
+            .in('id', sourceIds)
 
         if (deleteError) {
             throw new Error(`Failed to delete source categories: ${handleSupabaseError(deleteError)}`)
@@ -821,10 +831,8 @@ export const contentMutations = {
         )
 
         const results = await Promise.allSettled(updates)
-        const failed = results.filter(result => result.status === 'rejected')
-
-        if (failed.length > 0) {
-            throw new Error(`Failed to reorder ${failed.length} items`)
+        if (results.some(result => result.status === 'rejected' || result.value.error != null)) {
+            throw shown(new Error('Failed to reorder content'))
         }
     }
 }

@@ -9,7 +9,7 @@ function isUuid(value: unknown): value is string {
     return typeof value === 'string' && UUID_PATTERN.test(value)
 }
 
-async function parseJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+export async function parseJsonObject(request: Request): Promise<Record<string, unknown> | null> {
     try {
         const parsed: unknown = await request.json()
         return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
