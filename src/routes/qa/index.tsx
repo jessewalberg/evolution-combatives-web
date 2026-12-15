@@ -553,25 +553,25 @@ function QAManagementPage() {
 
     if (authLoading) {
         return (
-            <div className="flex items-center justify-center min-h-screen">
+            <main id="main-content" className="flex items-center justify-center min-h-screen">
                 <LoadingOverlay isVisible={true} />
-            </div>
+            </main>
         )
     }
 
     // Q&A is support_admin + super_admin only — see ROUTE_CONFIG.roleAccess
     if (!user || !profile?.admin_role || profile.admin_role === 'content_admin') {
         return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
+            <main id="main-content" className="min-h-screen bg-background flex items-center justify-center">
                 <div className="text-center max-w-md mx-auto p-8">
                     <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
                         <svg className="w-8 h-8 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 18.5c-.77.833.192 2.5 1.732 2.5z" />
                         </svg>
                     </div>
-                    <h2 className="text-2xl font-semibold text-foreground mb-4">
+                    <h1 className="text-2xl font-semibold text-foreground mb-4">
                         Access Denied
-                    </h2>
+                    </h1>
                     <p className="text-muted-foreground mb-6">
                         Your account does not have permission to manage Q&A.
                     </p>
@@ -582,12 +582,12 @@ function QAManagementPage() {
                         Go to Dashboard
                     </button>
                 </div>
-            </div>
+            </main>
         )
     }
 
     return (
-        <div className="space-y-6">
+        <main id="main-content" className="space-y-6">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-y-3">
                 <div>
@@ -683,6 +683,7 @@ function QAManagementPage() {
                         <div className="flex-1 relative">
                             <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-neutral-400" />
                             <Input
+                                aria-label="Search questions, answers, or users"
                                 placeholder="Search questions, answers, or users..."
                                 value={filters.search}
                                 onChange={(e) => setFilters(prev => ({ ...prev, search: e.target.value }))}
@@ -690,12 +691,13 @@ function QAManagementPage() {
                             />
                         </div>
                         <select
+                            aria-label="Sort questions"
                             value={filters.sortBy}
                             onChange={(e) => setFilters(prev => ({
                                 ...prev,
                                 sortBy: e.target.value as QAFilters['sortBy']
                             }))}
-                            className="px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-white"
+                            className="px-3 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md text-neutral-900 dark:text-neutral-50"
                         >
                             <option value="created_at">Sort by Date</option>
                             <option value="priority">Sort by Priority</option>
@@ -704,6 +706,8 @@ function QAManagementPage() {
                         </select>
                         <Button
                             variant="outline"
+                            aria-label={filters.sortOrder === 'asc' ? 'Sort descending' : 'Sort ascending'}
+                            title={filters.sortOrder === 'asc' ? 'Sort descending' : 'Sort ascending'}
                             onClick={() => setFilters(prev => ({
                                 ...prev,
                                 sortOrder: prev.sortOrder === 'asc' ? 'desc' : 'asc'
@@ -715,9 +719,9 @@ function QAManagementPage() {
 
                     {/* Filter Pills */}
                     {showFilters && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-neutral-800 rounded-lg">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-neutral-50 dark:bg-neutral-800 rounded-lg">
                             <div>
-                                <label className="block text-sm font-medium text-neutral-300 mb-2">Status</label>
+                                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Status</label>
                                 <div className="space-y-1">
                                     {statusOptions.map(option => (
                                         <label key={option.value} className="flex items-center gap-2">
@@ -732,14 +736,14 @@ function QAManagementPage() {
                                                 }}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <span className="text-sm text-neutral-300">{option.label}</span>
+                                            <span className="text-sm text-neutral-700 dark:text-neutral-300">{option.label}</span>
                                         </label>
                                     ))}
                                 </div>
                             </div>
 
                             <div>
-                                <label className="block text-sm font-medium text-neutral-300 mb-2">Priority</label>
+                                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Priority</label>
                                 <div className="space-y-1">
                                     {priorityOptions.map(option => (
                                         <label key={option.value} className="flex items-center gap-2">
@@ -754,14 +758,14 @@ function QAManagementPage() {
                                                 }}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <span className="text-sm text-neutral-300">{option.label}</span>
+                                            <span className="text-sm text-neutral-700 dark:text-neutral-300">{option.label}</span>
                                         </label>
                                     ))}
                                 </div>
                             </div>
 
                             <div>
-                                <label className="block text-sm font-medium text-neutral-300 mb-2">User Tier</label>
+                                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">User Tier</label>
                                 <div className="space-y-1">
                                     {tierOptions.map(option => (
                                         <label key={option.value} className="flex items-center gap-2">
@@ -776,21 +780,22 @@ function QAManagementPage() {
                                                 }}
                                                 className="rounded border-neutral-600"
                                             />
-                                            <span className="text-sm text-neutral-300">{option.label}</span>
+                                            <span className="text-sm text-neutral-700 dark:text-neutral-300">{option.label}</span>
                                         </label>
                                     ))}
                                 </div>
                             </div>
 
                             <div>
-                                <label className="block text-sm font-medium text-neutral-300 mb-2">Answer Status</label>
+                                <label htmlFor="qa-filter-answer-status" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Answer Status</label>
                                 <select
+                                    id="qa-filter-answer-status"
                                     value={filters.hasAnswers}
                                     onChange={(e) => setFilters(prev => ({
                                         ...prev,
                                         hasAnswers: e.target.value as QAFilters['hasAnswers']
                                     }))}
-                                    className="w-full px-3 py-2 bg-neutral-700 border border-neutral-600 rounded-md text-white"
+                                    className="w-full px-3 py-2 bg-white dark:bg-neutral-700 border border-neutral-300 dark:border-neutral-600 rounded-md text-neutral-900 dark:text-neutral-50"
                                 >
                                     <option value="all">All Questions</option>
                                     <option value="answered">Answered Only</option>
@@ -845,7 +850,7 @@ function QAManagementPage() {
                 ) : questions.length === 0 ? (
                     <div className="p-8 text-center">
                         <ChatBubbleLeftIcon className="h-12 w-12 text-neutral-400 mx-auto mb-4" />
-                        <h3 className="text-lg font-medium text-white mb-2">No questions found</h3>
+                        <h2 className="text-lg font-medium text-white mb-2">No questions found</h2>
                         <p className="text-neutral-400">Try adjusting your filters or search terms.</p>
                     </div>
                 ) : (
@@ -853,8 +858,10 @@ function QAManagementPage() {
                         <TableHeader>
                             <TableRow>
                                 <TableHead className="w-12">
+                                    <span className="sr-only">Select</span>
                                     <input
                                         type="checkbox"
+                                        aria-label="Select all questions"
                                         checked={questions.length > 0 && questions.every(q => selectedQuestions.has(q.id))}
                                         onChange={(e) => handleSelectAll(e.target.checked)}
                                         className="rounded border-neutral-600"
@@ -876,6 +883,7 @@ function QAManagementPage() {
                                     <TableCell>
                                         <input
                                             type="checkbox"
+                                            aria-label={`Select question: ${question.title}`}
                                             checked={selectedQuestions.has(question.id)}
                                             onChange={(e) => handleSelectQuestion(question.id, e.target.checked)}
                                             className="rounded border-neutral-600"
@@ -883,7 +891,7 @@ function QAManagementPage() {
                                     </TableCell>
                                     <TableCell>
                                         <div className="max-w-md">
-                                            <h4 className="font-medium text-white mb-1">{question.title}</h4>
+                                            <h2 className="font-medium text-white mb-1">{question.title}</h2>
                                             <p className="text-sm text-neutral-400 line-clamp-2">
                                                 {question.content}
                                             </p>
@@ -907,6 +915,7 @@ function QAManagementPage() {
                                                 src={question.user?.avatar_url}
                                                 alt={question.user?.full_name || 'User'}
                                                 size="sm"
+                                                aria-label={undefined}
                                             />
                                             <div>
                                                 <p className="font-medium text-white text-sm">
@@ -1057,16 +1066,17 @@ function QAManagementPage() {
                             </div>
 
                             <div className="space-y-4">
-                                <div className="p-4 bg-neutral-800 rounded-lg">
-                                    <h4 className="font-medium text-white mb-2">{selectedQuestion.title}</h4>
+                                <div className="p-4 bg-neutral-50 dark:bg-neutral-800 rounded-lg">
+                                    <h3 className="font-medium text-white mb-2">{selectedQuestion.title}</h3>
                                     <p className="text-neutral-300 text-sm">{selectedQuestion.content}</p>
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-neutral-300 mb-2">
+                                    <label htmlFor="qa-modal-answer" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
                                         Your Answer
                                     </label>
                                     <textarea
+                                        id="qa-modal-answer"
                                         disabled={answerQuestionMutation.isPending}
                                         value={newAnswer}
                                         aria-label="Your Answer"
@@ -1076,7 +1086,7 @@ function QAManagementPage() {
                                         }}
                                         placeholder="Provide a detailed answer to help the user..."
                                         rows={6}
-                                        className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-white resize-none"
+                                        className="w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md text-neutral-900 dark:text-neutral-50 placeholder-neutral-500 dark:placeholder-neutral-400 resize-none"
                                     />
                                 </div>
 
@@ -1100,7 +1110,7 @@ function QAManagementPage() {
                     </DialogContent>
                 </Dialog>
             )}
-        </div>
+        </main>
     )
 }
 
