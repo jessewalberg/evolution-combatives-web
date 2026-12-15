@@ -32,7 +32,7 @@ const entry = createServerEntry({
 })
 
 export default {
-    // createServerEntry returns only `fetch` (@tanstack/start-server-core 1.169.45), so `scheduled` sits beside it.
+    // createServerEntry returns only `fetch` (@tanstack/start-server-core 1.169.46), so `scheduled` sits beside it.
     fetch: entry.fetch,
     // Sync Status's fill of missing stills and lengths, with a budgeted status check; the runtime awaits the promise.
     async scheduled() {
