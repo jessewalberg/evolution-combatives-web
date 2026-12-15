@@ -7,10 +7,11 @@
 ## PROD-3135
 
 An unlayered inheritance rule on paragraphs, spans and divs wins over Tailwind's
-layered text utilities. Let text inherit naturally and put element defaults in
-[the base layer](https://tailwindcss.com/docs/adding-custom-styles#adding-base-styles)
-so [v4 utilities](https://tailwindcss.com/blog/tailwindcss-v4) can override them.
-This also affects non-badge text. Check both themes when reviewing changes.
+layered text utilities ([Tailwind v4 cascade](https://tailwindcss.com/blog/tailwindcss-v4)).
+Exempting `[data-slot="badge"]` and its descendants from that unlayered
+`color: inherit` rule lets badges honor their own utility text classes while
+keeping non-badge typography and dark-mode visual baselines untouched across the
+rest of the application.
 
 Pair the destructive red with white. Keep dark info and success fills, deepen
 warning and light success, and use dark ink across the gold gradient. Soft and
