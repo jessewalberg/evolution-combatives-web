@@ -24,6 +24,7 @@ import { clientContentService } from '@/src/services/content-client'
 import { fetchWithCSRF } from '@/src/lib/csrf-client'
 import { queryKeys } from '@/src/lib/query-client'
 import type {
+    BulkOperationResult,
     ContentFilters,
     PaginationOptions
 } from '@/src/services/content'
@@ -76,7 +77,7 @@ function VideoLibraryPage() {
     const queryClient = useQueryClient()
 
     // State
-    const [filters, setFilters] = useState<VideoFilters>({
+    const [filters, setFiltersState] = useState<VideoFilters>({
         search: '',
         category: [],
         discipline: [],
@@ -88,21 +89,24 @@ function VideoLibraryPage() {
     const [bulkActionLoading, setBulkActionLoading] = useState(false)
 
     // Pagination state
-    const [pagination] = useState<PaginationOptions>({
+    const [pagination, setPagination] = useState<PaginationOptions>({
         page: 1,
         pageSize: 20,
         orderBy: 'created_at',
         orderDirection: 'desc'
     })
+    const setFilters: typeof setFiltersState = useCallback((next) => { setFiltersState(next); setPagination(p => (p.page === 1 ? p : { ...p, page: 1 })) }, [])
 
     // Convert filters to ContentFilters format
+    const rawStatus = filters.status[0]
     const contentFilters: ContentFilters = useMemo(() => ({
         search: filters.search || undefined,
         categoryId: filters.category.length > 0 ? filters.category[0] : undefined,
         disciplineId: filters.discipline.length > 0 ? filters.discipline[0] : undefined,
-        processingStatus: filters.status.length > 0 ? filters.status[0] as ProcessingStatus : undefined,
+        processingStatus: rawStatus && rawStatus !== 'published' && rawStatus !== 'draft' ? rawStatus as ProcessingStatus : undefined,
+        isPublished: rawStatus === 'published' ? true : rawStatus === 'draft' ? false : undefined,
         subscriptionTier: filters.tier.length > 0 ? filters.tier[0] as SubscriptionTier : undefined,
-    }), [filters])
+    }), [filters, rawStatus])
 
     // Check permissions
     const canManageContent = hasPermission('content.write')
@@ -142,15 +146,19 @@ function VideoLibraryPage() {
         }
     })
 
+    const handleBatchOutcome = useCallback((result: BulkOperationResult, pastVerb: 'updated' | 'deleted', verb: 'update' | 'delete', fromSelection = true) => {
+        setBulkActionLoading(false)
+        if (result.processed > 0) queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
+        if (fromSelection) setSelectedVideos(result.failed > 0 ? new Set(result.failedIds) : new Set())
+        if (result.processed === 0 && result.failed > 0) toast.error(`Failed to ${verb} videos`, { description: result.errors[0] })
+        else if (result.failed > 0) toast.warning(`${result.processed} ${pastVerb}, ${result.failed} failed`, { description: result.errors[0] })
+        else toast.success(pastVerb === 'deleted' ? 'Videos deleted successfully' : 'Videos updated successfully')
+    }, [queryClient])
+
     const bulkUpdateMutation = useMutation({
-        mutationFn: ({ videoIds, status }: { videoIds: string[]; status: 'uploading' | 'processing' | 'ready' | 'error' }) =>
-            clientContentService.bulkUpdateVideoStatus(videoIds, { processing_status: status }),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
-            setSelectedVideos(new Set())
-            setBulkActionLoading(false)
-            toast.success('Videos updated successfully')
-        },
+        mutationFn: ({ videoIds, isPublished }: { videoIds: string[]; isPublished: boolean; fromSelection?: boolean }) =>
+            clientContentService.bulkUpdateVideoStatus(videoIds, { is_published: isPublished }),
+        onSuccess: (result, vars) => handleBatchOutcome(result, 'updated', 'update', vars.fromSelection ?? true),
         onError: (error: Error) => {
             setBulkActionLoading(false)
             toast.error('Failed to update videos', {
@@ -161,12 +169,7 @@ function VideoLibraryPage() {
 
     const bulkDeleteMutation = useMutation({
         mutationFn: (videoIds: string[]) => clientContentService.bulkDeleteVideos(videoIds),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
-            setSelectedVideos(new Set())
-            setBulkActionLoading(false)
-            toast.success('Videos deleted successfully')
-        },
+        onSuccess: (result) => handleBatchOutcome(result, 'deleted', 'delete', true),
         onError: (error: Error) => {
             setBulkActionLoading(false)
             toast.error('Failed to delete videos', {
@@ -232,10 +235,8 @@ function VideoLibraryPage() {
     // Get videos data safely (these run during server rendering too, so they log nothing)
     const videosData = useMemo(() => videosQuery.data?.data || [], [videosQuery.data])
 
-    const totalVideos = useMemo(
-        () => videosQuery.data?.totalCount || videosData.length || 0,
-        [videosQuery.data?.totalCount, videosData.length]
-    )
+    const totalVideos = useMemo(() => videosQuery.data?.count ?? videosQuery.data?.totalCount ?? videosData.length ?? 0, [videosQuery.data?.count, videosQuery.data?.totalCount, videosData.length])
+    const currentPageSize = videosQuery.data?.pageSize ?? pagination.pageSize ?? 20, totalPages = videosQuery.data?.totalPages ?? (totalVideos > 0 ? Math.ceil(totalVideos / currentPageSize) : 0)
 
     // Helper function to get category data for a video
     const getCategoryData = useCallback((categoryId: string) => {
@@ -278,7 +279,7 @@ function VideoLibraryPage() {
                     cat => cat.id === video.category_id
                 )
 
-                const videoDisciplineId = videoCategory?.discipline_id || ''
+                const videoDisciplineId = videoCategory?.discipline_id || (video as { categories?: { discipline_id?: string } }).categories?.discipline_id || ''
 
                 if (!videoDisciplineId || !filters.discipline.includes(videoDisciplineId)) {
                     return false
@@ -286,7 +287,7 @@ function VideoLibraryPage() {
             }
 
             // Status filter - using processing_status instead of status
-            if (filters.status.length > 0 && !filters.status.includes(video.processing_status || '')) {
+            if (filters.status.length > 0 && (rawStatus === 'published' ? !video.is_published : rawStatus === 'draft' ? Boolean(video.is_published) : !filters.status.includes(video.processing_status || ''))) {
                 return false
             }
 
@@ -318,7 +319,7 @@ function VideoLibraryPage() {
             icon: CheckIcon,
             action: (videoIds) => {
                 setBulkActionLoading(true)
-                bulkUpdateMutation.mutate({ videoIds, status: 'ready' })
+                bulkUpdateMutation.mutate({ videoIds, isPublished: true })
             }
         },
         {
@@ -327,7 +328,7 @@ function VideoLibraryPage() {
             icon: DocumentArrowDownIcon,
             action: (videoIds) => {
                 setBulkActionLoading(true)
-                bulkUpdateMutation.mutate({ videoIds, status: 'error' }) // Using 'error' as closest to archived
+                bulkUpdateMutation.mutate({ videoIds, isPublished: false })
             }
         },
         {
@@ -399,8 +400,15 @@ function VideoLibraryPage() {
     }
 
     // Export videos data
-    const handleExport = () => {
-        const csvData = filteredVideos.map((video: VideoWithRelations) => {
+    const handleExport = async () => {
+        const exportRows: VideoWithRelations[] = []
+        try {
+            for (let page = 1, pages = 1; page <= pages; page++) {
+                const res = await clientContentService.fetchVideos(contentFilters, { page, pageSize: 100, orderBy: pagination.orderBy, orderDirection: pagination.orderDirection })
+                exportRows.push(...(res.data || [])); pages = res.totalPages ?? (res.totalCount > 0 ? Math.ceil(res.totalCount / 100) : 1)
+            }
+        } catch (err) { toast.error('Failed to export videos', { description: err instanceof Error ? err.message : 'Unknown error' }); return }
+        const csvData = exportRows.map((video: VideoWithRelations) => {
             const category = (categoriesQuery.data as CategoryWithRelations[] || []).find(cat => cat.id === video.category_id)
             return {
                 title: video.title,
@@ -485,7 +493,7 @@ function VideoLibraryPage() {
                         />
                         <StatsCard
                             title="Published"
-                            value={videosData.filter((v: VideoWithRelations) => v.processing_status === 'ready').length}
+                            value={videosData.filter((v: VideoWithRelations) => Boolean(v.is_published)).length}
                             metricType="count"
                             subtitle="Ready to view"
                             icon={CheckIcon}
@@ -595,6 +603,7 @@ function VideoLibraryPage() {
                                     <option value="processing">Processing</option>
                                     <option value="ready">Ready</option>
                                     <option value="error">Error</option>
+                                    <option value="published">Published</option><option value="draft">Draft</option>
                                 </select>
                                 <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
                                     <svg className="h-4 w-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -677,6 +686,7 @@ function VideoLibraryPage() {
                 <VideoTable
                     videos={filteredVideos.map(video => ({
                         id: video.id,
+                        isPublished: Boolean(video.is_published),
                         title: video.title,
                         description: video.description || '',
                         duration: video.duration_seconds || 0,
@@ -707,6 +717,8 @@ function VideoLibraryPage() {
                         name: disc.name
                     }))}
                     loading={videosQuery.isLoading}
+                    pageSize={currentPageSize} currentPage={pagination.page ?? 1} totalPages={totalPages} totalCount={totalVideos} onPageChange={(page) => setPagination(prev => ({ ...prev, page }))}
+                    onPublish={canManageContent ? (v) => bulkUpdateMutation.mutate({ videoIds: [v.id], isPublished: true, fromSelection: false }) : undefined} onArchive={canManageContent ? (v) => bulkUpdateMutation.mutate({ videoIds: [v.id], isPublished: false, fromSelection: false }) : undefined}
                     onEdit={(video) => {
                         const originalVideo = filteredVideos.find(v => v.id === video.id)
                         if (originalVideo) handleVideoEdit(originalVideo)
@@ -730,10 +742,10 @@ function VideoLibraryPage() {
                     onBulkAction={(action, videos) => {
                         if (action === 'publish') {
                             setBulkActionLoading(true)
-                            bulkUpdateMutation.mutate({ videoIds: videos.map(v => v.id), status: 'ready' })
+                            bulkUpdateMutation.mutate({ videoIds: videos.map(v => v.id), isPublished: true })
                         } else if (action === 'archive') {
                             setBulkActionLoading(true)
-                            bulkUpdateMutation.mutate({ videoIds: videos.map(v => v.id), status: 'error' })
+                            bulkUpdateMutation.mutate({ videoIds: videos.map(v => v.id), isPublished: false })
                         } else if (action === 'delete') {
                             if (confirm(`Are you sure you want to delete ${videos.length} videos? This action cannot be undone.`)) {
                                 setBulkActionLoading(true)

@@ -8,8 +8,12 @@
 
 import type {
     Video,
+    VideoWithRelations,
     VideoInsert,
     VideoUpdate,
+    ContentFilters,
+    PaginationOptions,
+    SubscriptionTier,
     BulkOperationResult,
     ContentStats,
     VideoAnalytics,
@@ -141,18 +145,22 @@ export const clientContentService = {
      * Fetch videos with filtering and pagination
      */
     async fetchVideos(
-        filters: { search?: string; categoryId?: string } = {},
-        pagination: { page?: number; pageSize?: number } = {}
-    ): Promise<{
-        data: Video[]
-        totalCount: number
-        hasMore: boolean
-    }> {
+        filters: ContentFilters & { searchQuery?: string; requiredTier?: SubscriptionTier } = {},
+        pagination: PaginationOptions = {}
+    ): Promise<{ data: VideoWithRelations[]; count: number; totalCount: number; page: number; pageSize: number; totalPages: number; hasMore: boolean }> {
         const searchParams = new URLSearchParams()
-        if (filters.search) searchParams.set('search', filters.search)
+        const search = filters.search ?? filters.searchQuery
+        const tier = filters.subscriptionTier ?? filters.requiredTier
+        if (search) searchParams.set('search', search)
         if (filters.categoryId) searchParams.set('categoryId', filters.categoryId)
+        if (filters.disciplineId) searchParams.set('disciplineId', filters.disciplineId)
+        if (filters.processingStatus) searchParams.set('processingStatus', filters.processingStatus)
+        if (filters.isPublished !== undefined) searchParams.set('isPublished', String(filters.isPublished))
+        if (tier) searchParams.set('requiredTier', tier)
         if (pagination.page !== undefined) searchParams.set('page', pagination.page.toString())
         if (pagination.pageSize !== undefined) searchParams.set('pageSize', pagination.pageSize.toString())
+        if (pagination.orderBy) searchParams.set('orderBy', pagination.orderBy)
+        if (pagination.orderDirection) searchParams.set('orderDirection', pagination.orderDirection)
 
         const response = await fetch(`/api/content/videos?${searchParams}`)
         const result = await response.json()
@@ -253,6 +261,7 @@ export const clientContentService = {
         })
 
         const result = await response.json()
+        if (result.data && typeof result.data.processed === 'number' && Array.isArray(result.data.failedIds)) return result.data
         if (!result.success) {
             throw new Error(result.error)
         }
@@ -270,6 +279,7 @@ export const clientContentService = {
         })
 
         const result = await response.json()
+        if (result.data && typeof result.data.processed === 'number' && Array.isArray(result.data.failedIds)) return result.data
         if (!result.success) {
             throw new Error(result.error)
         }

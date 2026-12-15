@@ -110,8 +110,11 @@ export interface BulkOperationResult {
     success: boolean
     processed: number
     failed: number
+    failedIds: string[]
     errors: string[]
 }
+
+const ALLOWED_VIDEO_ORDER_COLUMNS = new Set(['created_at', 'updated_at', 'title', 'view_count', 'duration_seconds', 'sort_order', 'id'])
 
 export interface ContentStats {
     totalDisciplines: number
@@ -205,17 +208,29 @@ export const contentQueries = {
         data: VideoWithRelations[]
         totalCount: number
         hasMore: boolean
+        count: number; page: number; pageSize: number; totalPages: number
     }> {
         const supabase = createAdminClient()
         const {
-            page = 1,
-            pageSize = 20,
-            orderBy = 'created_at',
+            page: rawPage = 1,
+            pageSize: rawSize = 20,
+            orderBy: rawOrder = 'created_at',
             orderDirection = 'desc'
         } = pagination
-
+        const page = Math.max(1, Math.floor(Number(rawPage) || 1)), pageSize = Math.min(100, Math.max(1, Math.floor(Number(rawSize) || 20)))
+        const orderBy = ALLOWED_VIDEO_ORDER_COLUMNS.has(rawOrder) ? rawOrder : 'created_at'
         const from = (page - 1) * pageSize
         const to = from + pageSize - 1
+
+        let disciplineCategoryIds: string[] | undefined
+        if (filters.disciplineId) {
+            const { data: cats, error: catErr } = await supabase.from('categories').select('id').eq('discipline_id', filters.disciplineId)
+            if (catErr) throw handleSupabaseError(catErr)
+            disciplineCategoryIds = (cats || []).map((c) => c.id)
+            if (!disciplineCategoryIds.length || (filters.categoryId && !disciplineCategoryIds.includes(filters.categoryId))) {
+                return { data: [], count: 0, totalCount: 0, page, pageSize, totalPages: 0, hasMore: false }
+            }
+        }
 
         let query = supabase
             .from('videos')
@@ -226,8 +241,6 @@ export const contentQueries = {
                     disciplines!discipline_id(*)
                 )
             `, { count: 'exact' })
-            .range(from, to)
-            .order(orderBy, { ascending: orderDirection === 'asc' })
 
         // Apply filters
         if (filters.search) {
@@ -235,6 +248,8 @@ export const contentQueries = {
         }
         if (filters.categoryId) {
             query = query.eq('category_id', filters.categoryId)
+        } else if (disciplineCategoryIds) {
+            query = query.in('category_id', disciplineCategoryIds)
         }
         // Instructor relationship removed - instructor_id column may not exist
         // if (filters.instructorId) {
@@ -253,16 +268,19 @@ export const contentQueries = {
             query = query.eq('is_published', filters.isPublished)
         }
 
+        query = (orderBy !== 'id' ? query.order(orderBy, { ascending: orderDirection === 'asc' }).order('id', { ascending: false }) : query.order('id', { ascending: orderDirection === 'asc' })).range(from, to)
         const { data, error, count } = await query
 
-        if (error) {
+        if (error && error.code !== 'PGRST103') {
             throw handleSupabaseError(error)
         }
 
+        const total = count || 0
+        const totalPages = total > 0 ? Math.ceil(total / pageSize) : 0
         return {
-            data: (data || []) as VideoWithRelations[],
-            totalCount: count || 0,
-            hasMore: (count || 0) > to + 1
+            data: (error?.code === 'PGRST103' ? [] : data || []) as VideoWithRelations[],
+            count: total, totalCount: total, page, pageSize, totalPages,
+            hasMore: page < totalPages
         }
     },
 
@@ -418,6 +436,12 @@ export const contentMutations = {
             VIDEO_ALLOWED_UPDATE_FIELDS
         )
 
+        if (filteredUpdates.is_published === true) {
+            const { data: cur, error: curErr } = await supabase.from('videos').select('processing_status').eq('id', videoId).single()
+            if (curErr) throw handleSupabaseError(curErr)
+            if (cur.processing_status !== 'ready') throw shown(new Error('Cannot publish a video until processing is ready'))
+        }
+
         const { data, error } = await supabase
             .from('videos')
             .update({
@@ -446,16 +470,6 @@ export const contentMutations = {
         }
 
         const supabase = createAdminClient()
-
-        // Start transaction-like cleanup
-        const { error: progressError } = await supabase
-            .from('user_progress')
-            .delete()
-            .eq('video_id', videoId)
-
-        if (progressError) {
-            throw new Error(`Failed to cleanup user progress: ${handleSupabaseError(progressError)}`)
-        }
 
         const { error: videoError } = await supabase
             .from('videos')
@@ -821,6 +835,7 @@ export const adminFeatures = {
             success: false,
             processed: 0,
             failed: 0,
+            failedIds: [],
             errors: []
         }
 
@@ -830,6 +845,7 @@ export const adminFeatures = {
                 results.processed++
             } catch (error) {
                 results.failed++
+                results.failedIds.push(videoId)
                 results.errors.push(`Video ${videoId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
             }
         }
