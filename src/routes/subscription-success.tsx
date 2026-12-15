@@ -6,51 +6,65 @@
  * @author Evolution Combatives
  */
 
-import { useEffect, useState, useCallback } from 'react';
-import { createFileRoute, useSearch } from '@tanstack/react-router';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
 import { Card } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
 import { Badge } from '@/src/components/ui/badge';
 import { TIER_DISPLAY_INFO } from '@/src/lib/shared/constants/subscriptionTiers';
 
-type SubscriptionTier = 'none' | 'tier1' | 'tier2' | 'tier3';
+type Handoff = 'waiting' | 'opening' | 'fallback' | 'away';
 
 export const Route = createFileRoute('/subscription-success')({
-    validateSearch: (search: Record<string, unknown>) =>
-        search as { tier?: string; session_id?: string },
+    validateSearch: ({ tier, session_id }: Record<string, unknown>) => ({
+        tier: tier === 'tier1' || tier === 'tier2' || tier === 'tier3' ? tier : null,
+        session_id: typeof session_id === 'string' ? session_id.trim() || null : null,
+    } as const),
     component: SubscriptionSuccessPage,
 });
 
 function SubscriptionSuccessPage() {
-    const search = useSearch({ strict: false }) as { tier?: string; session_id?: string };
-    const [redirecting, setRedirecting] = useState(false);
-
-    const tier = (search.tier as SubscriptionTier | undefined) ?? null;
-    const sessionId = search.session_id ?? null;
+    const { tier, session_id: sessionId } = Route.useSearch();
+    const [handoff, setHandoff] = useState<Handoff>('waiting');
+    const redirecting = handoff === 'opening';
+    const attemptedOpen = handoff === 'fallback';
+    const timer = useRef<number | undefined>(undefined);
 
     const redirectToMobileApp = useCallback(() => {
-        setRedirecting(true);
-
-        // Deep link back to mobile app
-        const mobileAppScheme = import.meta.env.VITE_MOBILE_APP_SCHEME || 'evolutioncombatives';
-        const deepLink = `${mobileAppScheme}://subscription/success?tier=${tier}&session_id=${sessionId}`;
-
-        // Try to open the mobile app
-        window.location.href = deepLink;
-
-        // Fallback: Show instructions if the app doesn't open
-        setTimeout(() => {
-            setRedirecting(false);
+        // An early tap replaces the scheduled attempt.
+        window.clearTimeout(timer.current);
+        if (document.visibilityState === 'hidden') {
+            setHandoff('away');
+            return;
+        }
+        setHandoff('opening');
+        timer.current = window.setTimeout(() => {
+            setHandoff(document.visibilityState === 'hidden' ? 'away' : 'fallback');
         }, 2000);
+
+        const params = new URLSearchParams();
+        if (tier) params.set('tier', tier);
+        if (sessionId) params.set('session_id', sessionId);
+        const mobileAppScheme = import.meta.env.VITE_MOBILE_APP_SCHEME || 'evolutioncombatives';
+        const link = document.createElement('a');
+        link.href = `${mobileAppScheme}://subscription/success${params.size ? `?${params}` : ''}`;
+        link.click();
     }, [tier, sessionId]);
 
-    // Auto-redirect to mobile app after a few seconds
     useEffect(() => {
-        const timer = setTimeout(() => {
-            redirectToMobileApp();
-        }, 5000); // 5 second delay
-
-        return () => clearTimeout(timer);
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+                window.clearTimeout(timer.current);
+                setHandoff('away');
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        setHandoff('waiting');
+        timer.current = window.setTimeout(redirectToMobileApp, 5000);
+        return () => {
+            window.clearTimeout(timer.current);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
     }, [redirectToMobileApp]);
 
     const displayInfo = tier ? TIER_DISPLAY_INFO[tier] : null;
@@ -135,12 +149,15 @@ function SubscriptionSuccessPage() {
                     disabled={redirecting}
                     className="w-full h-auto border-button-primary whitespace-normal py-3 text-base sm:text-lg font-semibold"
                 >
-                    {redirecting ? 'Opening App...' : 'Return to Evolution Combatives'}
+                    {redirecting ? 'Opening App...' : attemptedOpen ? 'Return to App' : 'Return to Evolution Combatives'}
                 </Button>
 
-                {/* Auto-redirect Notice */}
-                <p className="text-xs text-muted-foreground mt-4">
-                    You&apos;ll be automatically redirected to the app in a few seconds
+                <p role="status" className="text-xs text-muted-foreground mt-4">
+                    {attemptedOpen
+                        ? "The app didn’t open automatically. Tap Return to App to try again, or open Evolution Combatives directly on your device."
+                        : handoff === 'waiting'
+                            ? "You'll be automatically redirected to the app in a few seconds"
+                            : 'You can open Evolution Combatives directly on your device.'}
                 </p>
 
                 {/* Support Link */}

@@ -82,9 +82,9 @@ function EmptyState({
 }) {
     return (
         <div className="text-center py-12">
-            <ShieldCheckIcon className="mx-auto h-12 w-12 text-neutral-400" />
-            <h3 className="mt-4 text-lg font-medium text-neutral-0">{title}</h3>
-            <p className="mt-2 text-sm text-neutral-400 max-w-md mx-auto">{description}</p>
+            <ShieldCheckIcon className="mx-auto h-12 w-12 text-muted-foreground" />
+            <h3 className="mt-4 text-lg font-medium text-foreground">{title}</h3>
+            <p className="mt-2 text-sm text-muted-foreground dark:!text-neutral-50 max-w-md mx-auto">{description}</p>
             {action && (
                 <Button onClick={action.onClick} className="mt-4">
                     {action.label}
@@ -94,15 +94,29 @@ function EmptyState({
     )
 }
 
-// Subscription tier options
+// Canonical Bushido monthly tier labels matching mobile SUBSCRIPTION_TIERS
 const SUBSCRIPTION_TIERS = [
     { value: 'none', label: 'Free', color: 'secondary' },
-    { value: 'tier1', label: 'Tier 1 ($9)', color: 'info' },
-    { value: 'tier2', label: 'Tier 2 ($19)', color: 'secondary' },
-    { value: 'tier3', label: 'Tier 3 ($49)', color: 'success' },
+    { value: 'tier1', label: 'Tier 1 ($19.99)', color: 'info' },
+    { value: 'tier2', label: 'Tier 2 ($29.99)', color: 'secondary' },
+    { value: 'tier3', label: 'Tier 3 ($39.99)', color: 'success' },
 ] as const
 
 type SubscriptionTier = typeof SUBSCRIPTION_TIERS[number]['value']
+
+type CategoryWithVideoSummary = Omit<CategoryWithRelations, 'videos'> & {
+    videos?: Array<{ id?: string; count?: number }>
+}
+
+function getCategoryVideoCount(category: CategoryWithVideoSummary): number {
+    const videos = category.videos
+    if (!Array.isArray(videos) || videos.length === 0) return 0
+    const first = videos[0]
+    if (videos.length === 1 && first && typeof first.count === 'number' && !('id' in first)) {
+        return first.count
+    }
+    return videos.length
+}
 
 function DisciplinesPage() {
     const { user, profile: rawProfile } = useAuth()
@@ -241,19 +255,35 @@ function DisciplinesPage() {
 
     const generateSlugFromName = (name: string) => {
         return name
+            .trim()
             .toLowerCase()
             .replace(/[^a-z0-9\s-]/g, '')
             .replace(/\s+/g, '-')
             .replace(/-+/g, '-')
-            .trim()
+            .replace(/^-+|-+$/g, '')
     }
 
+    const trimmedName = formData.name.trim()
+    const trimmedSlug = formData.slug.trim()
+    const hasWhitespaceOnlyName = formData.name.length > 0 && !trimmedName
+    const hasWhitespaceOnlySlug = formData.slug.length > 0 && !trimmedSlug
+
     const onSubmit = async () => {
+        const name = formData.name.trim()
+        const slug = formData.slug.trim()
+        if (!name) {
+            toast.error('Name is required')
+            return
+        }
+        if (!slug) {
+            toast.error('Slug is required')
+            return
+        }
         try {
             const disciplineData = {
-                name: formData.name,
-                slug: formData.slug,
-                description: formData.description,
+                name,
+                slug,
+                description: formData.description.trim(),
                 color: formData.color,
                 subscription_tier_required: formData.subscriptionTierRequired,
                 is_active: formData.isActive,
@@ -265,7 +295,7 @@ function DisciplinesPage() {
             } else {
                 createMutation.mutate(disciplineData)
             }
-        } catch (error) {
+        } catch {
             toast.error('An unexpected error occurred')
         }
     }
@@ -298,8 +328,8 @@ function DisciplinesPage() {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div>
-                    <h1 className="text-2xl font-bold text-neutral-0">Disciplines</h1>
-                    <p className="text-neutral-400">
+                    <h1 className="text-2xl font-bold text-foreground">Disciplines</h1>
+                    <p className="text-muted-foreground dark:!text-neutral-50">
                         Manage training disciplines and their organization
                     </p>
                 </div>
@@ -320,10 +350,10 @@ function DisciplinesPage() {
                                 <ShieldCheckIcon className="h-6 w-6 text-primary-400" />
                             </div>
                             <div>
-                                <p className="text-2xl font-bold text-neutral-0">
+                                <p className="text-2xl font-bold text-foreground">
                                     {totalDisciplines}
                                 </p>
-                                <p className="text-sm text-neutral-400">Total Disciplines</p>
+                                <p className="text-sm text-muted-foreground dark:!text-neutral-50">Total Disciplines</p>
                             </div>
                         </div>
                     </CardContent>
@@ -336,10 +366,10 @@ function DisciplinesPage() {
                                 <UserGroupIcon className="h-6 w-6 text-success-400" />
                             </div>
                             <div>
-                                <p className="text-2xl font-bold text-neutral-0">
+                                <p className="text-2xl font-bold text-foreground">
                                     {activeDisciplines}
                                 </p>
-                                <p className="text-sm text-neutral-400">Active Disciplines</p>
+                                <p className="text-sm text-muted-foreground dark:!text-neutral-50">Active Disciplines</p>
                             </div>
                         </div>
                     </CardContent>
@@ -352,10 +382,10 @@ function DisciplinesPage() {
                                 <DocumentDuplicateIcon className="h-6 w-6 text-warning-400" />
                             </div>
                             <div>
-                                <p className="text-2xl font-bold text-neutral-0">
+                                <p className="text-2xl font-bold text-foreground">
                                     {totalCategories}
                                 </p>
-                                <p className="text-sm text-neutral-400">Total Categories</p>
+                                <p className="text-sm text-muted-foreground dark:!text-neutral-50">Total Categories</p>
                             </div>
                         </div>
                     </CardContent>
@@ -368,10 +398,10 @@ function DisciplinesPage() {
                                 <DocumentDuplicateIcon className="h-6 w-6 text-warning-400" />
                             </div>
                             <div>
-                                <p className="text-2xl font-bold text-neutral-0">
+                                <p className="text-2xl font-bold text-foreground">
                                     {disciplinesNeedingCategories}
                                 </p>
-                                <p className="text-sm text-neutral-400">Need Categories</p>
+                                <p className="text-sm text-muted-foreground dark:!text-neutral-50">Need Categories</p>
                             </div>
                         </div>
                     </CardContent>
@@ -381,7 +411,7 @@ function DisciplinesPage() {
             {/* Disciplines Table */}
             <Card>
                 <CardHeader>
-                    <CardTitle className="flex items-center justify-between">
+                    <CardTitle level="h2" className="flex items-center justify-between text-lg font-semibold leading-none tracking-tight text-foreground">
                         Disciplines Management
                         {disciplines.length > 0 && (
                             <Badge variant="secondary">{disciplines.length} disciplines</Badge>
@@ -408,14 +438,18 @@ function DisciplinesPage() {
                                     <TableHead>Categories</TableHead>
                                     <TableHead>Videos</TableHead>
                                     <TableHead>Status</TableHead>
-                                    <TableHead align="right">Actions</TableHead>
+                                    {canManageContent && <TableHead align="right">Actions</TableHead>}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {disciplines.map((discipline: DisciplineWithRelations) => {
                                     const categoryCount = discipline.categories?.length || 0
-                                    const videoCount = discipline.categories?.reduce((sum: number, category: CategoryWithRelations) => sum + (category.videos?.length || 0), 0) || 0
+                                    const videoCount = discipline.categories?.reduce(
+                                        (sum: number, category: CategoryWithVideoSummary) => sum + getCategoryVideoCount(category),
+                                        0
+                                    ) || 0
                                     const tierConfig = SUBSCRIPTION_TIERS.find(t => t.value === discipline.subscription_tier_required)
+                                    const tierVariant = (tierConfig?.color ?? 'secondary') as 'secondary' | 'info' | 'success'
 
                                     return (
                                         <TableRow key={discipline.id}>
@@ -426,39 +460,51 @@ function DisciplinesPage() {
                                                         style={{ backgroundColor: discipline.color }}
                                                     />
                                                     <div>
-                                                        <div className="font-medium text-neutral-0">{discipline.name}</div>
-                                                        <div className="text-sm text-neutral-400">{discipline.slug}</div>
+                                                        <div className="font-medium text-foreground dark:!text-neutral-0">{discipline.name}</div>
+                                                        <div className="text-sm text-muted-foreground dark:!text-neutral-0">{discipline.slug}</div>
                                                     </div>
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="text-sm text-neutral-300 max-w-xs truncate">
+                                                <div className="text-sm text-muted-foreground dark:!text-neutral-0 max-w-xs truncate">
                                                     {discipline.description || 'No description'}
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant={tierConfig?.color as 'default' | 'secondary' | 'success' | 'warning' | 'error'}>
-                                                    {tierConfig?.label}
+                                                <Badge
+                                                    variant={tierVariant}
+                                                    className={
+                                                        tierVariant === 'success'
+                                                            ? 'bg-green-700 border-green-700 hover:bg-green-800 text-primary-foreground'
+                                                            : tierVariant === 'info'
+                                                                ? 'text-primary-foreground'
+                                                                : undefined
+                                                    }
+                                                >
+                                                    {tierConfig?.label ?? discipline.subscription_tier_required}
                                                 </Badge>
                                             </TableCell>
                                             <TableCell>
                                                 <div className="flex items-center gap-2">
-                                                    <DocumentDuplicateIcon className="h-4 w-4 text-neutral-400" />
-                                                    <span className="text-neutral-0">{categoryCount}</span>
+                                                    <DocumentDuplicateIcon className="h-4 w-4 text-muted-foreground" />
+                                                    <span className="text-foreground dark:!text-neutral-0">{categoryCount}</span>
                                                 </div>
                                             </TableCell>
                                             <TableCell>
                                                 <div className="flex items-center gap-2">
-                                                    <VideoCameraIcon className="h-4 w-4 text-neutral-400" />
-                                                    <span className="text-neutral-0">{videoCount}</span>
+                                                    <VideoCameraIcon className="h-4 w-4 text-muted-foreground" />
+                                                    <span className="text-foreground dark:!text-neutral-0">{videoCount}</span>
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant={discipline.is_active ? 'success' : 'secondary'}>
+                                                <Badge
+                                                    variant={discipline.is_active ? 'success' : 'secondary'}
+                                                    className={discipline.is_active ? 'bg-green-700 border-green-700 hover:bg-green-800 text-primary-foreground' : undefined}
+                                                >
                                                     {discipline.is_active ? 'Active' : 'Inactive'}
                                                 </Badge>
                                             </TableCell>
-                                            <TableCell align="right">
+                                            {canManageContent && <TableCell align="right">
                                                 <div className="flex items-center gap-2">
                                                     <Button
                                                         variant="outline"
@@ -479,7 +525,7 @@ function DisciplinesPage() {
                                                         <span className="sr-only">Delete discipline</span>
                                                     </Button>
                                                 </div>
-                                            </TableCell>
+                                            </TableCell>}
                                         </TableRow>
                                     )
                                 })}
@@ -519,6 +565,8 @@ function DisciplinesPage() {
                             <Input
                                 id="discipline-name"
                                 required
+                                aria-invalid={hasWhitespaceOnlyName || undefined}
+                                aria-describedby={hasWhitespaceOnlyName ? 'discipline-name-error' : undefined}
                                 className="bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 placeholder="e.g., Law Enforcement"
                                 value={formData.name}
@@ -530,6 +578,11 @@ function DisciplinesPage() {
                                     }))
                                 }}
                             />
+                            {hasWhitespaceOnlyName && (
+                                <p id="discipline-name-error" role="alert" className="mt-1 text-xs !text-red-600 dark:!text-red-400">
+                                    Name is required and cannot be blank.
+                                </p>
+                            )}
                         </div>
 
                         <div>
@@ -539,6 +592,8 @@ function DisciplinesPage() {
                             <Input
                                 id="discipline-slug"
                                 required
+                                aria-invalid={hasWhitespaceOnlySlug || undefined}
+                                aria-describedby={hasWhitespaceOnlySlug ? 'discipline-slug-error' : undefined}
                                 className="bg-background text-foreground border-button-muted-foreground dark:border-button-muted-foreground focus:border-button-muted-foreground focus:ring-button-muted-foreground"
                                 placeholder="e.g., law-enforcement"
                                 value={formData.slug}
@@ -546,6 +601,11 @@ function DisciplinesPage() {
                                     setFormData(prev => ({ ...prev, slug: e.target.value }))
                                 }}
                             />
+                            {hasWhitespaceOnlySlug && (
+                                <p id="discipline-slug-error" role="alert" className="mt-1 text-xs !text-red-600 dark:!text-red-400">
+                                    Slug is required and cannot be blank.
+                                </p>
+                            )}
                         </div>
 
                         <div>
@@ -639,7 +699,7 @@ function DisciplinesPage() {
                         <Button
                             className="border-button-primary disabled:border-button-muted-foreground"
                             onClick={onSubmit}
-                            disabled={createMutation.isPending || updateMutation.isPending || !formData.name || !formData.slug}
+                            disabled={createMutation.isPending || updateMutation.isPending || !trimmedName || !trimmedSlug}
                         >
                             {createMutation.isPending || updateMutation.isPending ? (
                                 <LoadingSpinner size="sm" />

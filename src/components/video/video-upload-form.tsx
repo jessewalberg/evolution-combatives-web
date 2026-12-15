@@ -21,7 +21,6 @@ import { cloudflareApi } from '../../lib/cloudflare-api'
 import { contentApi } from '../../lib/content-api'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../lib/query-client'
-import { videoProcessingService } from '../../services/video-processing-service'
 import {
     CloudArrowUpIcon,
     XMarkIcon,
@@ -70,10 +69,10 @@ interface VideoMetadata {
  * Subscription tier options
  */
 const SUBSCRIPTION_TIERS = [
-    { value: 'none', label: 'Free Content', description: 'Free content available to all users' },
-    { value: 'tier1', label: 'Tier 1 ($9)', description: 'Basic tactical content for new practitioners' },
-    { value: 'tier2', label: 'Tier 2 ($19)', description: 'Advanced techniques for experienced practitioners' },
-    { value: 'tier3', label: 'Tier 3 ($49)', description: 'Elite content for law enforcement professionals' },
+    { value: 'none', label: 'Free' },
+    { value: 'tier1', label: 'Tier 1 ($19.99)' },
+    { value: 'tier2', label: 'Tier 2 ($29.99)' },
+    { value: 'tier3', label: 'Tier 3 ($39.99)' },
 ] as const
 
 
@@ -338,24 +337,6 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
         }, [handleFiles])
 
         /**
-         * Handle processing completion via background service
-         * The background service will handle status updates automatically
-         */
-        const handleProcessingStart = useCallback((uploadId: string, streamId: string) => {
-            // Add to background processing service
-            videoProcessingService.addProcessingVideo(streamId)
-
-            // Mark as processing in local state
-            setUploads(prev => prev.map(u =>
-                u.id === uploadId
-                    ? { ...u, status: 'processing' }
-                    : u
-            ))
-
-            console.log(`Video ${streamId} added to background processing service`)
-        }, [])
-
-        /**
          * Upload file to Cloudflare Stream
          */
         const uploadToStream = useCallback(async (upload: FileUpload) => {
@@ -438,7 +419,7 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                 // Update upload with database ID
                 setUploads(prev => prev.map(u =>
                     u.id === upload.id
-                        ? { ...u, databaseId: createdVideo.id }
+                        ? { ...u, databaseId: createdVideo?.id }
                         : u
                 ))
 
@@ -446,11 +427,7 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                 queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
                 queryClient.invalidateQueries({ queryKey: queryKeys.videosList() })
 
-                // Start background processing monitoring
-                handleProcessingStart(upload.id, videoId)
-
-                // Call success callback
-                onSuccess?.(videoId)
+                onSuccess?.(createdVideo?.id ?? videoId)
 
             } catch (error) {
                 console.error('Upload failed:', error)
@@ -471,7 +448,7 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                 ))
                 onError?.(error instanceof Error ? error.message : 'Upload failed')
             }
-        }, [handleProcessingStart, onError, onSuccess, categories, disciplines, queryClient])
+        }, [onError, onSuccess, categories, disciplines, queryClient])
 
         /**
          * Update metadata for upload
@@ -610,12 +587,11 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
                         onDrop={handleDrop}
-                        onClick={() => fileInputRef.current?.click()}
                     >
                         <CloudArrowUpIcon className="h-16 w-16 mb-4 text-current" />
-                        <h3 className="text-xl font-semibold mb-2">
+                        <h2 className="text-xl font-semibold mb-2">
                             {dragOver ? 'Drop files here' : 'Upload Training Videos'}
-                        </h3>
+                        </h2>
                         <p className="text-sm text-gray-600 dark:text-gray-300 text-center max-w-md">
                             Drag and drop video files here, or click to browse.
                             Supports MP4, MOV, and AVI up to 5GB each.
@@ -628,6 +604,12 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                             <span>MP4, MOV, AVI</span>
                         </div>
 
+                        <button
+                            type="button"
+                            aria-label="Upload training videos — browse files"
+                            className="absolute inset-0 cursor-pointer rounded-lg bg-transparent focus-visible:-outline-offset-4!"
+                            onClick={() => fileInputRef.current?.click()}
+                        />
                         <input
                             ref={fileInputRef}
                             type="file"
@@ -643,9 +625,9 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                 {uploads.length > 0 && (
                     <div className="space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
                                 Upload Queue ({uploads.length})
-                            </h3>
+                            </h2>
                             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                                 <Button
                                     variant="outline"
@@ -696,9 +678,9 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                                 <div className="flex items-start gap-3">
                                     <ExclamationTriangleIcon className="h-5 w-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
                                     <div>
-                                        <h4 className="text-sm font-medium text-amber-800 dark:text-amber-200 mb-1">
+                                        <h3 className="text-sm font-medium text-amber-800 dark:text-amber-200 mb-1">
                                             Incomplete Required Fields
-                                        </h4>
+                                        </h3>
                                         <p className="text-sm text-amber-700 dark:text-amber-300">
                                             Please complete all required fields (marked with *) for each video before uploading.
                                             Missing fields are highlighted in red below.
@@ -740,9 +722,9 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                                             <div className="flex items-start justify-between gap-3">
                                                 <div className="min-w-0 flex-1">
                                                     <div className="flex items-center gap-2 mb-1">
-                                                        <h4 className="font-medium text-gray-900 dark:text-white truncate">
+                                                        <h3 className="font-medium text-gray-900 dark:text-white truncate">
                                                             {upload.file.name}
-                                                        </h4>
+                                                        </h3>
                                                         <Badge variant={
                                                             upload.status === 'complete' ? 'success' :
                                                                 upload.status === 'error' ? 'error' :
@@ -845,7 +827,14 @@ const VideoUploadForm = React.forwardRef<HTMLDivElement, VideoUploadFormProps>(
                                                             </label>
                                                             <select
                                                                 value={upload.metadata?.disciplineId || ''}
-                                                                onChange={(e) => updateMetadata(upload.id, { disciplineId: e.target.value })}
+                                                                onChange={(e) => {
+                                                                    const disciplineId = e.target.value
+                                                                    const categoryId = upload.metadata?.categoryId
+                                                                    const belongs = disciplineId && categories.some(
+                                                                        cat => cat.id === categoryId && cat.disciplineId === disciplineId
+                                                                    )
+                                                                    updateMetadata(upload.id, { disciplineId, categoryId: belongs ? categoryId : '' })
+                                                                }}
                                                                 disabled={upload.status === 'complete' || isLoading}
                                                                 className={cn(
                                                                     "w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent",

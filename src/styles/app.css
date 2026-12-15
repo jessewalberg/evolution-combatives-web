@@ -35,8 +35,8 @@
   --muted-foreground: 100 116 139;
   --accent: 241 245 249;
   --accent-foreground: 15 23 42;
-  --destructive: 239 68 68;
-  --destructive-foreground: 248 250 252;
+  --destructive: 220 38 38;
+  --destructive-foreground: 255 255 255;
   --border: 226 232 240;
   --input: 226 232 240;
   --ring: 37 130 246;
@@ -61,8 +61,8 @@
   --muted-foreground: 148 163 184;
   --accent: 51 65 85;
   --accent-foreground: 248 250 252;
-  --destructive: 239 68 68;
-  --destructive-foreground: 248 250 252;
+  --destructive: 220 38 38;
+  --destructive-foreground: 255 255 255;
   --border: 71 85 105;
   --input: 71 85 105;
   --ring: 37 130 246;
@@ -86,8 +86,8 @@
   --muted-foreground: 148 163 184;
   --accent: 51 65 85;
   --accent-foreground: 248 250 252;
-  --destructive: 239 68 68;
-  --destructive-foreground: 248 250 252;
+  --destructive: 220 38 38;
+  --destructive-foreground: 255 255 255;
   --border: 71 85 105;
   --input: 71 85 105;
   --ring: 37 130 246;
@@ -126,6 +126,11 @@ body {
 *:focus-visible {
   outline: 2px solid rgb(var(--primary));
   outline-offset: 2px;
+}
+
+/* Preserve the destructive button label in both themes (PROD-2847). */
+button.bg-error-600 {
+  --destructive-foreground: 248 250 252;
 }
 
 /* Utility classes for theme-aware styling */
@@ -215,7 +220,9 @@ h1, h2, h3, h4, h5, h6 {
   color: rgb(var(--foreground));
 }
 
-p, span, div {
+/* Specificity stays (0,0,1), like `p, span, div`, so `.text-muted-foreground` (0,1,0) still wins.
+   `:not()` takes its most specific argument, so that argument sits inside `:where()`. */
+:is(p, span, div):not(:where([data-slot="badge"], [data-slot="badge"] *)) {
   color: inherit;
 }
 

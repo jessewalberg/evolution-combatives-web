@@ -87,12 +87,19 @@ export async function POST({ request }: { request: Request }) {
     let videoId: string | undefined
 
     try {
+        let requestBody: unknown
+        try {
+            requestBody = await request.json()
+        } catch {
+            return json({ success: false, error: 'Invalid JSON request body' }, { status: 400 })
+        }
+        if (requestBody === null || typeof requestBody !== 'object' || Array.isArray(requestBody)) {
+            return json({ success: false, error: 'Request body must be a JSON object' }, { status: 400 })
+        }
         const { videoManagement } = await import('@/src/services/cloudflare-stream')
-        const requestBody = await request.json()
-        const { videoId: requestVideoId, format = 'hls' } = requestBody
-        videoId = requestVideoId
+        const { videoId: requestVideoId, format = 'hls' } = requestBody as { videoId?: unknown; format?: unknown }
 
-        if (!videoId) {
+        if (!requestVideoId) {
             return json(
                 { error: 'Video ID is required' },
                 { status: 400 }
@@ -100,12 +107,13 @@ export async function POST({ request }: { request: Request }) {
         }
 
         // Validate video ID format BEFORE any DB lookup
-        if (!isValidStreamVideoId(videoId)) {
+        if (typeof requestVideoId !== 'string' || !isValidStreamVideoId(requestVideoId)) {
             return json(
                 { error: 'Invalid video ID format' },
                 { status: 400 }
             )
         }
+        videoId = requestVideoId
 
         const adminClient = createAdminClient()
         const userTier = await getEffectiveTier(adminClient, user.id)

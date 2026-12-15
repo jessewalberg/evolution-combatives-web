@@ -153,6 +153,10 @@ export class CloudflareStreamUploadError extends CloudflareStreamError {
     }
 }
 
+function preservedStream503(error: unknown): 503 | undefined {
+    return error instanceof CloudflareStreamError && error.code === 503 ? 503 : undefined
+}
+
 // Stream video ID validation: 32 lowercase hex characters
 const STREAM_VIDEO_ID_PATTERN = /^[a-f0-9]{32}$/
 
@@ -520,7 +524,7 @@ export const videoManagement = {
         } catch (error) {
             throw new CloudflareStreamError(
                 `Failed to update video settings: ${error instanceof Error ? error.message : 'Unknown error'}`,
-                undefined,
+                preservedStream503(error),
                 error
             )
         }
@@ -572,7 +576,7 @@ export const videoManagement = {
         } catch (error) {
             throw new CloudflareStreamError(
                 `Failed to generate signed URL: ${error instanceof Error ? error.message : 'Unknown error'}`,
-                undefined,
+                preservedStream503(error),
                 error
             )
         }
