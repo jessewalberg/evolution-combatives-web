@@ -452,7 +452,7 @@ function DashboardPage() {
                                 >
                                     <div className="text-left">
                                         <div className="font-medium">{action.title}</div>
-                                        <div className="text-sm opacity-90">
+                                        <div className={cn('text-sm', action.variant === 'primary' ? 'dark:text-slate-50!' : 'opacity-90')}>
                                             {action.description}
                                         </div>
                                     </div>

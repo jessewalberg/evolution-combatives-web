@@ -81,7 +81,7 @@ function ForgotPasswordPage() {
 
     if (isSuccess) {
         return (
-            <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+            <main id="main-content" className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
                 {/* Background pattern */}
                 <div className="absolute inset-0 bg-background">
                     <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
@@ -138,12 +138,12 @@ function ForgotPasswordPage() {
                         </div>
                     </div>
                 </div>
-            </div>
+            </main>
         )
     }
 
     return (
-        <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+        <main id="main-content" className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
             {/* Background pattern */}
             <div className="absolute inset-0 bg-background">
                 <div className="absolute inset-0 bg-gradient-to-br from-muted/50 via-background to-muted/30" />
@@ -245,7 +245,7 @@ function ForgotPasswordPage() {
                     <FooterAnalyticsControl />
                 </div>
             </div>
-        </div>
+        </main>
     )
 }
 
