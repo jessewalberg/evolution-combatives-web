@@ -760,13 +760,7 @@ function ProcessingPage() {
                                         <span className="text-xs">
                                             {new Date(log.timestamp).toLocaleString()}
                                         </span>
-                                        <Badge
-                                            variant={
-                                                log.level === 'error' ? 'error' :
-                                                    log.level === 'warning' ? 'warning' : 'secondary'
-                                            }
-                                            className="text-xs"
-                                        >
+                                        <Badge variant="secondary" className="text-xs">
                                             {log.level}
                                         </Badge>
                                     </div>
@@ -786,7 +780,7 @@ function ProcessingPage() {
                     </div>
 
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setLogsDialogOpen(false)}>
+                        <Button variant="outline" className="border-button-muted-foreground hover:border-button-muted-foreground" onClick={() => setLogsDialogOpen(false)}>
                             Close
                         </Button>
                     </DialogFooter>
@@ -808,11 +802,14 @@ function ProcessingPage() {
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
                                     <label className="text-sm font-medium text-foreground">Status</label>
-                                    <div className="mt-1">
-                                        <StatusBadge
-                                            status={selectedJob.status}
-                                            progress={selectedJob.progress}
-                                        />
+                                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                                        <Badge variant="secondary" className="capitalize">{selectedJob.status}</Badge>
+                                        {selectedJob.status === 'processing' && (
+                                            <>
+                                                <progress aria-label="Processing" className="w-16 accent-button-primary" max={100} value={selectedJob.progress} />
+                                                <span className="text-xs text-muted-foreground">{selectedJob.progress}%</span>
+                                            </>
+                                        )}
                                     </div>
                                 </div>
                                 <div>
@@ -881,7 +878,7 @@ function ProcessingPage() {
                     )}
 
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setDetailsDialogOpen(false)}>
+                        <Button variant="outline" className="border-button-muted-foreground hover:border-button-muted-foreground" onClick={() => setDetailsDialogOpen(false)}>
                             Close
                         </Button>
                         {selectedJob && canManageProcessing && (
