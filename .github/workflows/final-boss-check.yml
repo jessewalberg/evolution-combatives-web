@@ -82,10 +82,7 @@ jobs:
               "stack/scripts/check-lint-suppressions.mjs",
           })
           DOCS_ONLY = re.compile(r"^(?:docs/|README\.md$|CHANGELOG\.md$|map/model/)")
-          REPO = os.environ["GITHUB_REPOSITORY"]
-          ALLOWLIST = ["jessewalberg", "jmuller3140"] if REPO.lower() == "vibecheckers/monorepo" else ["jessewalberg"]
           PR_HEAD = os.environ["PR_HEAD"].strip()
-          PR_NUMBER = os.environ["PR_NUMBER"].strip()
 
           def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
               proc = subprocess.run(["git", *GIT_PINS, *args], text=True, capture_output=True, check=False)
@@ -175,45 +172,17 @@ jobs:
               needs_policy = bool(protected_hits or suppression_hits)
               policy_status = "not-required"
               if needs_policy:
-                  approved = False
-                  rev_proc = subprocess.run(
-                      ["gh", "api", "--paginate", "--slurp", f"repos/{REPO}/pulls/{PR_NUMBER}/reviews?per_page=100"],
-                      text=True, capture_output=True, check=False,
-                  )
-                  if rev_proc.returncode == 0:
-                      raw_reviews = json.loads(rev_proc.stdout) or []
-                      reviews = []
-                      for entry in raw_reviews:
-                          if isinstance(entry, list):
-                              reviews.extend(entry)
-                          elif isinstance(entry, dict):
-                              reviews.append(entry)
-                      latest_by_user = {}
-                      for r in reviews:
-                          user = ((r.get("user") or {}).get("login") or "").lower()
-                          state = (r.get("state") or "").upper()
-                          if user and state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-                              latest_by_user[user] = (state, r.get("commit_id"))
-                      approvers = [u for u in ALLOWLIST if latest_by_user.get(u.lower()) == ("APPROVED", PR_HEAD)]
-                      if approvers:
-                          approved = True
-                          policy_status = f"github-review:{','.join(approvers)}"
-
-                  if not approved:
-                      pol_proc = git("notes", "--ref=refs/notes/policy-approvals", "show", PR_HEAD, check=False)
-                      if pol_proc.returncode == 0 and pol_proc.stdout.strip():
-                          pol_payload = verify_ssh_note(pol_proc.stdout, signers_path, "life-t3-policy-approval", PR_HEAD, tree_sha)
-                          card_id = str(pol_payload.get("card_id") or "").strip()
-                          if not card_id:
-                              raise SystemExit("policy-approval FAILED: signed policy-approval note lacks card_id")
-                          approved = True
-                          policy_status = f"linear-card:{card_id}"
-
-                  if not approved:
+                  pol_proc = git("notes", "--ref=refs/notes/policy-approvals", "show", PR_HEAD, check=False)
+                  if pol_proc.returncode != 0 or not pol_proc.stdout.strip():
                       raise SystemExit(
                           f"policy-approval FAILED on {PR_HEAD}: protected paths ({protected_hits[:4]}) or suppressions "
-                          f"({sorted(set(suppression_hits))[:4]}) require human approval via signed refs/notes/policy-approvals or peer review on exact HEAD"
+                          f"({sorted(set(suppression_hits))[:4]}) require signed refs/notes/policy-approvals on exact HEAD"
                       )
+                  pol_payload = verify_ssh_note(pol_proc.stdout, signers_path, "life-t3-policy-approval", PR_HEAD, tree_sha)
+                  card_id = str(pol_payload.get("card_id") or "").strip()
+                  if not card_id:
+                      raise SystemExit("policy-approval FAILED: signed policy-approval note lacks card_id")
+                  policy_status = f"linear-card:{card_id}"
 
               print(json.dumps({
                   "attestation": "verified",
