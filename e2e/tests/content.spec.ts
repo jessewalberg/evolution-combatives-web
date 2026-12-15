@@ -202,10 +202,7 @@ test.describe('Content - videos processing / publish / bulk / CSV', () => {
     const listed = await api.listVideos(title)
     expect(listed.ok).toBeTruthy()
 
-    // Drive the real Archive UI bulk action. Today the app's Archive handlers
-    // set processing_status to 'error' ("closest to archived") - there is no
-    // true 'archived' status wired into bulkUpdateVideoStatus. Assert that
-    // imperfect representation explicitly rather than inventing a different value.
+    // Drive the real Archive UI bulk action (sets is_published=false while preserving processing_status='ready').
     await page.goto('/dashboard/content/videos')
     await page.getByPlaceholder(/search videos/i).fill(title)
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 })
@@ -220,14 +217,14 @@ test.describe('Content - videos processing / publish / bulk / CSV', () => {
           const afterArchive = await api.listVideos(title)
           if (!afterArchive.ok) return null
           const result = afterArchive.body.data as {
-            data?: Array<{ id: string; processing_status: string }>
+            data?: Array<{ id: string; processing_status: string; is_published: boolean }>
           }
-          const archivedRows = result.data || []
-          return archivedRows.find((v) => v.id === video.id)?.processing_status ?? null
+          const row = (result.data || []).find((v) => v.id === video.id)
+          return row ? `${row.processing_status}:${row.is_published}` : null
         },
         { timeout: 20_000 }
       )
-      .toBe('error')
+      .toBe('ready:false')
 
     await expect(page.getByRole('button', { name: /^export$/i })).toBeVisible({
       timeout: 20_000,

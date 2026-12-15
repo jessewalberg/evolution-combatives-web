@@ -1,24 +1,15 @@
 /* global URL, Response, Buffer, fetch */
-// Built Worker + Chromium integration proof for PROD-3077, PROD-3078, PROD-3079, PROD-3080.
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
-
-const dist = resolve('dist/server'), require = createRequire(resolve('package.json'))
-const { Miniflare, convertV4MiniflareOptions } = require('miniflare'), { chromium } = require('@playwright/test')
-const { workerOptions } = require('wrangler').unstable_getMiniflareWorkerOptions(join(dist, 'wrangler.json'))
-delete workerOptions.analyticsEngineDatasets; delete workerOptions.modulesRules
+const dist = resolve('dist/server'), require = createRequire(resolve('package.json')), { Miniflare, convertV4MiniflareOptions } = require('miniflare'), { chromium } = require('@playwright/test')
+const { workerOptions } = require('wrangler').unstable_getMiniflareWorkerOptions(join(dist, 'wrangler.json')); delete workerOptions.analyticsEngineDatasets; delete workerOptions.modulesRules
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, USER = { id: uid(900), email: 'admin@standin.invalid', aud: 'authenticated', role: 'authenticated' }
 let currentRole = 'super_admin', directProgressDeletes = 0
 const disciplines = [{ id: uid(801), name: 'Combatives', sort_order: 1 }, { id: uid(802), name: 'Firearms', sort_order: 2 }]
 const categories = [{ id: uid(701), name: 'Striking', discipline_id: uid(801), sort_order: 1 }, { id: uid(702), name: 'Retention', discipline_id: uid(802), sort_order: 2 }]
-const videos = Array.from({ length: 105 }, (_, i) => ({
-    id: uid(i + 1), title: i + 1 === 103 ? 'Row 103 Legacy Drill' : `Row ${String(i + 1).padStart(3, '0')}`, description: `Clip ${i + 1}`,
-    category_id: i + 1 === 103 ? uid(702) : uid(701), cloudflare_video_id: `cf${i + 1}`, duration_seconds: 90, tier_required: i + 1 === 103 ? 'tier3' : 'tier1',
-    processing_status: i + 1 === 103 ? 'error' : i + 1 === 3 ? 'processing' : 'ready', is_published: i === 0, view_count: i + 1, sort_order: i + 1,
-    created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, 1000 - i)).toISOString(), updated_at: '2026-01-01T00:00:00.000Z',
-}))
+const videos = Array.from({ length: 105 }, (_, i) => ({ id: uid(i + 1), title: i + 1 === 103 ? 'Row 103 Legacy Drill' : `Row ${String(i + 1).padStart(3, '0')}`, description: `Clip ${i + 1}`, category_id: i + 1 === 103 ? uid(702) : uid(701), cloudflare_video_id: `cf${i + 1}`, duration_seconds: 90, tier_required: i + 1 === 103 ? 'tier3' : 'tier1', processing_status: i + 1 === 103 ? 'error' : i + 1 === 3 ? 'processing' : 'ready', is_published: i === 0, view_count: i + 1, sort_order: i + 1, created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, 1000 - i)).toISOString(), updated_at: '2026-01-01T00:00:00.000Z' }))
 let progress = [1, 2, 4, 5, 8, 9].map((n) => ({ id: uid(500 + n), user_id: uid(901), video_id: uid(n), progress_percentage: 80, completed: false }))
 const failDeleteIds = new Set([uid(4), uid(8)])
 const matchExpr = (v, e) => e.startsWith('eq.') ? String(v) === e.slice(3) : e.startsWith('in.(') ? e.slice(4, -1).split(',').map((s) => s.replace(/^"|"$/g, '')).includes(String(v))
