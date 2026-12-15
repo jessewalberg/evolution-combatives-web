@@ -2,8 +2,9 @@ import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
  * Shared screenshot options for the visual suite.
- * Keep Playwright's default pixel threshold; only disable animations and
- * mask known non-deterministic regions.
+ * Pixel colour threshold (0.05) is configured on the visual projects in
+ * playwright.config.ts (PROD-2858); this helper disables animations and
+ * masks known non-deterministic regions.
  */
 export async function expectVisualScreenshot(
   page: Page,

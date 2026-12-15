@@ -789,7 +789,7 @@ function UserProfilePage() {
 
             {/* Navigation Tabs */}
             <div className="border-b border-neutral-700">
-                <nav className="-mb-px flex flex-wrap sm:flex-nowrap gap-2 sm:gap-4 lg:gap-8 px-1">
+                <nav className="-mb-px flex flex-wrap xl:flex-nowrap gap-2 sm:gap-3 xl:gap-8 px-1">
                     {[
                         { id: 'overview', label: 'Overview', icon: EyeIcon },
                         { id: 'subscription', label: 'Subscription', icon: CreditCardIcon },
@@ -802,7 +802,7 @@ function UserProfilePage() {
                         <button
                             key={tab.id}
                             onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                            className={`flex items-center gap-2 py-3 px-3 sm:px-2 lg:px-1 border-b-2 font-medium text-sm transition-colors ${activeTab === tab.id
+                            className={`flex items-center gap-2 py-3 px-3 sm:px-2 xl:px-1 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${activeTab === tab.id
                                 ? 'border-blue-500 text-blue-400'
                                 : 'border-transparent text-neutral-400 hover:text-neutral-300 hover:border-neutral-300'
                                 }`}

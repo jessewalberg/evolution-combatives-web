@@ -1007,6 +1007,8 @@ function QAManagementPage() {
                                                 variant="ghost"
                                                 size="sm"
                                                 onClick={() => navigate({ to: `/qa/${question.id}` as never })}
+                                                aria-label="View question"
+                                                title="View question"
                                             >
                                                 <EyeIcon className="h-4 w-4" />
                                             </Button>
@@ -1015,6 +1017,8 @@ function QAManagementPage() {
                                                     variant="ghost"
                                                     size="sm"
                                                     onClick={() => handleAnswerQuestion(question)}
+                                                    aria-label="Answer question"
+                                                    title="Answer question"
                                                 >
                                                     <PencilIcon className="h-4 w-4" />
                                                 </Button>

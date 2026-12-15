@@ -506,7 +506,10 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
             const roleConfig = ADMIN_ROLES.find(r => r.value === role)
             return (
-                <Badge variant={(roleConfig?.color || 'secondary') as 'info' | 'warning' | 'success' | 'error' | 'secondary'}>
+                <Badge
+                    variant={(roleConfig?.color || 'secondary') as 'info' | 'warning' | 'success' | 'error' | 'secondary'}
+                    className="shrink-0 whitespace-nowrap"
+                >
                     <ShieldCheckIcon className="h-3 w-3 mr-1" />
                     {roleConfig?.label || role}
                 </Badge>
@@ -750,11 +753,11 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                 </div>
 
                 {/* Table */}
-                <Card className="overflow-x-auto overflow-y-visible">
+                <Card padding="none" className="overflow-x-auto overflow-y-visible">
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead className="w-12">
+                                <TableHead className="w-10 px-2.5">
                                     <input
                                         type="checkbox"
                                         checked={selectedUsers.size === paginatedUsers.length && paginatedUsers.length > 0}
@@ -763,7 +766,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     />
                                 </TableHead>
                                 <TableHead
-                                    className="cursor-pointer group hover:bg-neutral-800/50 transition-colors"
+                                    className="px-2.5 cursor-pointer group hover:bg-neutral-800/50 transition-colors"
                                     onClick={() => handleSort('firstName')}
                                 >
                                     <div className="flex items-center gap-2">
@@ -772,7 +775,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </div>
                                 </TableHead>
                                 <TableHead
-                                    className="cursor-pointer group hover:bg-neutral-800/50 transition-colors"
+                                    className="px-2.5 cursor-pointer group hover:bg-neutral-800/50 transition-colors"
                                     onClick={() => handleSort('subscriptionTier')}
                                 >
                                     <div className="flex items-center gap-2">
@@ -781,7 +784,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </div>
                                 </TableHead>
                                 <TableHead
-                                    className="cursor-pointer group hover:bg-neutral-800/50 transition-colors"
+                                    className="px-2.5 cursor-pointer group hover:bg-neutral-800/50 transition-colors"
                                     onClick={() => handleSort('status')}
                                 >
                                     <div className="flex items-center gap-2">
@@ -790,7 +793,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </div>
                                 </TableHead>
                                 <TableHead
-                                    className="cursor-pointer group hover:bg-neutral-800/50 transition-colors"
+                                    className="px-2.5 cursor-pointer group hover:bg-neutral-800/50 transition-colors"
                                     onClick={() => handleSort('joinDate')}
                                 >
                                     <div className="flex items-center gap-2">
@@ -799,7 +802,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </div>
                                 </TableHead>
                                 <TableHead
-                                    className="cursor-pointer group hover:bg-neutral-800/50 transition-colors"
+                                    className="px-2.5 cursor-pointer group hover:bg-neutral-800/50 transition-colors"
                                     onClick={() => handleSort('lastActive')}
                                 >
                                     <div className="flex items-center gap-2">
@@ -807,13 +810,13 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                         {renderSortIcon('lastActive')}
                                     </div>
                                 </TableHead>
-                                <TableHead className="w-40">Actions</TableHead>
+                                <TableHead className="px-2.5 whitespace-nowrap">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {paginatedUsers.map((user) => (
                                 <TableRow key={user.id}>
-                                    <TableCell>
+                                    <TableCell className="px-2.5">
                                         <input
                                             type="checkbox"
                                             checked={selectedUsers.has(user.id)}
@@ -821,8 +824,8 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                             className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"
                                         />
                                     </TableCell>
-                                    <TableCell>
-                                        <div className="flex items-center gap-3">
+                                    <TableCell className="px-2.5 max-w-[290px] 2xl:max-w-[340px]">
+                                        <div className="flex items-center gap-2.5">
                                             <Avatar
                                                 src={user.avatarUrl}
                                                 alt={`${user.firstName} ${user.lastName}`}
@@ -848,7 +851,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                             </div>
                                         </div>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell className="px-2.5">
                                         <div className="space-y-1">
                                             {renderTierBadge(user.subscriptionTier)}
                                             {user.subscriptionExpiresAt && (
@@ -858,10 +861,10 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                             )}
                                         </div>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell className="px-2.5">
                                         {renderStatusBadge(user.status)}
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell className="px-2.5">
                                         <div className="text-sm">
                                             <div className="text-neutral-0">{formatDate(user.joinDate)}</div>
                                             <div className="text-neutral-500 text-xs">
@@ -869,7 +872,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                             </div>
                                         </div>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell className="px-2.5">
                                         <div className="space-y-1">
                                             <div className="text-sm text-neutral-0">
                                                 {formatRelativeTime(user.lastActive)}
@@ -877,14 +880,15 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                             {renderActivityStatus(user.activityStatus)}
                                         </div>
                                     </TableCell>
-                                    <TableCell>
-                                        <div className="flex items-center gap-2 min-w-fit">
+                                    <TableCell className="px-2.5 whitespace-nowrap">
+                                        <div className="flex items-center gap-1.5 min-w-fit">
                                             {onViewProfile && (
                                                 <Button
                                                     variant="outline"
                                                     size="sm"
                                                     onClick={() => onViewProfile(user)}
                                                     className="h-8 w-8 p-0 border-neutral-400 bg-neutral-800 hover:border-white hover:bg-neutral-700 text-white hover:text-white"
+                                                    aria-label="View profile"
                                                     title="View profile"
                                                 >
                                                     <EyeIcon className="h-4 w-4" />
@@ -896,6 +900,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                                     size="sm"
                                                     onClick={() => onEditSubscription(user)}
                                                     className="h-8 w-8 p-0 border-neutral-400 bg-neutral-800 hover:border-white hover:bg-neutral-700 text-white hover:text-white"
+                                                    aria-label="Edit subscription"
                                                     title="Edit subscription"
                                                 >
                                                     <PencilIcon className="h-4 w-4" />
@@ -907,6 +912,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                                     size="sm"
                                                     onClick={() => onSendMessage(user)}
                                                     className="h-8 w-8 p-0 border-neutral-400 bg-neutral-800 hover:border-white hover:bg-neutral-700 text-white hover:text-white"
+                                                    aria-label="Send message"
                                                     title="Send message"
                                                 >
                                                     <EnvelopeIcon className="h-4 w-4" />
