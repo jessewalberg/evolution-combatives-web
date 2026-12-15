@@ -7,6 +7,7 @@
  */
 
 import { useState } from 'react'
+import { reportAnswerError, useSaveAnswer } from './index'
 import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -228,6 +229,24 @@ function QuestionDetailPage() {
         enabled: showTemplates && !!user && !!profile?.admin_role
     })
 
+    const saveAnswer = useSaveAnswer()
+    const notify = useMutation({
+        retry: false,
+        mutationFn: async (body: {
+            questionId: string, answerId: string, userId: string, sendEmail: boolean, sendPush: boolean
+        }) => {
+            const { data, error } = await supabase.functions.invoke('send-answer-notification', { body })
+            if (error || data?.error || data?.success !== true) throw new Error('Notification failed')
+        },
+        onError: (_, body) => {
+            toast.warning('Answer saved, but member notification failed.', {
+                duration: Infinity,
+                action: { label: 'Retry notification', onClick: () => notify.mutate(body) }
+            })
+        },
+        onSuccess: () => { toast.success('Answer saved and notification sent') }
+    })
+
     // Submit answer mutation
     const submitAnswerMutation = useMutation({
         mutationFn: async ({
@@ -242,35 +261,7 @@ function QuestionDetailPage() {
             // Calculate response time
             const responseTime = Math.round((new Date().getTime() - startTime.getTime()) / 60000)
 
-            // Insert answer
-            const { data: answerData, error: answerError } = await supabase
-                .from('answers')
-                .insert({
-                    question_id: questionId,
-                    content,
-                    admin_id: user!.id,
-                    is_official: true
-                } as never)
-                .select()
-                .single()
-
-            if (answerError) throw answerError
-
-            const answer = answerData as unknown as { id: string }
-
-            // Update question status
-            const { error: questionError } = await supabase
-                .from('questions')
-                .update({
-                    status: 'answered',
-                    answered: true,
-                    updated_at: new Date().toISOString()
-                } as never)
-                .eq('id', questionId)
-                .select('id')
-                .single()
-
-            if (questionError) throw questionError
+            const answerId = await saveAnswer(questionId, user!.id, content, true)
 
             // Track response metrics
             if (canViewMetrics) {
@@ -305,32 +296,19 @@ function QuestionDetailPage() {
                 }
             }
 
-            // Send notifications
-            if (notificationSettings.email || notificationSettings.push) {
-                await supabase.functions.invoke('send-answer-notification', {
-                    body: {
-                        questionId,
-                        answerId: answer.id,
-                        userId: questionQuery.data?.user_id,
-                        sendEmail: notificationSettings.email,
-                        sendPush: notificationSettings.push
-                    }
-                })
+            return {
+                questionId, answerId, userId: questionQuery.data!.user_id,
+                sendEmail: notificationSettings.email, sendPush: notificationSettings.push
             }
-
-            return answer
         },
-        onSuccess: () => {
+        onSuccess: (delivery) => {
             queryClient.invalidateQueries({ queryKey: [...queryKeys.all, 'qa'] })
             setAnswerContent('')
             setSelectedTemplate(null)
-            toast.success('Answer posted successfully')
+            if (delivery.sendEmail || delivery.sendPush) notify.mutate(delivery)
+            else toast.success('Answer posted successfully')
         },
-        onError: (error: Error) => {
-            toast.error('Failed to post answer', {
-                description: error.message
-            })
-        },
+        onError: reportAnswerError,
         onSettled: () => {
             setIsSubmitting(false)
         }
