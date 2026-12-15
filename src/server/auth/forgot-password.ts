@@ -3,6 +3,7 @@ import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 
 const schema = z.object({ email: z.string().trim().min(1).email().transform((v) => v.toLowerCase()) })
+const MIN_FORGOT_PASSWORD_WINDOW_MS = 350
 const UNIFORM_OK = { success: true, message: 'If an admin account exists with that email, password reset instructions have been sent.' } as const
 const isLoopback = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
 
@@ -43,6 +44,7 @@ export async function POST({ request }: { request: Request }) {
         return json({ success: false, error: 'Internal server error', message: 'An unexpected error occurred. Please try again.' }, { status: 500 })
     }
 
+    const startedAt = performance.now()
     const email = parsed.data.email
     try {
         const admin = createAdminClient()
@@ -56,13 +58,17 @@ export async function POST({ request }: { request: Request }) {
 
         if (profileError) {
             console.warn('Password reset profile lookup failed')
-            return json(UNIFORM_OK)
+        } else {
+            const adminProfile = profiles?.find((r) => typeof r.email === 'string' && r.email.toLowerCase() === email && Boolean(r.admin_role))
+            if (adminProfile) {
+                const { error: resetError } = await admin.auth.resetPasswordForEmail(adminProfile.email, { redirectTo: `${origin}/reset-password` })
+                if (resetError && process.env.NODE_ENV === 'development') console.warn('Password reset email dispatch refused by Supabase Auth')
+            }
         }
-        const adminProfile = profiles?.find((r) => typeof r.email === 'string' && r.email.toLowerCase() === email && Boolean(r.admin_role))
-        if (adminProfile) {
-            const { error: resetError } = await admin.auth.resetPasswordForEmail(adminProfile.email, { redirectTo: `${origin}/reset-password` })
-            if (resetError && process.env.NODE_ENV === 'development') console.warn('Password reset email dispatch refused by Supabase Auth')
-        }
+
+        const elapsed = performance.now() - startedAt
+        const remaining = Math.max(0, MIN_FORGOT_PASSWORD_WINDOW_MS - elapsed)
+        if (remaining > 0) await new Promise(resolve => setTimeout(resolve, Math.ceil(remaining)))
         return json(UNIFORM_OK)
     } catch (error) {
         console.error('Forgot password API error:', error)
