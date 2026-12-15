@@ -198,8 +198,7 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
             const variant = item.isCurrent || isLast ? 'current' : 'link'
 
             return (
-                <React.Fragment key={`${item.label}-${index}`}>
-                <li className="flex min-w-0">
+                <li className="contents" key={`${item.label}-${index}`}>
                     {item.href ? (
                         <Link
                             href={item.href}
@@ -246,21 +245,19 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                             </span>
                         </span>
                     )}
-                </li>
 
                     {/* Separator */}
                     {!isLast && (
-                        <li aria-hidden="true" className="flex-shrink-0">
+                        <span aria-hidden="true" className="flex-shrink-0">
                             {separator || <BreadcrumbSeparator />}
-                        </li>
+                        </span>
                     )}
-                </React.Fragment>
+                </li>
             )
         }
 
         const renderCollapsedIndicator = () => (
-            <React.Fragment key="collapsed">
-                <li className="flex min-w-0">
+            <li className="contents" key="collapsed">
                 <button
                     onClick={handleCollapsedClick}
                     className={cn(breadcrumbItemVariants({ variant: 'collapsed' }))}
@@ -272,11 +269,10 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                         {collapsedItems.length} more items
                     </span>
                 </button>
-                </li>
-                <li aria-hidden="true" className="flex-shrink-0">
+                <span aria-hidden="true" className="flex-shrink-0">
                     {separator || <BreadcrumbSeparator />}
-                </li>
-            </React.Fragment>
+                </span>
+            </li>
         )
 
         if (items.length === 0) {
