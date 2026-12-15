@@ -1,9 +1,12 @@
-import { createCheckoutSession, getOrCreateCustomer } from '@/src/lib/stripe'
+import { createCheckoutSession, getOrCreateCustomer, getStripe } from '@/src/lib/stripe'
 import { readRequiredStripePriceId, STRIPE_PRICE_ENV } from '@/src/lib/stripe-price-config'
 import { validateMobileAppAuth } from '@/src/lib/mobile-auth'
+import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
 import { recordStripeCustomer } from '@/src/server/stripe-customer'
+import { resolveMobileBillingUrl } from './billing-urls'
+import type Stripe from 'stripe'
 import { z } from 'zod'
 
 // Request validation schema
@@ -48,10 +51,10 @@ export async function POST({ request }: { request: Request }) {
     try {
         const requestBody = await request.json()
         const validatedData = CreateCheckoutSchema.parse(requestBody)
-        const { tier, successUrl, cancelUrl, upgradeFromTier } = validatedData
+        const { tier, successUrl, cancelUrl, upgradeFromTier, stripeSubscriptionId } = validatedData
 
         // Fixed text only: the tiers are what the app sent in the body (README.md, "The app's own log lines").
-        console.log('💳 [Mobile Subscription API] Processing checkout request');
+        console.log('💳 [Mobile Subscription API] Processing checkout request')
 
         // Validate tier hierarchy for upgrades
         if (upgradeFromTier) {
@@ -71,11 +74,6 @@ export async function POST({ request }: { request: Request }) {
             }
         }
 
-        // Get or create Stripe customer
-        const customer = await getOrCreateCustomer(user.email!, user.id)
-
-        console.log('👤 [Mobile Subscription API] Stripe customer ready');
-
         const priceEnvName = tier === 'tier1' || tier === 'tier2' || tier === 'tier3'
             ? STRIPE_PRICE_ENV[tier]
             : null
@@ -86,7 +84,78 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
+        const resolvedCheckoutSuccessUrl = resolveMobileBillingUrl(successUrl, (origin, parsedMobile) => {
+            const isUpgrade = Boolean(upgradeFromTier) || parsedMobile?.searchParams.get('upgrade') === 'true'
+            return `${origin}/subscription-success?tier=${encodeURIComponent(tier)}&session_id={CHECKOUT_SESSION_ID}${isUpgrade ? '&upgrade=true' : ''}`
+        })
+        const resolvedPortalSuccessUrl = resolveMobileBillingUrl(successUrl, (origin, parsedMobile) => {
+            const isUpgrade = Boolean(upgradeFromTier) || parsedMobile?.searchParams.get('upgrade') === 'true'
+            return `${origin}/subscription-success?tier=${encodeURIComponent(tier)}${isUpgrade ? '&upgrade=true' : ''}`
+        })?.replace(/([?&])session_id=\{CHECKOUT_SESSION_ID\}(&?)/, (_, lead: string, trail: string) => (trail ? lead : ''))
+        const resolvedCancelUrl = resolveMobileBillingUrl(cancelUrl, (origin) => `${origin}/subscription-cancel`)
+        if (!resolvedCheckoutSuccessUrl || !resolvedPortalSuccessUrl || !resolvedCancelUrl) {
+            return json({ success: false, error: 'Invalid redirect URL' }, { status: 400 })
+        }
+
+        const { data: existingSubscriptions, error: subError } = await createAdminClient()
+            .from('subscriptions').select('stripe_subscription_id, stripe_customer_id, tier, status')
+            .eq('user_id', user.id).eq('platform', 'stripe').in('status', ['active', 'trialing'])
+        if (subError) throw subError
+
+        const activeSub = (existingSubscriptions ?? []).find(
+            (row) => typeof row.stripe_subscription_id === 'string' && row.stripe_subscription_id.length > 0,
+        )
+        if (stripeSubscriptionId && (!activeSub || activeSub.stripe_subscription_id !== stripeSubscriptionId)) {
+            return json({ success: false, error: 'Subscription does not belong to authenticated user' }, { status: 403 })
+        }
+
         const priceId = readRequiredStripePriceId(priceEnvName)
+
+        if (activeSub?.stripe_subscription_id) {
+            if (activeSub.tier === tier) {
+                return json({ success: false, error: 'Already subscribed to this tier' }, { status: 400 })
+            }
+            const stripeSub = await getStripe().subscriptions.retrieve(activeSub.stripe_subscription_id)
+            const stripeCustomerId = typeof stripeSub.customer === 'string' ? stripeSub.customer : stripeSub.customer?.id
+            if (!stripeCustomerId) throw new Error('Active Stripe subscription missing customer')
+            if (
+                (activeSub.stripe_customer_id && activeSub.stripe_customer_id !== stripeCustomerId) ||
+                (stripeSub.metadata?.userId && stripeSub.metadata.userId !== user.id)
+            ) {
+                return json({ success: false, error: 'Subscription does not belong to authenticated user' }, { status: 403 })
+            }
+
+            const singleItem = stripeSub.items?.data?.length === 1 ? stripeSub.items.data[0] : undefined
+            const afterCompletion: Stripe.BillingPortal.SessionCreateParams.FlowData.AfterCompletion = {
+                type: 'redirect', redirect: { return_url: resolvedPortalSuccessUrl },
+            }
+            const flowData: Stripe.BillingPortal.SessionCreateParams.FlowData = singleItem?.id
+                ? {
+                    type: 'subscription_update_confirm',
+                    subscription_update_confirm: {
+                        subscription: activeSub.stripe_subscription_id,
+                        items: [{ id: singleItem.id, price: priceId, quantity: singleItem.quantity ?? 1 }],
+                    },
+                    after_completion: afterCompletion,
+                }
+                : {
+                    type: 'subscription_update',
+                    subscription_update: { subscription: activeSub.stripe_subscription_id },
+                    after_completion: afterCompletion,
+                }
+
+            const portalSession = await getStripe().billingPortal.sessions.create({
+                customer: stripeCustomerId, return_url: resolvedCancelUrl, flow_data: flowData,
+            })
+            console.log('✅ [Mobile Subscription API] Billing portal upgrade session created')
+            return json({ success: true, data: { sessionId: portalSession.id, url: portalSession.url, tier, mode: 'portal_update' } })
+        }
+
+        // Get or create Stripe customer
+        const customer = await getOrCreateCustomer(user.email!, user.id)
+
+        console.log('👤 [Mobile Subscription API] Stripe customer ready')
+
         await recordStripeCustomer(customer.id, user.id)
 
         // Create Stripe checkout session
@@ -95,8 +164,8 @@ export async function POST({ request }: { request: Request }) {
             priceId,
             userId: user.id,
             tier: tier,
-            successUrl: successUrl || `evolutioncombatives://subscription/success?tier=${tier}`,
-            cancelUrl: cancelUrl || `evolutioncombatives://subscription/cancel`,
+            successUrl: resolvedCheckoutSuccessUrl,
+            cancelUrl: resolvedCancelUrl,
         })
 
         // Fixed text only: never the session's id or URL (it opens that member's checkout), nor the tier sent.
