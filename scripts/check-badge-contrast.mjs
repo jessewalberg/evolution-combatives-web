@@ -165,6 +165,19 @@ async function check(browser, theme) {
         await audit(page, label + ' ' + path, processing ? 5 : 2)
     }
     await page.evaluate(html => { document.body.innerHTML = html }, examples(theme))
+    // Non-badge text utilities must still beat the unlayered `color: inherit` rule in app.css.
+    const preserved = await page.evaluate(() => {
+        const host = document.createElement('div')
+        host.style.color = 'rgb(1, 2, 3)'
+        host.innerHTML = ['p', 'span', 'div'].map(tag => `<${tag} class="text-muted-foreground">x</${tag}>`).join('')
+            + '<i style="color: rgb(var(--muted-foreground))">x</i>'
+        document.body.append(host)
+        const [expected, ...colors] = [host.lastChild, ...host.children].map(el => getComputedStyle(el).color)
+        host.remove()
+        return { expected, colors: colors.slice(0, 3) }
+    })
+    assert.notEqual(preserved.expected, 'rgb(1, 2, 3)', label + ' probe')
+    assert.deepEqual(preserved.colors, Array(3).fill(preserved.expected), label + ' non-badge .text-muted-foreground')
     const wrapperCount = wrappers.reduce((count, [, , values]) => count + values.length, 0)
     await audit(page, label + ' matrix', 2 * (variants.length * appearances.length + wrapperCount))
     for (const badge of await page.locator('[data-case]').all()) {

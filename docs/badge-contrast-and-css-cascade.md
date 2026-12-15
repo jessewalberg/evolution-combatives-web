@@ -13,6 +13,16 @@ Exempting `[data-slot="badge"]` and its descendants from that unlayered
 keeping non-badge typography and dark-mode visual baselines untouched across the
 rest of the application.
 
+The exemption is `:is(p, span, div):not(:where([data-slot="badge"], [data-slot="badge"] *))`.
+`:not()` takes the specificity of its most specific argument, so a bare
+`[data-slot="badge"] *` would raise the rule from `(0,0,1)` to `(0,1,0)`. It
+would then tie `.text-muted-foreground` and win by coming later, turning every
+non-badge paragraph, span and div to `inherit`. Wrapping the arguments in
+`:where()` makes them cost nothing, so the rule stays at `(0,0,1)`, identical to
+`p, span, div`, and below the `(0,1,0)` text utilities.
+`scripts/check-badge-contrast.mjs` asserts that non-badge `.text-muted-foreground`
+elements keep the muted colour.
+
 Pair the destructive red with white. Keep dark info and success fills, deepen
 warning and light success, and use dark ink across the gold gradient. Soft and
 outline badges need their own palettes without solid fills or hover colors.
