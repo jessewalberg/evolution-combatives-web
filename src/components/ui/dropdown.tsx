@@ -355,23 +355,29 @@ export interface UserActionsDropdownProps {
 
 const UserActionsDropdown = React.forwardRef<HTMLDivElement, UserActionsDropdownProps>(
     ({ user, onViewProfile, onEditProfile, onChangePassword, onLogout, className }, ref) => {
+        const trimmedName = user.name.trim()
+        const triggerLabel = trimmedName ? `Account menu for ${trimmedName}` : 'Account menu'
+
         return (
             <div ref={ref}>
                 <DropdownMenu>
-                    <DropdownMenuTrigger className={className}>
+                    <DropdownMenuTrigger className={className} aria-label={triggerLabel}>
                         <div className="flex items-center gap-2">
                             {user.avatar ? (
-                                <div className="relative w-8 h-8 rounded-full overflow-hidden">
+                                <div className="relative w-8 h-8 rounded-full overflow-hidden" aria-hidden="true">
                                     <Image
                                         src={user.avatar}
-                                        alt={user.name}
+                                        alt=""
                                         fill
                                         className="object-cover"
                                         sizes="32px"
                                     />
                                 </div>
                             ) : (
-                                <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
+                                <div
+                                    className="w-8 h-8 rounded-full bg-primary flex items-center justify-center"
+                                    aria-hidden="true"
+                                >
                                     <span className="text-sm font-medium text-primary-foreground">
                                         {user.name.charAt(0).toUpperCase()}
                                     </span>

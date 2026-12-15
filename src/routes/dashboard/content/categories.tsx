@@ -95,22 +95,120 @@ function LoadingSpinner({ size = 'default' }: { size?: 'sm' | 'default' | 'lg' }
 function EmptyState({
     title,
     description,
-    action
+    action,
+    headingLevel = 'h2',
 }: {
     title: string
     description: string
     action?: { label: string; onClick: () => void }
+    headingLevel?: 'h2' | 'h3'
 }) {
+    const Heading = headingLevel
+
     return (
         <div className="text-center py-12">
             <FolderIcon className="mx-auto h-12 w-12 text-neutral-400" />
-            <h3 className="mt-4 text-lg font-medium text-neutral-0">{title}</h3>
+            <Heading className="mt-4 text-lg font-medium text-neutral-0">{title}</Heading>
             <p className="mt-2 text-sm text-neutral-400 max-w-md mx-auto">{description}</p>
             {action && (
                 <Button onClick={action.onClick} className="mt-4">
                     {action.label}
                 </Button>
             )}
+        </div>
+    )
+}
+
+function CategoriesPageHeader({ children }: { children?: React.ReactNode }) {
+    return (
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <h1 className="text-2xl font-bold text-neutral-0">Categories</h1>
+                <p className="text-neutral-400">
+                    Manage training categories within disciplines
+                </p>
+            </div>
+            {children}
+        </div>
+    )
+}
+
+function CategorySummaryCards({
+    totalCategories,
+    activeCategories,
+    totalVideos,
+    avgCompletionRate,
+}: {
+    totalCategories: number
+    activeCategories: number
+    totalVideos: number
+    avgCompletionRate: number
+}) {
+    return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+            <Card padding="none" className="min-w-0">
+                <CardContent className="p-5 sm:p-6">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <div className="shrink-0 p-3 bg-primary-500/10 rounded-lg">
+                            <FolderIcon className="h-6 w-6 text-primary-400" />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-2xl font-bold text-neutral-0">
+                                {totalCategories}
+                            </p>
+                            <p className="text-sm text-neutral-400 break-words">Total Categories</p>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card padding="none" className="min-w-0">
+                <CardContent className="p-5 sm:p-6">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <div className="shrink-0 p-3 bg-success-500/10 rounded-lg">
+                            <UserGroupIcon className="h-6 w-6 text-success-400" />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-2xl font-bold text-neutral-0">
+                                {activeCategories}
+                            </p>
+                            <p className="text-sm text-neutral-400 break-words">Active Categories</p>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card padding="none" className="min-w-0">
+                <CardContent className="p-5 sm:p-6">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <div className="shrink-0 p-3 bg-warning-500/10 rounded-lg">
+                            <VideoCameraIcon className="h-6 w-6 text-warning-400" />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-2xl font-bold text-neutral-0">
+                                {totalVideos}
+                            </p>
+                            <p className="text-sm text-neutral-400 break-words">Total Videos</p>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card padding="none" className="min-w-0">
+                <CardContent className="p-5 sm:p-6">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <div className="shrink-0 p-3 bg-info-500/10 rounded-lg">
+                            <DocumentDuplicateIcon className="h-6 w-6 text-info-400" />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-2xl font-bold text-neutral-0">
+                                {avgCompletionRate}%
+                            </p>
+                            <p className="text-sm text-neutral-400 break-words">Avg Completion</p>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
     )
 }
@@ -455,8 +553,11 @@ function CategoriesPage() {
     // Loading state
     if (categoriesQuery.isLoading || disciplinesQuery.isLoading) {
         return (
-            <div className="flex items-center justify-center min-h-96">
-                <LoadingSpinner size="lg" />
+            <div className="space-y-6">
+                <CategoriesPageHeader />
+                <div className="flex items-center justify-center min-h-96">
+                    <LoadingSpinner size="lg" />
+                </div>
             </div>
         )
     }
@@ -464,30 +565,28 @@ function CategoriesPage() {
     // Error state
     if (categoriesQuery.error || disciplinesQuery.error) {
         return (
-            <EmptyState
-                title="Failed to load categories"
-                description="There was an error loading the categories. Please try again."
-                action={{
-                    label: 'Retry',
-                    onClick: () => {
-                        categoriesQuery.refetch()
-                        disciplinesQuery.refetch()
-                    }
-                }}
-            />
+            <div className="space-y-6">
+                <CategoriesPageHeader />
+                <EmptyState
+                    headingLevel="h2"
+                    title="Failed to load categories"
+                    description="There was an error loading the categories. Please try again."
+                    action={{
+                        label: 'Retry',
+                        onClick: () => {
+                            categoriesQuery.refetch()
+                            disciplinesQuery.refetch()
+                        }
+                    }}
+                />
+            </div>
         )
     }
 
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold text-neutral-0">Categories</h1>
-                    <p className="text-neutral-400">
-                        Manage training categories within disciplines
-                    </p>
-                </div>
+            <CategoriesPageHeader>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                     <select
                         aria-label="Filter by discipline"
@@ -509,79 +608,20 @@ function CategoriesPage() {
                         </Button>
                     )}
                 </div>
-            </div>
+            </CategoriesPageHeader>
 
             {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <Card>
-                    <CardContent className="p-6">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-primary-500/10 rounded-lg">
-                                <FolderIcon className="h-6 w-6 text-primary-400" />
-                            </div>
-                            <div>
-                                <p className="text-2xl font-bold text-neutral-0">
-                                    {totalCategories}
-                                </p>
-                                <p className="text-sm text-neutral-400">Total Categories</p>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="p-6">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-success-500/10 rounded-lg">
-                                <UserGroupIcon className="h-6 w-6 text-success-400" />
-                            </div>
-                            <div>
-                                <p className="text-2xl font-bold text-neutral-0">
-                                    {activeCategories}
-                                </p>
-                                <p className="text-sm text-neutral-400">Active Categories</p>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="p-6">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-warning-500/10 rounded-lg">
-                                <VideoCameraIcon className="h-6 w-6 text-warning-400" />
-                            </div>
-                            <div>
-                                <p className="text-2xl font-bold text-neutral-0">
-                                    {totalVideos}
-                                </p>
-                                <p className="text-sm text-neutral-400">Total Videos</p>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="p-6">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-info-500/10 rounded-lg">
-                                <DocumentDuplicateIcon className="h-6 w-6 text-info-400" />
-                            </div>
-                            <div>
-                                <p className="text-2xl font-bold text-neutral-0">
-                                    {avgCompletionRate}%
-                                </p>
-                                <p className="text-sm text-neutral-400">Avg Completion</p>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+            <CategorySummaryCards
+                totalCategories={totalCategories}
+                activeCategories={activeCategories}
+                totalVideos={totalVideos}
+                avgCompletionRate={avgCompletionRate}
+            />
 
             {/* Categories Table */}
             <Card>
                 <CardHeader>
-                    <CardTitle className="flex items-center justify-between">
+                    <CardTitle level="h2" className="flex items-center justify-between">
                         Categories Management
                         {filteredCategories.length > 0 && (
                             <Badge variant="secondary">{filteredCategories.length} categories</Badge>
@@ -591,6 +631,7 @@ function CategoriesPage() {
                 <CardContent className="p-0">
                     {filteredCategories.length === 0 ? (
                         <EmptyState
+                            headingLevel="h3"
                             title="No categories found"
                             description={
                                 selectedDiscipline === 'all'

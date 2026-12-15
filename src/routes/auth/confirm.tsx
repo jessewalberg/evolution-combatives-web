@@ -242,7 +242,7 @@ function AuthConfirmPage() {
                     </div>
 
                     {/* Status Message */}
-                    <h3 className={`text-lg font-semibold mb-4 ${verificationState.status === 'success' ? 'text-green-500' :
+                    <h2 className={`text-lg font-semibold mb-4 ${verificationState.status === 'success' ? 'text-green-500' :
                         verificationState.status === 'already_verified' ? 'text-primary' :
                             verificationState.status === 'error' ? 'text-destructive' :
                                 'text-foreground'
@@ -251,7 +251,7 @@ function AuthConfirmPage() {
                             verificationState.status === 'success' ? 'Email Verified!' :
                                 verificationState.status === 'already_verified' ? 'Already Verified' :
                                     'Verification Failed'}
-                    </h3>
+                    </h2>
 
                     <p className="text-muted-foreground mb-6">
                         {verificationState.message}
