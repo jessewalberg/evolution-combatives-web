@@ -1,3 +1,4 @@
+import { isVideoUuid } from '@/src/server/content/videos'
 import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
 import { contentQueries } from '@/src/services/content'
@@ -12,9 +13,9 @@ export async function GET({ params }: { request: Request; params: { id: string }
     try {
         const videoId = params.id
 
-        if (!videoId) {
+        if (!isVideoUuid(videoId)) {
             return json(
-                { success: false, error: 'Video ID is required' },
+                { success: false, error: 'Invalid video ID' },
                 { status: 400 }
             )
         }
