@@ -6,7 +6,7 @@
  * @author Evolution Combatives
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -125,6 +125,36 @@ interface BulkAction {
     requiresConfirmation?: boolean
 }
 
+class StatusUpdateError extends Error {}
+
+export function reportAnswerError(error: Error) {
+    toast.error(error instanceof StatusUpdateError ? error.message : 'Failed to post answer')
+}
+
+// Keep the confirmed insert across automatic and manual status retries in this editor.
+export function useSaveAnswer() {
+    const pending = useRef(new Map<string, string>())
+    const supabase = createClientComponentClient()
+    return async (questionId: string, adminId: string, content: string, isOfficial: boolean) => {
+        const row = { question_id: questionId, admin_id: adminId, content, is_official: isOfficial }
+        const key = JSON.stringify(row)
+        let answerId = pending.current.get(key)
+        if (!answerId) {
+            const { data, error } = await supabase.from('answers').insert(row as never).select('id').single()
+            if (error) throw error
+            answerId = (data as unknown as { id: string }).id
+            pending.current.set(key, answerId)
+        }
+
+        const { error } = await supabase.from('questions')
+            .update({ status: 'answered', answered: true, updated_at: new Date().toISOString() } as never)
+            .eq('id', questionId).select('id').single()
+        if (error) throw new StatusUpdateError('Answer saved. Retry the same reply to update the question status.')
+        pending.current.delete(key)
+        return answerId
+    }
+}
+
 function QAManagementPage() {
     const navigate = useNavigate()
     const { user, profile, hasPermission, isLoading: authLoading } = useAuth()
@@ -146,7 +176,7 @@ function QAManagementPage() {
     const [selectedQuestions, setSelectedQuestions] = useState<Set<string>>(new Set())
     const [showFilters, setShowFilters] = useState(false)
     const [bulkActionLoading, setBulkActionLoading] = useState(false)
-    const [answerModalOpen, setAnswerModalOpen] = useState(false)
+    const saveAnswer = useSaveAnswer()
     const [selectedQuestion, setSelectedQuestion] = useState<QuestionWithRelations | null>(null)
     const [newAnswer, setNewAnswer] = useState('')
 
@@ -224,9 +254,11 @@ function QAManagementPage() {
     })
 
     // Fetch questions with relations
+    const { search, userTier, hasAnswers, ...serverFilters } = filters
+    const allPages = !!search || userTier.length > 0 || hasAnswers !== 'all'
     const questionsQuery = useQuery({
-        queryKey: [...queryKeys.all, 'qa', 'list', filters],
-        queryFn: async (): Promise<QuestionWithRelations[]> => {
+        queryKey: [...queryKeys.all, 'qa', 'list', serverFilters, allPages],
+        queryFn: async ({ signal }): Promise<QuestionWithRelations[]> => {
             let query = supabase
                 .from('questions')
                 .select(`
@@ -284,27 +316,26 @@ function QAManagementPage() {
 
             // Apply sorting
             query = query.order(filters.sortBy, { ascending: filters.sortOrder === 'asc' })
-
-            const { data, error } = await query.limit(100)
-
-            if (error) throw error
-
-            // Process and filter data
-            let questions = ((data || []) as unknown as QuestionWithRelations[]).map(question => ({
-                ...question,
-                user: question.user ? {
-                    ...question.user
-                } : undefined
-            }))
-
+                .order('id').abortSignal(signal)
+            const rows: QuestionWithRelations[] = []
+            const pageSize = 100
+            for (;;) {
+                const { data, error } = await query.range(rows.length, rows.length + pageSize - 1)
+                if (error) throw error
+                rows.push(...(data as unknown as QuestionWithRelations[]))
+                if (!allPages || data.length < pageSize) return rows
+            }
+        },
+        select: (questions) => {
             // Apply client-side filters
             if (filters.search) {
                 const searchLower = filters.search.toLowerCase()
                 questions = questions.filter(q =>
-                    q.title.toLowerCase().includes(searchLower) ||
-                    q.content.toLowerCase().includes(searchLower) ||
+                    q.title?.toLowerCase().includes(searchLower) ||
+                    q.content?.toLowerCase().includes(searchLower) ||
                     q.user?.full_name?.toLowerCase().includes(searchLower) ||
-                    q.user?.email.toLowerCase().includes(searchLower)
+                    q.user?.email?.toLowerCase().includes(searchLower) ||
+                    q.answers?.some(a => a.content?.toLowerCase().includes(searchLower))
                 )
             }
 
@@ -326,55 +357,25 @@ function QAManagementPage() {
         enabled: !!user && !!profile?.admin_role
     })
 
+    const closeAnswer = () => {
+        setNewAnswer('')
+        setSelectedQuestion(null)
+    }
+
     // Answer question mutation
     const answerQuestionMutation = useMutation({
-        mutationFn: async ({ questionId, content, isOfficial }: {
+        mutationFn: ({ questionId, content, isOfficial }: {
             questionId: string
             content: string
             isOfficial: boolean
-        }) => {
-            const { data, error } = await supabase
-                .from('answers')
-                .insert({
-                    question_id: questionId,
-                    content,
-                    admin_id: user!.id,
-                    is_official: isOfficial
-                } as never)
-                .select()
-                .single()
-
-            if (error) throw error
-
-            // Update question status to answered
-            const { error: questionError } = await supabase
-                .from('questions')
-                .update({
-                    status: 'answered',
-                    answered: true,
-                    updated_at: new Date().toISOString()
-                } as never)
-                .eq('id', questionId)
-                .select('id')
-                .single()
-
-            if (questionError) throw questionError
-
-            return data
-        },
+        }) => saveAnswer(questionId, user!.id, content, isOfficial),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: [...queryKeys.all, 'qa', 'list'] })
             queryClient.invalidateQueries({ queryKey: [...queryKeys.all, 'qa', 'stats'] })
-            setAnswerModalOpen(false)
-            setNewAnswer('')
-            setSelectedQuestion(null)
+            closeAnswer()
             toast.success('Answer posted successfully')
         },
-        onError: (error: Error) => {
-            toast.error('Failed to post answer', {
-                description: error.message
-            })
-        }
+        onError: reportAnswerError
     })
 
     // Update question status mutation
@@ -407,6 +408,7 @@ function QAManagementPage() {
     })
 
     const questions = questionsQuery.data || []
+    const visibleSelected = questions.filter(q => selectedQuestions.has(q.id)).map(q => q.id)
     const stats = qaStatsQuery.data
 
     // Filter options
@@ -474,19 +476,19 @@ function QAManagementPage() {
 
     // Handle bulk action
     const handleBulkAction = async (action: BulkAction) => {
-        if (selectedQuestions.size === 0) {
+        if (visibleSelected.length === 0) {
             toast.error('Please select questions first')
             return
         }
 
         if (action.requiresConfirmation) {
-            const confirmed = confirm(`Are you sure you want to ${action.label.toLowerCase()} ${selectedQuestions.size} question(s)?`)
+            const confirmed = confirm(`Are you sure you want to ${action.label.toLowerCase()} ${visibleSelected.length} question(s)?`)
             if (!confirmed) return
         }
 
         setBulkActionLoading(true)
         try {
-            action.action(Array.from(selectedQuestions))
+            action.action(visibleSelected)
         } finally {
             setBulkActionLoading(false)
         }
@@ -509,12 +511,6 @@ function QAManagementPage() {
         } else {
             setSelectedQuestions(new Set())
         }
-    }
-
-    // Handle answer question
-    const handleAnswerQuestion = (question: QuestionWithRelations) => {
-        setSelectedQuestion(question)
-        setAnswerModalOpen(true)
     }
 
     const handleSubmitAnswer = () => {
@@ -809,11 +805,11 @@ function QAManagementPage() {
             </Card>
 
             {/* Bulk Actions */}
-            {selectedQuestions.size > 0 && (
+            {visibleSelected.length > 0 && (
                 <Card className="p-4">
                     <div className="flex items-center justify-between">
                         <span className="text-sm text-neutral-400">
-                            {selectedQuestions.size} question(s) selected
+                            {visibleSelected.length} question(s) selected
                         </span>
                         <div className="flex items-center gap-2">
                             {bulkActions.map(action => (
@@ -853,7 +849,7 @@ function QAManagementPage() {
                                 <TableHead className="w-12">
                                     <input
                                         type="checkbox"
-                                        checked={selectedQuestions.size === questions.length && questions.length > 0}
+                                        checked={questions.length > 0 && questions.every(q => selectedQuestions.has(q.id))}
                                         onChange={(e) => handleSelectAll(e.target.checked)}
                                         className="rounded border-neutral-600"
                                     />
@@ -1016,7 +1012,7 @@ function QAManagementPage() {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
-                                                    onClick={() => handleAnswerQuestion(question)}
+                                                    onClick={() => setSelectedQuestion(question)}
                                                     aria-label="Answer question"
                                                     title="Answer question"
                                                 >
@@ -1033,7 +1029,7 @@ function QAManagementPage() {
             </Card>
 
             {/* Answer Modal */}
-            {answerModalOpen && selectedQuestion && (
+            {selectedQuestion && (
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
                     <Card className="w-full max-w-2xl m-4 max-h-[80vh] overflow-y-auto">
                         <div className="p-6">
@@ -1042,7 +1038,9 @@ function QAManagementPage() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => setAnswerModalOpen(false)}
+                                    aria-label="Close answer"
+                                    onClick={closeAnswer}
+                                    disabled={answerQuestionMutation.isPending}
                                 >
                                     <XMarkIcon className="h-4 w-4" />
                                 </Button>
@@ -1059,6 +1057,7 @@ function QAManagementPage() {
                                         Your Answer
                                     </label>
                                     <textarea
+                                        disabled={answerQuestionMutation.isPending}
                                         value={newAnswer}
                                         onChange={(e) => setNewAnswer(e.target.value)}
                                         placeholder="Provide a detailed answer to help the user..."
@@ -1070,7 +1069,8 @@ function QAManagementPage() {
                                 <div className="flex items-center justify-end gap-3">
                                     <Button
                                         variant="outline"
-                                        onClick={() => setAnswerModalOpen(false)}
+                                        onClick={closeAnswer}
+                                        disabled={answerQuestionMutation.isPending}
                                     >
                                         Cancel
                                     </Button>
