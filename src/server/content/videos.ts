@@ -28,15 +28,16 @@ async function librarySummary(unfilteredTotal?: number) {
 }
 
 export async function GET({ request }: { request: Request }) {
-    const { searchParams } = new URL(request.url)
-    for (const key of ['categoryId', 'disciplineId']) {
-        if (!searchParams.getAll(key).every(isVideoUuid)) {
-            return json({ success: false, error: 'Invalid video filter ID' }, { status: 400 })
-        }
-    }
     const authResult = await validateApiAuthWithSession('content.read')
     if ('error' in authResult) {
         return authResult.error
+    }
+
+    const { searchParams } = new URL(request.url)
+    for (const key of ['categoryId', 'disciplineId', 'instructorId']) {
+        if (!searchParams.getAll(key).every(isVideoUuid)) {
+            return json({ success: false, error: 'Invalid video filter ID' }, { status: 400 })
+        }
     }
 
     try {

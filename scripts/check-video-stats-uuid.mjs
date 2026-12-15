@@ -1,5 +1,5 @@
 /* global URL, Response, Buffer, fetch */
-// PROD-3101. Exercise the built Worker and the real table against local Supabase responses.
+// PROD-3101, PROD-3140. Exercise the built Worker and the real table against local Supabase responses.
 import assert from 'node:assert/strict'
 import { randomInt } from 'node:crypto'
 import { readdirSync } from 'node:fs'
@@ -20,17 +20,23 @@ const videos = Array.from({ length: 25 }, (_, i) => ({
     is_published: i < 18, processing_status: i < 18 ? 'ready' : i < 22 ? 'processing' : 'error',
     view_count: 120, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
 }))
-let calls = 0
+let adminRole = 'super_admin'
+let dataCalls = 0
 let writes = 0
 function standin(url, method, headers) {
-    calls++
     const { pathname, searchParams: params } = new URL(url)
     if (pathname === '/auth/v1/user') return Response.json(user)
     if (pathname === '/rest/v1/profiles') {
-        const profile = { ...user, admin_role: 'super_admin', last_login_at: new Date().toISOString() }
+        const profile = { ...user, admin_role: adminRole, last_login_at: new Date().toISOString() }
         return Response.json(headers.accept?.includes('vnd.pgrst.object') ? profile : [profile])
     }
+    // User and profile lookups are expected before validation. Count everything else.
+    dataCalls++
     if (pathname !== '/rest/v1/videos') return Response.json([])
+    if (method === 'GET' && params.has('id')) {
+        const row = videos.find(video => params.get('id') === `eq.${video.id}`)
+        return row ? Response.json(row) : Response.json({ code: 'PGRST116' }, { status: 406 })
+    }
     const rows = videos.filter(row => ['is_published', 'processing_status'].every(key =>
         !params.has(key) || params.get(key) === `eq.${row[key]}`))
     if (method === 'PATCH') {
@@ -64,29 +70,47 @@ try {
     const session = { access_token: 'standin-access', refresh_token: 'standin-refresh', user,
         token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600 }
     const name = 'sb-supabase-auth-token', value = 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url')
-    const csrf = await fetch(origin + '/api/csrf-token', { headers: { cookie: `${name}=${value}` } })
-    const cookie = `${name}=${value}; ${csrf.headers.get('set-cookie').split(';')[0]}`
+    const csrf = await fetch(origin + '/api/csrf-token')
+    const csrfCookie = csrf.headers.get('set-cookie').split(';')[0]
+    const cookie = `${name}=${value}; ${csrfCookie}`
     const { csrfToken } = await csrf.json()
-    const post = body => fetch(origin + '/api/admin/content', {
-        method: 'POST', headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    const get = (suffix, sessionCookie = cookie) => fetch(origin + '/api/content/videos' + suffix, {
+        headers: { cookie: sessionCookie },
     })
-    const before = calls
-    for (const input of [
-        'categoryId=not-a-uuid', 'disciplineId=bad', 'categoryId=', `categoryId=${id(1)}&categoryId=bad`,
+    const post = (body, sessionCookie = cookie) => fetch(origin + '/api/admin/content', {
+        method: 'POST', headers: { cookie: sessionCookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+    })
+    const malformed = [
+        '?categoryId=not-a-uuid', '?disciplineId=bad', '?instructorId=bad', '?categoryId=',
+        `?categoryId=${id(1)}&categoryId=bad`, '/not-a-uuid',
         { action: 'deleteVideo', videoId: 'bad' }, { action: 'getVideoAnalytics', videoId: [id(1)] },
         { action: 'updateVideo', videoId: id(1) + 'a' }, { action: 'bulkDeleteVideos', videoIds: [id(1), null] },
         { action: 'bulkUpdateVideoStatus', videoIds: [id(1), 'bad'], updates: { is_published: true } },
+    ]
+    for (const [role, sessionCookie, expected] of [
+        [null, csrfCookie, 401], [null, cookie, 403], ['support_admin', cookie, 403], ['super_admin', cookie, 400],
     ]) {
-        const res = typeof input === 'string' ? await fetch(origin + '/api/content/videos?' + input, { headers: { cookie } }) : await post(input)
-        assert.equal(res.status, 400, JSON.stringify(input))
-        assert.equal((await res.json()).success, false)
-        assert.equal(calls, before, 'malformed request reached Supabase')
+        adminRole = role
+        for (const input of malformed) {
+            const res = typeof input === 'string' ? await get(input, sessionCookie) : await post(input, sessionCookie)
+            assert.equal(res.status, expected, `${role ?? 'no admin role'}: ${JSON.stringify(input)}`)
+            assert.equal((await res.json()).success, false)
+            assert.equal(dataCalls, 0, 'malformed request reached a data endpoint beyond auth/profile')
+        }
     }
+    const detail = await get('/' + id(1))
+    assert.equal(detail.status, 200)
+    assert.equal((await detail.json()).data.id, id(1))
+    assert.equal((await get('/' + id(99))).status, 404)
+    assert.equal(dataCalls, 2)
+    console.log('PASS auth 401/403 before UUID 400, no video queries on rejection, valid detail 200/404')
+
     const mixed = await post({ action: 'bulkUpdateVideoStatus', videoIds: [id(1), id(2), id(19)], updates: { is_published: true } })
     assert.equal(mixed.status, 207)
     assert.deepEqual((await mixed.json()).data.failedIds, [id(19)])
     assert.equal(writes, 1)
-    console.log('PASS malformed IDs return JSON 400 before Supabase, one readiness-guarded batch write')
+    console.log('PASS one readiness-guarded batch write')
 
     browser = await chromium.launch()
     const page = await browser.newPage()
