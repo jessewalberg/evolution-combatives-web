@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Identify closed-PR and >24h ephemeral preview stages
+      - name: Audit closed-PR and >24h expired ephemeral preview stage candidates
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -34,24 +34,61 @@ jobs:
           import os
           import re
           import subprocess
+          import sys
 
           repo = os.environ["GITHUB_REPOSITORY"]
           max_hours = int(os.environ.get("MAX_AGE_HOURS", "24"))
+          if max_hours <= 0:
+              raise SystemExit(f"invalid MAX_AGE_HOURS={max_hours}")
           stage_re = re.compile(r"^(?:pr-[1-9][0-9]{0,5}(?:-[a-z0-9]+)?|e2e-[a-z0-9-]+|sec-[a-z0-9-]+-[ab])$")
           now = datetime.datetime.now(datetime.timezone.utc)
+          max_age = datetime.timedelta(hours=max_hours)
+
+          def parse_iso(stamp: str) -> datetime.datetime:
+              cleaned = stamp.strip()
+              if cleaned.endswith("Z"):
+                  cleaned = cleaned[:-1] + "+00:00"
+              dt = datetime.datetime.fromisoformat(cleaned)
+              return dt.astimezone(datetime.timezone.utc) if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+
           proc = subprocess.run(
-              ["gh", "api", f"repos/{repo}/pulls?state=closed&per_page=30"],
+              ["gh", "api", f"repos/{repo}/pulls?state=all&per_page=50"],
               text=True, capture_output=True, check=False,
           )
+          if proc.returncode != 0:
+              sys.stderr.write(f"gh api failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()}\n")
+              raise SystemExit(1)
+
+          pulls = json.loads(proc.stdout)
+          if not isinstance(pulls, list):
+              raise SystemExit("unexpected pulls payload from GitHub API")
+
           closed_stages = []
-          if proc.returncode == 0:
-              for pr in json.loads(proc.stdout) or []:
-                  num = pr.get("number")
-                  stage = f"pr-{num}"
-                  if num and stage_re.fullmatch(stage):
-                      closed_stages.append(stage)
+          expired_open_stages = []
+          active_within_ttl_stages = []
+          for pr in pulls:
+              num = pr.get("number")
+              state = str(pr.get("state") or "").lower()
+              updated_raw = str(pr.get("updated_at") or pr.get("created_at") or "")
+              if not num or not updated_raw:
+                  continue
+              stage = f"pr-{num}"
+              if not stage_re.fullmatch(stage):
+                  continue
+              age = now - parse_iso(updated_raw)
+              age_hours = round(age.total_seconds() / 3600.0, 2)
+              if state == "closed":
+                  closed_stages.append({"age_hours": age_hours, "reason": "pr_closed", "stage": stage})
+              elif age >= max_age:
+                  expired_open_stages.append({"age_hours": age_hours, "reason": f"ttl_exceeded_{max_hours}h", "stage": stage})
+              else:
+                  active_within_ttl_stages.append({"age_hours": age_hours, "stage": stage})
+
           print(json.dumps({
-              "candidate_closed_stages": closed_stages[:10],
+              "active_within_ttl_count": len(active_within_ttl_stages),
+              "closed_teardown_candidates": closed_stages[:15],
+              "expired_ttl_candidates": expired_open_stages[:15],
+              "inspected_prs": len(pulls),
               "max_age_hours": max_hours,
               "ok": True,
               "swept_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),

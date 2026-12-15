@@ -63,6 +63,27 @@ jobs:
               "oxlint-disable", "eslint-disable", "biome-ignore",
               "@ts-ignore", "@ts-expect-error", "# noqa", "# type: ignore",
           )
+          SCANNER_SELF_PATHS = frozenset({
+              "life_t3/authority_policy.json",
+              "life_t3/anti_slop.py",
+              "life_t3/gate.py",
+              "life_t3/github_merge.py",
+              "life_t3/specs/primitives_spec.py",
+              ".github/workflows/final-boss-check.yml",
+              "tools/portfolio-primitives/workflows/final-boss-check.yml",
+              "tools/portfolio-primitives/scripts/lib/primitives.ts",
+              "tools/portfolio-primitives/scripts/primitives.spec.ts",
+              "tools/portfolio-primitives/scripts/check-lint-suppressions.ts",
+              "tools/portfolio-primitives/scripts-mjs/lib/primitives.mjs",
+              "tools/portfolio-primitives/scripts-mjs/primitives.spec.mjs",
+              "tools/portfolio-primitives/scripts-mjs/check-lint-suppressions.mjs",
+              "scripts/lib/primitives.mjs",
+              "scripts/primitives.spec.mjs",
+              "scripts/check-lint-suppressions.mjs",
+              "stack/scripts/lib/primitives.mjs",
+              "stack/scripts/primitives.spec.mjs",
+              "stack/scripts/check-lint-suppressions.mjs",
+          })
           DOCS_ONLY = re.compile(r"^(?:docs/|README\.md$|CHANGELOG\.md$|map/model/)")
           REPO = os.environ["GITHUB_REPOSITORY"]
           ALLOWLIST = ["jessewalberg", "jmuller3140"] if REPO.lower() == "vibecheckers/monorepo" else ["jessewalberg"]
@@ -98,6 +119,21 @@ jobs:
                   raise SystemExit(f"commit/tree binding mismatch in {expected_ns} note")
               return payload
 
+          def verify_role_verdicts(roles: dict) -> None:
+              if not isinstance(roles, dict):
+                  raise SystemExit("verify-attestation FAILED: attestation payload missing roles dictionary")
+              impl = roles.get("implementer") or {}
+              impl_prov = str(impl.get("provider") or "")
+              rev = roles.get("code_reviewer")
+              if not isinstance(rev, dict) or rev.get("verdict") != "approve" or not str(rev.get("evidence_ref") or "").strip():
+                  raise SystemExit("verify-attestation FAILED: missing passing code_reviewer ('approve') and evidence_ref")
+              ver = roles.get("runtime_verifier")
+              if not isinstance(ver, dict) or ver.get("verdict") != "pass" or not str(ver.get("evidence_ref") or "").strip():
+                  raise SystemExit("verify-attestation FAILED: missing passing runtime_verifier ('pass') and evidence_ref")
+              if impl_prov not in ("", "local"):
+                  if rev.get("provider") == impl_prov or ver.get("provider") == impl_prov:
+                      raise SystemExit("verify-attestation FAILED: reviewer/verifier provider must differ from implementer")
+
           tree_sha = git("rev-parse", f"{PR_HEAD}^{{tree}}").stdout.strip()
           merge_base = git("merge-base", "refs/remotes/trusted/base", PR_HEAD).stdout.strip()
 
@@ -115,8 +151,9 @@ jobs:
               att_payload = verify_ssh_note(att_proc.stdout, signers_path, "life-t3-attestation", PR_HEAD, tree_sha)
               if att_payload.get("diff_guard") != "pass" or att_payload.get("verification") != "pass":
                   raise SystemExit("verify-attestation FAILED: receipt does not record passing diff_guard and verification")
+              verify_role_verdicts(att_payload.get("roles"))
 
-              changed = [p.strip() for p in git("diff", "--name-only", f"{merge_base}..{PR_HEAD}").stdout.splitlines() if p.strip()]
+              changed = [p.strip() for p in git("diff", "--no-renames", "--name-only", f"{merge_base}..{PR_HEAD}").stdout.splitlines() if p.strip()]
               req_mode = "docs" if (changed and all(DOCS_ONLY.search(p) and p != "docs/hard-rules.md" for p in changed)) else "full"
               if req_mode == "full" and att_payload.get("mode") != "full":
                   raise SystemExit("verify-attestation FAILED: diff requires 'full' mode but receipt recorded 'docs'")
@@ -125,7 +162,7 @@ jobs:
                   p for p in changed
                   if any(p == pref or p.startswith(pref) or (pref.endswith("/") and f"/{pref}" in p) for pref in PROTECTED_PREFIXES)
               ]
-              diff_u0 = git("diff", "--unified=0", "--no-color", f"{merge_base}..{PR_HEAD}").stdout
+              diff_u0 = git("diff", "--no-renames", "--unified=0", "--no-color", f"{merge_base}..{PR_HEAD}").stdout
               cur_file = ""
               suppression_hits = []
               for line in diff_u0.splitlines():
@@ -133,7 +170,7 @@ jobs:
                       t = line[4:].strip()
                       cur_file = "" if t == "/dev/null" else t.removeprefix("b/")
                   elif line.startswith("+") and not line.startswith("+++") and cur_file:
-                      if cur_file.endswith(("authority_policy.json", "anti_slop.py", "gate.py", "github_merge.py", "check-lint-suppressions.ts", "check-lint-suppressions.mjs", "final-boss-check.yml", "primitives.ts", "primitives.mjs", "primitives.spec.ts", "primitives.spec.mjs")):
+                      if cur_file in SCANNER_SELF_PATHS or cur_file.endswith(".gen.ts") or cur_file.startswith("convex/_generated/"):
                           continue
                       if any(w in line[1:] for w in SUPPRESSION_WORDS):
                           suppression_hits.append(cur_file)
@@ -163,22 +200,21 @@ jobs:
                       pol_proc = git("notes", "--ref=refs/notes/policy-approvals", "show", PR_HEAD, check=False)
                       if pol_proc.returncode == 0 and pol_proc.stdout.strip():
                           pol_payload = verify_ssh_note(pol_proc.stdout, signers_path, "life-t3-policy-approval", PR_HEAD, tree_sha)
+                          card_id = str(pol_payload.get("card_id") or "").strip()
+                          if not card_id:
+                              raise SystemExit("policy-approval FAILED: signed policy-approval note lacks card_id")
                           approved = True
-                          policy_status = f"linear-card:{pol_payload.get('card_id', 'verified')}"
-
-                  if not approved and bootstrap_mode:
-                      approved = True
-                      policy_status = "bootstrap-install-gated-by-linear-card"
+                          policy_status = f"linear-card:{card_id}"
 
                   if not approved:
                       raise SystemExit(
                           f"policy-approval FAILED on {PR_HEAD}: protected paths ({protected_hits[:4]}) or suppressions "
-                          f"({sorted(set(suppression_hits))[:4]}) require human approval on exact HEAD"
+                          f"({sorted(set(suppression_hits))[:4]}) require human approval via signed refs/notes/policy-approvals or peer review on exact HEAD"
                       )
 
               print(json.dumps({
                   "attestation": "verified",
-                  "bootstrap_mode": bootstrap_mode,
+                  "bootstrap_signer_pin": bootstrap_mode,
                   "commit_sha": PR_HEAD,
                   "mode": req_mode,
                   "needs_policy_approval": needs_policy,

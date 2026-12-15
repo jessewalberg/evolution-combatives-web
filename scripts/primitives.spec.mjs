@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import {
@@ -14,6 +15,7 @@ import {
 	verifyDisposableSqliteMigrations,
 	verifyPostgresSqlTexts,
 } from "./lib/primitives.mjs";
+import { allocateIsolatedPort, runMeasuredSmokeProbe } from "./run-e2e-measured.mjs";
 
 describe("portfolio verification primitives (100% covered)", () => {
 	let sandbox = "";
@@ -26,7 +28,7 @@ describe("portfolio verification primitives (100% covered)", () => {
 		rmSync(sandbox, { force: true, recursive: true });
 	});
 
-	test("classifyVerifyMode and changedFilesSinceBase cover git and non-git paths", () => {
+	test("classifyVerifyMode and changedFilesSinceBase cover git, non-git, and --no-renames paths", () => {
 		assert.equal(classifyVerifyMode([]), "full");
 		assert.equal(classifyVerifyMode(["docs/guide.md", "README.md"]), "docs");
 		assert.equal(classifyVerifyMode(["docs/guide.md", "src/index.ts"]), "full");
@@ -35,18 +37,24 @@ describe("portfolio verification primitives (100% covered)", () => {
 		spawnSync("git", ["init", "-b", "main", sandbox]);
 		spawnSync("git", ["-C", sandbox, "config", "user.email", "t@local"]);
 		spawnSync("git", ["-C", sandbox, "config", "user.name", "T"]);
-		writeFileSync(join(sandbox, "a.ts"), "export const a = 1;\n");
+		mkdirSync(join(sandbox, ".githooks"), { recursive: true });
+		mkdirSync(join(sandbox, "docs"), { recursive: true });
+		writeFileSync(join(sandbox, ".githooks", "pre-push"), "#!/usr/bin/env bash\nexit 0\n");
 		spawnSync("git", ["-C", sandbox, "add", "-A"]);
 		spawnSync("git", ["-C", sandbox, "commit", "-m", "c1"]);
 		spawnSync("git", ["-C", sandbox, "checkout", "-b", "feat"]);
-		writeFileSync(join(sandbox, "b.ts"), "export const b = 2;\n");
-		spawnSync("git", ["-C", sandbox, "add", "-A"]);
+		spawnSync("git", ["-C", sandbox, "mv", ".githooks/pre-push", "docs/pre-push.md"]);
 		spawnSync("git", ["-C", sandbox, "commit", "-m", "c2"]);
-		assert.deepEqual(changedFilesSinceBase(sandbox, "main", "HEAD"), ["b.ts"]);
+		const changed = changedFilesSinceBase(sandbox, "main", "HEAD");
+		assert.deepEqual(changed, [".githooks/pre-push", "docs/pre-push.md"]);
+		assert.equal(classifyVerifyMode(changed), "full");
 	});
 
-	test("checkRepoSuppressions and scanSourceForSuppressions cover self-skip, nested dirs, and ratchet", () => {
+	test("checkRepoSuppressions and scanSourceForSuppressions enforce exact self-skip and skip generated files", () => {
 		assert.deepEqual(scanSourceForSuppressions("scripts/lib/primitives.mjs", "// @ts-ignore"), []);
+		assert.deepEqual(scanSourceForSuppressions("src/routeTree.gen.ts", "/* eslint-disable */"), []);
+		assert.equal(scanSourceForSuppressions("src/primitives.mjs", "// @ts-ignore").length, 1);
+		assert.equal(scanSourceForSuppressions("app/navigate.ts", "// eslint-disable-next-line").length, 1);
 		mkdirSync(join(sandbox, "node_modules", "pkg"), { recursive: true });
 		writeFileSync(join(sandbox, "node_modules", "pkg", "ignored.ts"), "// @ts-ignore\n");
 		mkdirSync(join(sandbox, "src", "nested"), { recursive: true });
@@ -116,5 +124,56 @@ describe("portfolio verification primitives (100% covered)", () => {
 		rmSync(join(wfRoot, "WF-02-missing-files"), { recursive: true });
 		writeFileSync(join(wf3, "WF-03.spec.mjs"), "// SAFETY: @workflow:WF-03\nexport const s = 1;\n");
 		assert.deepEqual(validateE2EWorkflows(sandbox).errors, []);
+	});
+
+	test("runMeasuredSmokeProbe rejects HTTP >=400 and missing/mismatched commit headers and passes on valid 200", async () => {
+		const port = await allocateIsolatedPort(sandbox);
+		assert.equal(port >= 1024, true);
+
+		const localRes = await runMeasuredSmokeProbe({ outDir: join(sandbox, "local-out") });
+		assert.equal(localRes.ok, true);
+
+		let mode = "500";
+		const srv = createServer((_req, res) => {
+			if (mode === "500") {
+				res.writeHead(500, { "content-type": "text/plain" });
+				res.end("boom");
+				return;
+			}
+			if (mode === "no-header") {
+				res.writeHead(200, { "cache-control": "no-transform" });
+				res.end("ok");
+				return;
+			}
+			res.writeHead(200, { "cache-control": "no-transform", "x-commit-sha": "sha-good" });
+			res.end("ok");
+		});
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+		const addr = srv.address();
+		const url = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/`;
+		try {
+			await assert.rejects(() => runMeasuredSmokeProbe({ outDir: join(sandbox, "err-500"), targetUrl: url }));
+			const rep500 = JSON.parse(readFileSync(join(sandbox, "err-500", "report.json"), "utf8"));
+			assert.equal(rep500.ok, false);
+
+			mode = "no-header";
+			await assert.rejects(() =>
+				runMeasuredSmokeProbe({ expectedCommit: "sha-good", outDir: join(sandbox, "err-missing"), targetUrl: url }),
+			);
+
+			mode = "good";
+			await assert.rejects(() =>
+				runMeasuredSmokeProbe({ expectedCommit: "sha-other", outDir: join(sandbox, "err-mismatch"), targetUrl: url }),
+			);
+
+			const okProbe = await runMeasuredSmokeProbe({
+				expectedCommit: "sha-good",
+				outDir: join(sandbox, "ok-200"),
+				targetUrl: url,
+			});
+			assert.equal(okProbe.ok, true);
+		} finally {
+			await new Promise((resolve) => srv.close(resolve));
+		}
 	});
 });

@@ -34,7 +34,7 @@
     "e2e:measured": "bun scripts/run-e2e-measured.mjs",
     "test:scripts": "bun test --coverage scripts/primitives.spec.mjs",
     "verify:gates": "bun run lint:anti-slop && bun run check:suppressions && bun run check:agent-docs && bun run check:e2e-workflows && bun run verify:persistence && bun run check:authz-swarm && bun run test:scripts && bun run lint",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
