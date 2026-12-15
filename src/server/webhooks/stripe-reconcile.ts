@@ -219,7 +219,6 @@ async function ownedSubscriptions(
 ): Promise<{ subscriptions: StripeSubscriptionLike[]; searchComplete: boolean }> {
     const eventCustomerId = customerIdOf(retrieved)
     const listedCustomers = new Set<string>()
-    const listedIds = new Set<string>()
     const combined = new Map<string, StripeSubscriptionLike>()
 
     const accepts = (customerId: string, sub: StripeSubscriptionLike): boolean => {
@@ -233,7 +232,6 @@ async function ownedSubscriptions(
         listedCustomers.add(customerId)
         for (const sub of subs) {
             if (!sub.id) continue
-            listedIds.add(sub.id)
             if (accepts(customerId, sub)) combined.set(sub.id, sub)
         }
     }
@@ -251,7 +249,6 @@ async function ownedSubscriptions(
             searchComplete = false
             continue
         }
-        sawOwnerSubscription = true
         const searchedCustomer = customerIdOf(sub)
         if (!sub.id || !searchedCustomer) {
             searchComplete = false
@@ -260,10 +257,18 @@ async function ownedSubscriptions(
         if (!listedCustomers.has(searchedCustomer)) {
             await listCustomer(searchedCustomer)
         }
-        if (!listedIds.has(sub.id)) searchComplete = false
+        const listed = combined.get(sub.id)
+        if (!listed || customerIdOf(listed) !== searchedCustomer || metadataUserId(listed) !== owner) {
+            searchComplete = false
+            continue
+        }
+        sawOwnerSubscription = true
     }
 
-    return { subscriptions: [...combined.values()], searchComplete: searchComplete && sawOwnerSubscription }
+    const subscriptions = [...combined.values()]
+    // A metadata search cannot find subscriptions owned solely through stripe_customers.
+    const onlyCustomerLinked = subscriptions.length > 0 && subscriptions.every((sub) => metadataUserId(sub) === null)
+    return { subscriptions, searchComplete: searchComplete && (sawOwnerSubscription || onlyCustomerLinked) }
 }
 
 function mapApplyResult(result: string): ReconcileOutcome {
