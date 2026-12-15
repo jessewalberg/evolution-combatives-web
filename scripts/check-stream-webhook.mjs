@@ -1,8 +1,11 @@
-/* global Request, Response, URL, ReadableStream, TextEncoder */
-// Call the real route and Supabase client. Only the vendor transport and SQL dialect are local substitutes.
+/* global Headers, Request, Response, URL, ReadableStream, TextEncoder, Buffer, fetch */
+// Call the real route, built Worker, and Supabase client. Only the vendor transport and SQL dialect are local substitutes.
 import assert from 'node:assert/strict'
-import { createHmac, randomUUID } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { join, resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
 
 const db = new Database(':memory:')
@@ -43,9 +46,10 @@ db.run('insert into videos(id,cloudflare_video_id,is_published) values(?,?,1)', 
 db.run("insert into profiles(id,admin_role) values(?, 'content_admin'), (?, null)", [admin, randomUUID()])
 const row = table => db.query(`select * from ${table} order by rowid desc limit 1`).get()
 const count = table => db.query(`select count(*) as n from ${table}`).get().n
-let calls = 0
-let bypassDedupeLookup = false
-globalThis.fetch = async (input, init) => {
+const nativeFetch = globalThis.fetch
+let calls = 0, seq = 0, bypassDedupeLookup = false, failNextNotificationsPost = false
+const videoPatchCounts = new Map()
+const mockFetch = async (input, init) => {
     calls++
     const request = new Request(input, init)
     const url = new URL(request.url)
@@ -71,29 +75,42 @@ globalThis.fetch = async (input, init) => {
         const values = filters.map(([, value]) => value.slice(3))
         if (request.method === 'PATCH') {
             const patch = await request.json()
+            const uidParam = url.searchParams.get('cloudflare_video_id')?.slice(3)
+            if (uidParam) videoPatchCounts.set(uidParam, (videoPatchCounts.get(uidParam) ?? 0) + 1)
             db.run(`update videos set ${Object.keys(patch).map(k => k + '=?')} where ${where}`, [...Object.values(patch), ...values])
         }
         const rows = db.query(`select ${fields} from videos where ${where}`).all(...values)
         return Response.json(request.headers.get('accept')?.includes('pgrst.object') ? rows[0] : rows)
     }
-    if (table === 'webhook_logs' && request.method === 'GET') {
-        if (bypassDedupeLookup) {
-            bypassDedupeLookup = false
-            return Response.json([])
+    if ((table === 'webhook_logs' || table === 'notifications') && request.method === 'GET') {
+        const clauses = [], values = []
+        for (const [k, v] of url.searchParams) {
+            if (v.startsWith('eq.')) {
+                const raw = v.slice(3), col = k.includes('->>') ? `json_extract(${k.split('->>')[0]}, '$.${k.split('->>')[1]}')` : k
+                clauses.push(`${col}=?`); values.push(raw === 'true' ? 1 : raw === 'false' ? 0 : raw)
+            } else if (v.startsWith('in.(') && v.endsWith(')')) {
+                const items = v.slice(4, -1).split(',').filter(Boolean)
+                clauses.push(`${k} in (${items.map(() => '?').join(',')})`); values.push(...items)
+            }
         }
-        const filters = [...url.searchParams].filter(([, value]) => value.startsWith('eq.'))
-        const where = filters.map(([key]) => key + '=?').join(' and ')
-        const values = filters.map(([, value]) => {
-            const raw = value.slice(3)
-            return raw === 'true' ? 1 : raw === 'false' ? 0 : raw
-        })
+        const where = clauses.join(' and ')
+        const order = url.searchParams.get('order') === 'created_at.desc' ? ' order by created_at desc, rowid desc' : ''
         const limit = Number(url.searchParams.get('limit') || 100)
-        const sql = `select ${fields} from webhook_logs${where ? ` where ${where}` : ''} limit ${limit}`
-        return Response.json(db.query(sql).all(...values))
+        if (table === 'webhook_logs' && bypassDedupeLookup) {
+            if (url.searchParams.has('delivery_key')) return Response.json([])
+            bypassDedupeLookup = false
+            return Response.json(db.query(`select ${fields} from webhook_logs${where ? ` where ${where}` : ''}${order} limit ${limit + 1}`).all(...values).slice(1, 1 + limit))
+        }
+        return Response.json(db.query(`select ${fields} from ${table}${where ? ` where ${where}` : ''}${order} limit ${limit}`).all(...values))
+    }
+    if (table === 'notifications' && request.method === 'POST' && failNextNotificationsPost) {
+        failNextNotificationsPost = false
+        return Response.json({ code: '53300', message: 'transient notifications failure' }, { status: 503 })
     }
     const data = await request.json()
     try {
-        for (const item of [data].flat()) {
+        for (const rawItem of [data].flat()) {
+            const item = table === 'webhook_logs' ? { id: randomUUID(), created_at: new Date(Date.now() + ++seq).toISOString(), ...rawItem } : rawItem
             const values = Object.values(item).map(v => typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'object' && v !== null ? JSON.stringify(v) : v)
             db.run(`insert into ${table} (${Object.keys(item)}) values (${values.map(() => '?')})`, values)
         }
@@ -105,6 +122,7 @@ globalThis.fetch = async (input, init) => {
     }
     return new Response(null, { status: 201 })
 }
+globalThis.fetch = mockFetch
 
 function sign(body, time = Math.floor(Date.now() / 1000)) {
     const digest = createHmac('sha256', secret).update(`${time}.${body}`).digest('hex')
@@ -120,6 +138,14 @@ async function post(payload, age = 0, signature = 'signed') {
 const ready = { uid, readyToStream: true, status: { state: 'ready' }, input: { width: 640, height: 360 }, duration: 9.8,
     playback: { hls: 'fixture.m3u8', dash: 'fixture.mpd' }, thumbnail: 'https://still.invalid/unused.jpg' }
 const error = { uid, readyToStream: false, status: { state: 'error', errReasonCode: 'ERR_NON_VIDEO', errReasonText: 'private fixture' } }
+// 0. Unconfigured CLOUDFLARE_STREAM_WEBHOOK_SECRET fails closed with 404 (not 5xx) before DB/body work
+delete process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET
+assert.equal((await post(ready)).status, 404)
+process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET = '   '
+assert.equal((await post(ready)).status, 404)
+process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET = secret
+assert.equal(calls, 0)
+
 for (const [age, sig] of [[0, ''], [0, 'time=' + Math.floor(Date.now() / 1000) + ',sig1=' + '0'.repeat(64)], [301, 'signed'], [-301, 'signed']]) assert.equal((await post(ready, age, sig)).status, 401)
 
 // 1. 256 KiB payload cap (Content-Length + chunked/unlabeled body) before HMAC/DB work
@@ -201,4 +227,114 @@ for (const race of [false, true]) {
     assert.deepEqual({ logs: count('webhook_logs'), notices: count('notifications'), sys: count('system_logs') }, countsAfterFirst)
 }
 
-console.log('PASS signed ready/error, 256 KiB cap (header+stream), replay dedupe (sequential+race), indexes, thumbnails, notices, and signature rejection')
+// 4. Built Worker + loopback stand-in Supabase server checks (PROD-3131)
+const root = resolve(import.meta.dirname, '..'), dist = join(root, 'dist/server'), entry = join(dist, 'index.js')
+assert(existsSync(entry), 'Built Worker missing at dist/server/index.js; run VITE_POSTHOG_KEY="" bun run build first')
+const listFiles = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? listFiles(join(dir, e.name)) : [join(dir, e.name)])
+const listenPrivate = async server => {
+    for (let i = 0; i < 15; i++) {
+        const port = randomInt(25000, 55000)
+        try { await new Promise((res, rej) => { server.once('error', rej); server.listen(port, '127.0.0.1', () => { server.off('error', rej); res() }) }); return port }
+        catch (err) { if (err?.code !== 'EADDRINUSE' || i === 14) throw err }
+    }
+}
+const supabaseServer = createServer((req, res) => {
+    const chunks = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', async () => {
+        const headers = new Headers(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : (v ?? '')]))
+        const init = { method: req.method, headers, ...(req.method !== 'GET' && req.method !== 'HEAD' ? { body: Buffer.concat(chunks) } : {}) }
+        const r = await mockFetch(`${base}${req.url}`, init)
+        res.writeHead(r.status, r.headers.get('content-type') ? { 'content-type': r.headers.get('content-type') } : {})
+        res.end(await r.text())
+    })
+})
+const require = createRequire(resolve(root, 'package.json'))
+const { Miniflare, convertV4MiniflareOptions } = require('miniflare')
+const { workerOptions } = require('wrangler').unstable_getMiniflareWorkerOptions(join(dist, 'wrangler.json'))
+delete workerOptions.analyticsEngineDatasets; delete workerOptions.modulesRules
+const modules = [entry, ...listFiles(dist).filter(f => /\.m?js$/.test(f) && f !== entry).sort()].map(path => ({ type: 'ESModule', path }))
+const workerLogs = []
+const startWorker = (webhookSecret, supabaseOrigin) => new Miniflare(convertV4MiniflareOptions({
+    host: '127.0.0.1', port: randomInt(25000, 55000),
+    workers: [{
+        ...workerOptions, name: 'app', modules, modulesRoot: dist,
+        bindings: { ...workerOptions.bindings, SUPABASE_URL: supabaseOrigin, SUPABASE_ANON_KEY: 'fixture', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
+            CLOUDFLARE_ACCOUNT_ID: 'fixture', CLOUDFLARE_API_TOKEN: 'fixture', CLOUDFLARE_CUSTOMER_SUBDOMAIN: 'still.invalid', CLOUDFLARE_STREAM_WEBHOOK_SECRET: webhookSecret },
+        async outboundService(request) {
+            const url = new URL(request.url)
+            if (url.host === 'api.cloudflare.com' || url.host === 'still.invalid') return mockFetch(request)
+            if (url.pathname.startsWith('/rest/v1/') || url.pathname.startsWith('/storage/v1/')) {
+                const init = { method: request.method, headers: request.headers, ...(request.method !== 'GET' && request.method !== 'HEAD' ? { body: await request.text() } : {}) }
+                return nativeFetch(`${supabaseOrigin}${url.pathname}${url.search}`, init)
+            }
+            return new Response('refused by check-stream-webhook', { status: 599 })
+        },
+    }],
+    handleRuntimeStdio(stdout, stderr) { stdout.on('data', c => workerLogs.push(String(c))); stderr.on('data', c => workerLogs.push(String(c))) },
+}))
+globalThis.fetch = async (input, init) => { const req = new Request(input, init); assert.equal(new URL(req.url).hostname, '127.0.0.1'); return nativeFetch(req) }
+
+let unconfiguredWorker, configuredWorker
+try {
+    const supabaseOrigin = `http://127.0.0.1:${await listenPrivate(supabaseServer)}`
+    unconfiguredWorker = startWorker('', supabaseOrigin)
+    assert.equal((await fetch(`${(await unconfiguredWorker.ready).origin}/api/webhooks/cloudflare`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ready),
+    })).status, 404)
+    await unconfiguredWorker.dispose(); unconfiguredWorker = undefined
+    assert(!workerLogs.join('').includes('"errorTag":"ServerError"'), 'unconfigured webhook logged ServerError')
+
+    configuredWorker = startWorker(secret, supabaseOrigin)
+    const workerOrigin = (await configuredWorker.ready).origin
+    const sendSigned = (obj, time) => {
+        const body = JSON.stringify(obj)
+        return fetch(`${workerOrigin}/api/webhooks/cloudflare`, { method: 'POST', headers: { 'content-type': 'application/json', 'Webhook-Signature': sign(body, time) }, body })
+    }
+    const noticesFor = id => db.query("select count(*) as n from notifications where json_extract(metadata, '$.video_uid')=?").get(id).n
+    const nowSec = Math.floor(Date.now() / 1000)
+
+    // Genuine progression (inprogress -> ready), re-signed ready retry (NEW time), then error + re-signed error retry
+    const uid2 = 'b'.repeat(32)
+    db.run("insert into videos(id,cloudflare_video_id,processing_status,is_published) values(?,?,'uploading',0)", [randomUUID(), uid2])
+    assert.equal((await sendSigned({ uid: uid2, readyToStream: false, status: { state: 'inprogress', pctComplete: '50' } }, nowSec - 30)).status, 200)
+    assert.equal(noticesFor(uid2), 0)
+    const ready2 = { uid: uid2, readyToStream: true, status: { state: 'ready' }, duration: 15, input: { width: 1280, height: 720 } }
+    const r1 = await sendSigned(ready2, nowSec - 20)
+    assert.equal(r1.status, 200); assert.equal((await r1.json()).updated, true); assert.equal(noticesFor(uid2), 1)
+    const patchesBeforeResigned = videoPatchCounts.get(uid2) ?? 0
+    const r2 = await sendSigned(ready2, nowSec - 5) // NEW time + fresh HMAC
+    assert.equal(r2.status, 200); assert.equal((await r2.json()).deduplicated, true)
+    assert.equal(noticesFor(uid2), 1, 're-signed ready retry must not insert duplicate notifications')
+    assert.equal(videoPatchCounts.get(uid2) ?? 0, patchesBeforeResigned)
+    const err2 = { uid: uid2, readyToStream: false, status: { state: 'error', errReasonCode: 'ERR_NON_VIDEO' } }
+    assert.equal((await sendSigned(err2, nowSec - 4)).status, 200); assert.equal(noticesFor(uid2), 2)
+    const e2 = await sendSigned(err2, nowSec - 1) // NEW time + fresh HMAC
+    assert.equal(e2.status, 200); assert.equal((await e2.json()).deduplicated, true)
+    assert.equal(noticesFor(uid2), 2, 're-signed error retry must not insert duplicate notifications')
+
+    // Transient 503 on POST /rest/v1/notifications on delivery 1 -> delivery 2 recovers once -> delivery 3 deduplicates
+    const uid3 = 'c'.repeat(32)
+    db.run("insert into videos(id,cloudflare_video_id,processing_status,is_published) values(?,?,'processing',0)", [randomUUID(), uid3])
+    const ready3 = { uid: uid3, readyToStream: true, status: { state: 'ready' }, duration: 22, input: { width: 1280, height: 720 } }
+    failNextNotificationsPost = true
+    assert.equal((await sendSigned(ready3, nowSec - 25)).status, 503)
+    assert.equal(noticesFor(uid3), 0)
+    const patchesAfterD1 = videoPatchCounts.get(uid3) ?? 0
+    assert.equal(patchesAfterD1, 1)
+    assert.equal(db.query('select success from webhook_logs where cloudflare_video_id=? order by rowid desc limit 1').get(uid3).success, 0)
+    const d2 = await sendSigned(ready3, nowSec - 10)
+    assert.equal(d2.status, 200); assert.equal((await d2.json()).updated, false)
+    assert.equal(videoPatchCounts.get(uid3) ?? 0, patchesAfterD1)
+    assert.equal(noticesFor(uid3), 1, 'retry must deliver the missing notifications row once')
+    assert.equal(db.query('select success from webhook_logs where cloudflare_video_id=? order by rowid desc limit 1').get(uid3).success, 1)
+    const d3 = await sendSigned(ready3, nowSec - 2)
+    assert.equal(d3.status, 200); assert.equal((await d3.json()).deduplicated, true)
+    assert.equal(noticesFor(uid3), 1, 'delivery 3 must not duplicate notifications')
+} finally {
+    if (unconfiguredWorker) await unconfiguredWorker.dispose()
+    if (configuredWorker) await configuredWorker.dispose()
+    await new Promise(res => supabaseServer.close(() => res()))
+}
+
+console.log('PASS signed ready/error, unconfigured 404, 256 KiB cap, exact & re-signed retry dedupe, transient 503 notification recovery, indexes, thumbnails, notices, and signature rejection')

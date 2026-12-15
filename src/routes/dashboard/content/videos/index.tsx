@@ -543,6 +543,7 @@ function VideoLibraryPage() {
                             <div className="relative">
                                 <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                 <Input
+                                    aria-label="Search videos"
                                     placeholder="Search videos..."
                                     value={filters.search}
                                     onChange={(e) => setFilters(prev => ({ ...prev, search: e.target.value }))}
@@ -551,6 +552,7 @@ function VideoLibraryPage() {
                             </div>
                             <div className="relative">
                                 <select
+                                    aria-label="Filter by category"
                                     value={filters.category[0] || ''}
                                     onChange={(e) => setFilters(prev => ({
                                         ...prev,
@@ -575,6 +577,7 @@ function VideoLibraryPage() {
                             </div>
                             <div className="relative">
                                 <select
+                                    aria-label="Filter by discipline"
                                     value={filters.discipline[0] || ''}
                                     onChange={(e) => setFilters(prev => ({
                                         ...prev,
@@ -599,6 +602,7 @@ function VideoLibraryPage() {
                             </div>
                             <div className="relative">
                                 <select
+                                    aria-label="Filter by status"
                                     value={filters.status[0] || ''}
                                     onChange={(e) => setFilters(prev => ({
                                         ...prev,
@@ -621,6 +625,7 @@ function VideoLibraryPage() {
                             </div>
                             <div className="relative">
                                 <select
+                                    aria-label="Filter by tier"
                                     value={filters.tier[0] || ''}
                                     onChange={(e) => setFilters(prev => ({
                                         ...prev,

@@ -21,45 +21,70 @@ function isValidProcessingStatus(value: unknown): value is ProcessingStatus {
     return typeof value === 'string' && VALID_PROCESSING_STATUSES.has(value)
 }
 
+async function parseJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+    try {
+        const parsed: unknown = await request.json()
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null
+    } catch {
+        return null
+    }
+}
+
 export async function POST({ request }: { request: Request }) {
     const authResult = await validateApiAuthWithSession('content.write')
     if ('error' in authResult) {
         return authResult.error
     }
 
+    const body = await parseJsonObject(request)
+    if (!body) {
+        return json(
+            { success: false, error: 'Invalid JSON body' },
+            { status: 400 }
+        )
+    }
+
+    const { cloudflareVideoId, updateData } = body
+
+    if (!cloudflareVideoId) {
+        return json(
+            { success: false, error: 'Missing cloudflareVideoId' },
+            { status: 400 }
+        )
+    }
+
+    if (typeof cloudflareVideoId !== 'string' || !isValidStreamVideoId(cloudflareVideoId)) {
+        return json(
+            { success: false, error: 'Invalid video ID format' },
+            { status: 400 }
+        )
+    }
+
+    if (!updateData || typeof updateData !== 'object' || Array.isArray(updateData)) {
+        return json(
+            { success: false, error: 'Invalid updateData' },
+            { status: 400 }
+        )
+    }
+
+    const updateRecord = updateData as Record<string, unknown>
+    if (
+        'processing_status' in updateRecord &&
+        updateRecord.processing_status !== undefined &&
+        !isValidProcessingStatus(updateRecord.processing_status)
+    ) {
+        return json(
+            {
+                success: false,
+                error: 'Invalid processing_status',
+            },
+            { status: 400 }
+        )
+    }
+
     try {
-        const { cloudflareVideoId, updateData } = await request.json()
-
-        if (!cloudflareVideoId) {
-            return json(
-                { success: false, error: 'Missing cloudflareVideoId' },
-                { status: 400 }
-            )
-        }
-
-        if (!isValidStreamVideoId(cloudflareVideoId)) {
-            return json(
-                { success: false, error: 'Invalid video ID format' },
-                { status: 400 }
-            )
-        }
-
-        if (
-            updateData &&
-            typeof updateData === 'object' &&
-            'processing_status' in updateData &&
-            updateData.processing_status !== undefined &&
-            !isValidProcessingStatus(updateData.processing_status)
-        ) {
-            return json(
-                {
-                    success: false,
-                    error: 'Invalid processing_status',
-                },
-                { status: 400 }
-            )
-        }
-
         const supabase = createAdminClient()
 
         // Find video by Cloudflare video ID
@@ -88,7 +113,7 @@ export async function POST({ request }: { request: Request }) {
 
         // Update video status
         const filteredUpdateData = filterAllowedFields(
-            updateData as Record<string, unknown>,
+            updateRecord,
             VIDEO_ALLOWED_WEBHOOK_STATUS_FIELDS
         )
 

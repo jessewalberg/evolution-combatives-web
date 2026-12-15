@@ -3,6 +3,18 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
+import { SUBSCRIPTION_MONTHLY_CENTS, tierMonthlyCents } from '../src/lib/shared/subscription-pricing.ts'
+
+const EXPECTED_PRICING = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
+assert.deepEqual(SUBSCRIPTION_MONTHLY_CENTS, EXPECTED_PRICING, 'shared SUBSCRIPTION_MONTHLY_CENTS must match canonical mobile pricing')
+for (const [tier, cents] of Object.entries(EXPECTED_PRICING)) assert.equal(tierMonthlyCents(tier), cents, `tierMonthlyCents(${tier})`)
+for (const unknown of [null, undefined, '', 'unknown', 'toString', '__proto__']) assert.equal(tierMonthlyCents(unknown), 0, `tierMonthlyCents(${String(unknown)})`)
+for (const consumer of ['src/server/dashboard/metrics.ts', 'src/routes/analytics.tsx']) {
+    const src = readFileSync(resolve(consumer), 'utf8')
+    assert.match(src, /from\s+['"]@\/src\/lib\/shared\/subscription-pricing['"]/, `${consumer} must import shared subscription pricing`)
+    assert.doesNotMatch(src, /\b(?:const|let|var|function)\s+(?:SUBSCRIPTION_MONTHLY_CENTS|tierMonthlyCents)\b/, `${consumer} must not redefine subscription pricing helpers`)
+    assert.doesNotMatch(src, /\b(?:1999|2999|3999)\b/, `${consumer} must not duplicate tier cent literals`)
+}
 const dist = resolve('dist/server'), require = createRequire(resolve('package.json')), { Miniflare, convertV4MiniflareOptions } = require('miniflare'), { chromium } = require('@playwright/test')
 const { workerOptions } = require('wrangler').unstable_getMiniflareWorkerOptions(join(dist, 'wrangler.json')); delete workerOptions.analyticsEngineDatasets; delete workerOptions.modulesRules
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, USER = { id: uid(900), email: 'admin@standin.invalid', aud: 'authenticated', role: 'authenticated' }
@@ -57,5 +69,5 @@ try {
     }
     await page.reload(); await page.getByText('$89.97').waitFor({ state: 'visible' }); await page.evaluate(() => { globalThis.URL.createObjectURL = () => { throw new Error('blocked') } })
     await openExport(); await page.getByRole('menuitem', { name: 'Export Data as CSV' }).click(); await page.getByText('Export failed. Please try again.').waitFor({ state: 'visible' }); assert.equal(await page.getByText(/Analytics report downloaded/i).count(), 0)
-    console.log('PASS PROD-3125/3126/3127 Worker API + Chromium analytics & export proof')
+    console.log('PASS PROD-3125/3126/3127/3152 shared pricing + Worker API + Chromium analytics & export proof')
 } finally { await browser?.close(); await mf.dispose() }

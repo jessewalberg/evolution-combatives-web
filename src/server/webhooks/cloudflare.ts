@@ -83,6 +83,12 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint
     return body
 }
 
+async function sha256Hex(input: Uint8Array<ArrayBuffer> | string): Promise<string> {
+    const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+}
+
 // Constant-time comparison for both Node.js and Cloudflare Workers.
 function timingSafeEqual(expected: Uint8Array, received: Uint8Array): boolean {
     const lengthsMatch = expected.byteLength === received.byteLength
@@ -166,12 +172,7 @@ async function verifyWebhookSignature(
             return { valid: false }
         }
 
-        const digest = await crypto.subtle.digest('SHA-256', source)
-        const deliveryKey = Array.from(new Uint8Array(digest))
-            .map(b => b.toString(16).padStart(2, '0'))
-            .join('')
-
-        return { valid: true, deliveryKey }
+        return { valid: true, deliveryKey: await sha256Hex(source) }
     } catch {
         return { valid: false }
     }
@@ -246,56 +247,41 @@ function deriveStatusFromPayload(payload: CloudflareStreamWebhookPayload): {
     return null
 }
 
-// Update video status in Supabase
-// Returns false if no update was made (unknown state)
-async function updateVideoStatus(
+type VideoRow = { id: string; processing_status: string | null; duration_seconds: number | null; thumbnail_url: string | null }
+type LatestWebhookLog = { id: string; event_type: string; error_code: string | null; delivery_key: string | null }
+
+async function fetchVideoByStreamId(videoUid: string): Promise<VideoRow> {
+    const { data: video, error: fetchError } = await createAdminClient()
+        .from('videos').select('id, processing_status, duration_seconds, thumbnail_url').eq('cloudflare_video_id', videoUid).single()
+    if (fetchError || !video) throw new Error('Stream video lookup failed')
+    return {
+        id: String(video.id),
+        processing_status: typeof video.processing_status === 'string' ? video.processing_status : null,
+        duration_seconds: typeof video.duration_seconds === 'number' ? video.duration_seconds : null,
+        thumbnail_url: typeof video.thumbnail_url === 'string' ? video.thumbnail_url : null,
+    }
+}
+
+// Update video status in Supabase when needed; skips redundant PATCH when already in target state.
+async function applyVideoUpdate(
+    video: VideoRow,
     videoUid: string,
-    payload: CloudflareStreamWebhookPayload
+    derived: { processingStatus: string; metadata: Record<string, unknown> }
 ): Promise<boolean> {
-    const derived = deriveStatusFromPayload(payload)
-    
-    // Unknown state is a no-op
-    if (!derived) {
-        return false
-    }
-
     const supabase = createAdminClient()
-
-    // Find video by Cloudflare UID
-    const { data: video, error: fetchError } = await supabase
-        .from('videos')
-        .select('id')
-        .eq('cloudflare_video_id', videoUid)
-        .single()
-
-    if (fetchError || !video) {
-        throw new Error('Stream video lookup failed')
+    const nextDuration = typeof derived.metadata.duration === 'number' ? derived.metadata.duration : undefined
+    const needsRowUpdate = video.processing_status !== derived.processingStatus
+        || (nextDuration !== undefined && video.duration_seconds !== nextDuration)
+    if (needsRowUpdate) {
+        // Webhook updates processing_status only, never is_published (admins control publishing).
+        const updateData: Record<string, unknown> = { processing_status: derived.processingStatus, updated_at: new Date().toISOString() }
+        if (nextDuration !== undefined) updateData.duration_seconds = nextDuration
+        const { error: updateError } = await supabase
+            .from('videos').update(updateData).eq('id', video.id).eq('cloudflare_video_id', videoUid).select('id').single()
+        if (updateError) throw new Error('Stream video update failed')
     }
-
-    // Build update data - webhook updates processing_status but never is_published.
-    // Admins control publishing; the webhook reflects transcode completion only.
-    const updateData: Record<string, unknown> = {
-        processing_status: derived.processingStatus,
-        updated_at: new Date().toISOString()
-    }
-
-    // Add metadata fields if they exist
-    const { metadata } = derived
-    if (metadata.duration !== undefined) updateData.duration_seconds = metadata.duration
-    const { error: updateError } = await supabase
-        .from('videos')
-        .update(updateData)
-        .eq('id', video.id)
-        .eq('cloudflare_video_id', videoUid)
-        .select('id').single()
-
-    if (updateError) {
-        throw new Error('Stream video update failed')
-    }
-
-    if (derived.processingStatus === 'ready') await tryStoreVideoThumbnail(supabase, video.id)
-
-    return true
+    if (derived.processingStatus === 'ready' && !video.thumbnail_url) await tryStoreVideoThumbnail(supabase, video.id)
+    return needsRowUpdate
 }
 
 type Persistence = 'stored' | 'unavailable' | 'failed' | 'skipped' | 'duplicate'
@@ -312,8 +298,9 @@ async function persist(write: () => PromiseLike<{ error: { code?: string } | nul
 
 // Send admin notifications for important events
 async function sendAdminNotification(
-    payload: CloudflareStreamWebhookPayload
-) {
+    payload: CloudflareStreamWebhookPayload,
+    deliveryKey: string
+): Promise<{ notifications: Persistence; system_logs: Persistence }> {
     const supabase = createAdminClient()
     const state = payload.status?.state
     if (state !== 'error' && !(state === 'ready' && payload.readyToStream)) {
@@ -330,15 +317,22 @@ async function sendAdminNotification(
         : `Video "${payload.uid}" is now ready for viewing`
 
     // Get admin users to notify
-    const notify = async () => {
+    const notify = async (): Promise<Persistence> => {
         const { data: admins, error: adminsError } = await supabase
             .from('profiles')
             .select('id')
             .in('admin_role', ['super_admin', 'content_admin', 'content_support_admin'])
         if (adminsError) return 'failed'
+        if (!admins?.length) return 'skipped'
 
-        // Create notification records
-        const notifications = admins?.map((admin: { id: string }) => ({
+        const { data: existing, error: existingError } = await supabase
+            .from('notifications').select('user_id')
+            .in('user_id', admins.map((a: { id: string }) => a.id))
+            .eq('category', 'video_processing').eq('metadata->>delivery_key', deliveryKey)
+        if (existingError) return MISSING_RELATION_CODES.has(existingError.code ?? '') ? 'unavailable' : 'failed'
+
+        const notified = new Set((existing ?? []).map((row: { user_id: string }) => row.user_id))
+        const notifications = admins.filter((a: { id: string }) => !notified.has(a.id)).map((admin: { id: string }) => ({
             user_id: admin.id,
             title: notificationTitle,
             message: notificationMessage,
@@ -347,14 +341,18 @@ async function sendAdminNotification(
             metadata: {
                 video_uid: payload.uid,
                 state: state,
+                delivery_key: deliveryKey,
                 timestamp: new Date().toISOString()
             },
             created_at: new Date().toISOString()
-        })) || []
-
-        if (!notifications.length) return 'skipped'
+        }))
+        if (!notifications.length) return 'duplicate'
         return persist(() => supabase.from('notifications').insert(notifications))
     }
+
+    const notifications = await notify().catch((): Persistence => 'failed')
+    if (notifications === 'failed') return { notifications: 'failed', system_logs: 'skipped' }
+    if (notifications === 'duplicate') return { notifications: 'duplicate', system_logs: 'duplicate' }
 
     // Also log to system for monitoring
     const system_logs = await persist(() => supabase
@@ -369,12 +367,18 @@ async function sendAdminNotification(
             },
             created_at: new Date().toISOString()
         }))
-    return { notifications: await notify().catch(() => 'failed'), system_logs }
+    return { notifications, system_logs }
 }
 
 // Persist documented reason codes, never Stream's free text, signed URLs, or upload metadata.
 const ERROR_CODES = new Set(['ERR_NON_VIDEO', 'ERR_DURATION_EXCEED_CONSTRAINT', 'ERR_FETCH_ORIGIN_ERROR',
     'ERR_MALFORMED_VIDEO', 'ERR_DURATION_TOO_SHORT', 'ERR_UNKNOWN'])
+
+function normalizeErrorCode(payload: CloudflareStreamWebhookPayload): string | null {
+    if (payload.status?.state !== 'error') return null
+    const reason = payload.status?.errReasonCode || payload.status?.errorReasonCode
+    return reason && ERROR_CODES.has(reason) ? reason : 'ERR_UNKNOWN'
+}
 
 async function hasProcessedDelivery(deliveryKey: string): Promise<boolean> {
     try {
@@ -386,6 +390,28 @@ async function hasProcessedDelivery(deliveryKey: string): Promise<boolean> {
     }
 }
 
+async function getLatestSuccessfulWebhookLog(videoUid: string): Promise<LatestWebhookLog | null> {
+    try {
+        const query = (cols: string) => createAdminClient().from('webhook_logs').select(cols)
+            .eq('cloudflare_video_id', videoUid).eq('success', true).order('created_at', { ascending: false }).limit(1)
+        let res = await query('id, event_type, error_code, delivery_key')
+        if (res.error && MISSING_COLUMN_CODES.has(res.error.code ?? '')) res = await query('id, event_type, error_code')
+        const row = !res.error && Array.isArray(res.data) ? res.data[0] : null
+        if (!row || typeof row !== 'object') return null
+        const r = row as Record<string, unknown>
+        return typeof r.event_type === 'string' ? {
+            id: typeof r.id === 'string' ? r.id : '', event_type: r.event_type,
+            error_code: typeof r.error_code === 'string' ? r.error_code : null,
+            delivery_key: typeof r.delivery_key === 'string' ? r.delivery_key : null,
+        } : null
+    } catch { return null }
+}
+
+function isCompletedTerminalLog(latestLog: LatestWebhookLog | null, eventType: string, errorCode: string | null): boolean {
+    return Boolean(latestLog && latestLog.event_type === eventType && (latestLog.error_code ?? null) === errorCode
+        && !latestLog.delivery_key?.startsWith('delivery:'))
+}
+
 async function logWebhookEvent(
     payload: CloudflareStreamWebhookPayload,
     success: boolean,
@@ -393,12 +419,11 @@ async function logWebhookEvent(
 ): Promise<Persistence> {
     const { width, height } = payload.input ?? {}
     const state = payload.status?.state
-    const reason = payload.status?.errReasonCode || payload.status?.errorReasonCode
     const row = {
         cloudflare_video_id: payload.uid,
         event_type: KNOWN_STATES.has(state) ? state : 'unknown',
         resolution: Number.isInteger(width) && Number.isInteger(height) ? `${width}x${height}` : null,
-        error_code: state === 'error' ? (reason && ERROR_CODES.has(reason) ? reason : 'ERR_UNKNOWN') : null,
+        error_code: normalizeErrorCode(payload),
         error_message: state === 'error' ? 'Stream could not process this video' : null,
         success,
     }
@@ -426,12 +451,12 @@ export async function POST({ request }: { request: Request }) {
     try {
         // Verify webhook signature
         const signature = request.headers.get('Webhook-Signature')
-        const webhookSecret = process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET
+        const webhookSecret = process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET?.trim()
 
         if (!webhookSecret) {
             return json(
-                { error: 'Webhook not configured' },
-                { status: 503 }
+                { error: 'Not found' },
+                { status: 404 }
             )
         }
 
@@ -470,14 +495,45 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
-        // Deduplicate repeated signed deliveries within the replay window
-        if (await hasProcessedDelivery(verification.deliveryKey)) return deduplicatedResponse(payload)
+        const derived = deriveStatusFromPayload(payload)
+        const state = payload.status?.state
+        const eventType = KNOWN_STATES.has(state) ? state : 'unknown'
+        const errorCode = normalizeErrorCode(payload)
+        const isTerminal = derived?.processingStatus === 'ready' || derived?.processingStatus === 'error'
+        const exactDeliveryKey = `delivery:${verification.deliveryKey}`
 
-        // Process the webhook event with retry logic
-        const updated = await withRetry(() => updateVideoStatus(payload!.uid, payload!))
-        const webhookLogs = await logWebhookEvent(payload, true, verification.deliveryKey)
+        // Deduplicate repeated exact signed deliveries within the replay window
+        if (await hasProcessedDelivery(exactDeliveryKey)) return deduplicatedResponse(payload)
+
+        let updated = false
+        let dedupeKey = exactDeliveryKey
+        if (derived) {
+            const video = await withRetry(() => fetchVideoByStreamId(payload!.uid))
+            if (isTerminal) {
+                const latestLog = await getLatestSuccessfulWebhookLog(payload.uid)
+                if (video.processing_status === derived.processingStatus && isCompletedTerminalLog(latestLog, eventType, errorCode)) {
+                    return deduplicatedResponse(payload)
+                }
+                const terminalDigest = await sha256Hex(
+                    `stream:v1:${payload.uid}:${derived.processingStatus}:${errorCode ?? ''}:${latestLog?.id ?? 'initial'}`
+                )
+                dedupeKey = `terminal:${terminalDigest}`
+                if (await hasProcessedDelivery(dedupeKey)) return deduplicatedResponse(payload)
+            }
+            updated = await withRetry(() => applyVideoUpdate(video, payload!.uid, derived))
+        }
+
+        // Deliver admin notification before committing webhook_logs.success = true so transient failures remain retryable
+        const notices = await sendAdminNotification(payload, dedupeKey)
+        if (notices.notifications === 'failed') {
+            const persistence = { ...notices, webhook_logs: await logWebhookEvent(payload, false) }
+            console.warn('Stream webhook optional records could not be stored')
+            // Fixed text, never the error's own (docs/visitor-errors.md).
+            return json({ error: 'Webhook notification failed', message: 'The event could not be processed', videoUid: payload.uid, state, updated, persistence }, { status: 503 })
+        }
+
+        const webhookLogs = await logWebhookEvent(payload, true, dedupeKey)
         if (webhookLogs === 'duplicate') return deduplicatedResponse(payload)
-        const notices = await sendAdminNotification(payload)
         const persistence = { ...notices, webhook_logs: webhookLogs }
         if (Object.values(persistence).some(status => status === 'unavailable' || status === 'failed')) {
             console.warn('Stream webhook optional records could not be stored')
@@ -487,7 +543,7 @@ export async function POST({ request }: { request: Request }) {
             {
                 success: true,
                 videoUid: payload.uid,
-                state: payload.status?.state,
+                state,
                 updated,
                 persistence
             },

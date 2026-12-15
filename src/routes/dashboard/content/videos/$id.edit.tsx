@@ -52,12 +52,14 @@ const CustomTextarea = ({ className, ...props }: React.TextareaHTMLAttributes<HT
 
 // Custom Select Component
 const CustomSelect = ({
+    id,
     placeholder,
     options,
     value,
     onChange,
     disabled
 }: {
+    id?: string
     placeholder?: string
     options: Array<{ value: string; label: string }>
     value?: string
@@ -66,6 +68,7 @@ const CustomSelect = ({
 }) => (
     <div className="relative">
         <select
+            id={id}
             value={value || ''}
             onChange={(e) => onChange?.(e.target.value)}
             disabled={disabled}

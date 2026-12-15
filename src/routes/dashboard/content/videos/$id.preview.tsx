@@ -385,6 +385,7 @@ function VideoPreviewPage() {
                             <div className="relative aspect-video bg-black">
                                 {video?.processing_status === 'ready' && signedPreviewUrl ? (
                                     <iframe
+                                        title={video?.title ? `Video preview: ${video.title}` : 'Video preview'}
                                         src={signedPreviewUrl}
                                         className="w-full h-full"
                                         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"

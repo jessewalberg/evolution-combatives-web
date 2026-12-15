@@ -68,11 +68,12 @@ export function needsCSRFProtection(request: Request): boolean {
     const isApiRoute = pathname.startsWith('/api/')
     const isWebhookRoute = pathname.startsWith('/api/webhooks/')
     const isMobileApi = pathname.startsWith('/api/mobile/')
+    const isBearerVideoRoute = pathname === '/api/video/signed-url'
 
     // Skip CSRF for:
     // - Webhook routes (they have their own signature verification)
-    // - Mobile API routes (use Bearer auth, not vulnerable to CSRF)
-    return isStateChanging && isApiRoute && !isWebhookRoute && !isMobileApi
+    // - Mobile API routes and /api/video/signed-url (use Bearer auth only, never cookies)
+    return isStateChanging && isApiRoute && !isWebhookRoute && !isMobileApi && !isBearerVideoRoute
 }
 
 /**
