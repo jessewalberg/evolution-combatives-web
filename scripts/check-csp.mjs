@@ -219,7 +219,7 @@ async function checkUsersTableFit(page, browserName) {
             return main && main.getBoundingClientRect().left >= 200
         })
         await page.evaluate(async () => {
-            await Promise.all(document.getAnimations().map(a => a.finished))
+            await Promise.allSettled(document.getAnimations().map(a => a.finished))
             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
         })
         const metrics = await page.evaluate(() => {
@@ -367,7 +367,7 @@ async function checkUserPageLayout(page, browserName) {
         const main = document.querySelector('main')
         return main && main.getBoundingClientRect().left < 40
     })
-    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)))
     await checkIconButtons(page, browserName, '375', [
         { name: 'Back', label: 'Back' },
         { name: 'Message', label: 'Message' },
@@ -433,7 +433,7 @@ async function checkUserPageLayout(page, browserName) {
         const main = document.querySelector('main')
         return main && main.getBoundingClientRect().left >= 200
     })
-    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)))
 }
 
 async function checkCancelSubscriptionContrast(page, browserName, saved) {
@@ -625,7 +625,7 @@ async function checkHorizontalFit(page, browserName, path, widths) {
             }, width >= 1024)
         }
         await page.evaluate(async () => {
-            await Promise.all(document.getAnimations().map(animation => animation.finished))
+            await Promise.allSettled(document.getAnimations().map(animation => animation.finished))
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         })
         const { scrollWidth, innerWidth } = await page.evaluate(() => ({
@@ -677,7 +677,7 @@ async function checkHorizontalFit(page, browserName, path, widths) {
             const main = document.querySelector('main')
             return !main || main.getBoundingClientRect().left >= 200
         })
-        await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+        await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)))
     }
 }
 
