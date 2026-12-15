@@ -38,7 +38,7 @@ const badgeVariants = cva(
 
                 // Soft - Subtle background with stronger text
                 soft: [
-                    'border-transparent'
+                    'border border-transparent'
                 ]
             },
 
@@ -63,6 +63,27 @@ const badgeVariants = cva(
         }
     }
 )
+
+const neutral = 'text-neutral-700 dark:text-neutral-200'
+const blue = 'text-blue-700 dark:text-blue-300'
+const yellow = 'text-yellow-800 dark:text-yellow-300'
+const badgeColors = {
+    outline: {
+        default: neutral, secondary: neutral, primary: blue, info: blue, gold: yellow, warning: yellow,
+        success: 'text-green-700 dark:text-green-300',
+        error: 'text-red-700 dark:text-red-300',
+    },
+    soft: {
+        default: 'bg-neutral-100 text-neutral-800 dark:bg-neutral-700 dark:text-neutral-100',
+        secondary: 'bg-neutral-200 text-neutral-800 dark:bg-neutral-700 dark:text-neutral-100',
+        primary: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
+        info: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
+        success: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
+        warning: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200',
+        gold: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+        error: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
+    },
+}
 
 /**
  * Badge component props interface
@@ -107,56 +128,17 @@ const Badge = React.forwardRef<HTMLDivElement, BadgeProps>(
             onBadgeClick?.()
         }
 
-        // Apply appearance-specific overrides
-        let appearanceClasses = ''
-        if (appearance === 'outline') {
-            switch (variant) {
-                case 'primary':
-                    appearanceClasses = 'bg-transparent text-primary border-primary'
-                    break
-                case 'success':
-                    appearanceClasses = 'bg-transparent text-green-600 dark:text-green-400 border-green-600 dark:border-green-400'
-                    break
-                case 'warning':
-                    appearanceClasses = 'bg-transparent text-yellow-600 dark:text-yellow-400 border-yellow-600 dark:border-yellow-400'
-                    break
-                case 'error':
-                    appearanceClasses = 'bg-transparent text-destructive border-destructive'
-                    break
-                case 'info':
-                    appearanceClasses = 'bg-transparent text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400'
-                    break
-                default:
-                    appearanceClasses = 'bg-transparent text-muted-foreground border-border'
-            }
-        } else if (appearance === 'soft') {
-            switch (variant) {
-                case 'primary':
-                    appearanceClasses = 'bg-primary/20 text-primary'
-                    break
-                case 'success':
-                    appearanceClasses = 'bg-green-600/20 dark:bg-green-700/20 text-green-700 dark:text-green-300'
-                    break
-                case 'warning':
-                    appearanceClasses = 'bg-yellow-600/20 dark:bg-yellow-700/20 text-yellow-700 dark:text-yellow-300'
-                    break
-                case 'error':
-                    appearanceClasses = 'bg-destructive/20 text-destructive'
-                    break
-                case 'info':
-                    appearanceClasses = 'bg-blue-600/20 dark:bg-blue-700/20 text-blue-700 dark:text-blue-300'
-                    break
-                default:
-                    appearanceClasses = 'bg-muted/20 text-muted-foreground'
-            }
-        }
+        // A solid fill, gradient or hover color must never leak into another appearance.
+        const solid = !appearance || appearance === 'solid'
+        const tone = variant ?? 'default'
 
         return (
             <div
                 ref={ref}
+                data-slot="badge"
                 className={cn(
-                    badgeVariants({ variant, appearance, size }),
-                    appearanceClasses,
+                    badgeVariants({ variant: solid ? tone : null, appearance, size }),
+                    !solid && badgeColors[appearance][tone],
                     interactive && 'cursor-pointer hover:scale-105 active:scale-95',
                     className
                 )}
