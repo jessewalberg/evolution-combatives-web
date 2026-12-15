@@ -1,5 +1,6 @@
 /* global URL, URLSearchParams, Response, fetch */
 // Built Worker integration proof for PROD-2996, PROD-2997, PROD-2998 (no unit test framework).
+import { randomInt } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -18,11 +19,12 @@ const USERS = {
     active: { id: '00000000-0000-4000-8000-000000000012', email: 'active@example.invalid' },
     portalOnly: { id: '00000000-0000-4000-8000-000000000013', email: 'portal@example.invalid' },
 }
+let status = 'active'
 const stripeCalls = []
 let unexpectedOutbound = 0
 
 const mf = new Miniflare(convertV4MiniflareOptions({
-    host: '127.0.0.1', port: 0, handleStructuredLogs: () => {},
+    host: '127.0.0.1', port: randomInt(25000, 55001), handleStructuredLogs: () => {},
     workers: [{
         ...workerOptions, name: 'app', modulesRoot: dist,
         modules: ['index.js', ...chunks].map(f => ({ type: 'ESModule', path: join(dist, f) })),
@@ -48,7 +50,10 @@ const mf = new Miniflare(convertV4MiniflareOptions({
                     return respond([{ id: uid, email: u?.email || 'u@example.invalid', subscription_tier: uid === USERS.active.id ? 'tier1' : 'none' }])
                 }
                 if (url.pathname === '/rest/v1/subscriptions') {
-                    return respond(uid === USERS.active.id ? [{ stripe_subscription_id: 'sub_active_1', stripe_customer_id: 'cus_active_1', tier: 'tier1', status: 'active' }] : [])
+                    const filter = url.searchParams.get('status')
+                    const statuses = filter?.startsWith('in.(') ? filter.slice(4, -1).split(',') : null
+                    const matches = !statuses || statuses.includes(status)
+                    return respond(uid === USERS.active.id && matches ? [{ stripe_subscription_id: 'sub_active_1', stripe_customer_id: 'cus_active_1', tier: 'tier1', status }] : [])
                 }
                 if (url.pathname === '/rest/v1/stripe_customers') return respond(uid === USERS.portalOnly.id ? [{ stripe_customer_id: 'cus_portal_1' }] : [])
                 if (url.pathname === '/rest/v1/rpc/record_stripe_customer') return Response.json({ result: 'recorded' })
@@ -58,7 +63,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
                 stripeCalls.push({ method: request.method, path: url.pathname, form: Object.fromEntries(form) })
                 if (url.pathname === '/v1/customers' && request.method === 'GET') return Response.json({ object: 'list', data: [{ id: 'cus_fresh_1' }] })
                 if (url.pathname === '/v1/checkout/sessions') return Response.json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1', amount_total: 2900, currency: 'usd', expires_at: 1900000000 })
-                if (url.pathname === '/v1/subscriptions/sub_active_1') return Response.json({ id: 'sub_active_1', customer: 'cus_active_1', status: 'active', metadata: { userId: USERS.active.id }, items: { data: [{ id: 'si_item_1', quantity: 1 }] } })
+                if (url.pathname === '/v1/subscriptions/sub_active_1') return Response.json({ id: 'sub_active_1', customer: 'cus_active_1', status, metadata: { userId: USERS.active.id }, items: { data: [{ id: 'si_item_1', quantity: 1 }] } })
                 if (url.pathname === '/v1/billing_portal/sessions') {
                     const id = form.get('flow_data[type]') ? 'bps_upgrade_1' : 'bps_portal_1'
                     return Response.json({ id, url: `https://billing.stripe.com/session/${id}` })
@@ -132,6 +137,35 @@ try {
     assert.equal((await call('POST', '/api/mobile/subscriptions/create-checkout', { token: 'fresh', body: { tier: 'tier2', stripeSubscriptionId: 'sub_active_1' } })).status, 403)
     assert.equal(stripeCalls.length, 0)
     console.log('PASS duplicate subscription prevented, portal update flow, spoofed ID rejected')
+
+    stripeCalls.length = 0
+    for (status of ['trialing', 'past_due', 'unpaid', 'paused', 'canceled']) {
+        for (const tier of ['past_due', 'unpaid', 'paused'].includes(status) ? ['tier1', 'tier2'] : ['tier2']) {
+            stripeCalls.length = 0
+            const res = await call('POST', '/api/mobile/subscriptions/create-checkout', { token: 'active', body: { tier } })
+            assert.equal(res.status, 200, status)
+            const { data } = await res.json()
+            const portals = stripeCalls.filter(c => c.path === '/v1/billing_portal/sessions')
+            const checkouts = stripeCalls.filter(c => c.path === '/v1/checkout/sessions')
+            assert.equal(checkouts.length, status === 'canceled' ? 1 : 0, status)
+            assert.equal(portals.length, status === 'canceled' ? 0 : 1, status)
+            if (status === 'canceled') {
+                assert.match(data.url, /^https:\/\/checkout\.stripe\.com\//)
+                continue
+            }
+            const { form } = portals[0]
+            assert.equal(form.customer, 'cus_active_1')
+            if (status === 'trialing') {
+                assert.equal(form['flow_data[type]'], 'subscription_update_confirm')
+                assert.equal(form['flow_data[subscription_update_confirm][items][0][price]'], 'price_tier2_test')
+            } else {
+                assert.equal(data.url, 'https://billing.stripe.com/session/bps_portal_1')
+                assert.equal(Object.keys(form).some(key => key.startsWith('flow_data')), false)
+                assert.equal(form.return_url, 'https://evolutioncombatives.com/subscription-cancel')
+            }
+        }
+    }
+    console.log('PASS trialing plan change, past_due/unpaid/paused portal only, canceled checkout')
 
     stripeCalls.length = 0
     const portalRes = await call('POST', '/api/mobile/subscriptions/portal', { token: 'portalOnly', body: { returnUrl: 'evolutioncombatives://subscription/cancel' } })

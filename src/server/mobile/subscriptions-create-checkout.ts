@@ -9,6 +9,8 @@ import { resolveMobileBillingUrl } from './billing-urls'
 import type Stripe from 'stripe'
 import { z } from 'zod'
 
+const RECOVERY_STATUSES = ['past_due', 'unpaid', 'paused']
+
 // Request validation schema
 const CreateCheckoutSchema = z.object({
     tier: z.enum(['none', 'tier1', 'tier2', 'tier3']),
@@ -99,32 +101,41 @@ export async function POST({ request }: { request: Request }) {
 
         const { data: existingSubscriptions, error: subError } = await createAdminClient()
             .from('subscriptions').select('stripe_subscription_id, stripe_customer_id, tier, status')
-            .eq('user_id', user.id).eq('platform', 'stripe').in('status', ['active', 'trialing'])
+            .eq('user_id', user.id).eq('platform', 'stripe').in('status', ['active', 'trialing', ...RECOVERY_STATUSES])
         if (subError) throw subError
 
-        const activeSub = (existingSubscriptions ?? []).find(
-            (row) => typeof row.stripe_subscription_id === 'string' && row.stripe_subscription_id.length > 0,
+        const existingSub = (existingSubscriptions ?? []).find(
+            (row) => stripeSubscriptionId ? row.stripe_subscription_id === stripeSubscriptionId : !!row.stripe_subscription_id,
         )
-        if (stripeSubscriptionId && (!activeSub || activeSub.stripe_subscription_id !== stripeSubscriptionId)) {
+        if (stripeSubscriptionId && !existingSub) {
             return json({ success: false, error: 'Subscription does not belong to authenticated user' }, { status: 403 })
         }
 
-        const priceId = readRequiredStripePriceId(priceEnvName)
+        if (existingSubscriptions?.length && !existingSub) throw new Error('Missing Stripe subscription ID')
 
-        if (activeSub?.stripe_subscription_id) {
-            if (activeSub.tier === tier) {
+        if (existingSub?.stripe_subscription_id) {
+            const recovery = RECOVERY_STATUSES.includes(existingSub.status)
+            if (!recovery && existingSub.tier === tier) {
                 return json({ success: false, error: 'Already subscribed to this tier' }, { status: 400 })
             }
-            const stripeSub = await getStripe().subscriptions.retrieve(activeSub.stripe_subscription_id)
+            const stripeSub = await getStripe().subscriptions.retrieve(existingSub.stripe_subscription_id)
             const stripeCustomerId = typeof stripeSub.customer === 'string' ? stripeSub.customer : stripeSub.customer?.id
             if (!stripeCustomerId) throw new Error('Active Stripe subscription missing customer')
             if (
-                (activeSub.stripe_customer_id && activeSub.stripe_customer_id !== stripeCustomerId) ||
+                (existingSub.stripe_customer_id && existingSub.stripe_customer_id !== stripeCustomerId) ||
                 (stripeSub.metadata?.userId && stripeSub.metadata.userId !== user.id)
             ) {
                 return json({ success: false, error: 'Subscription does not belong to authenticated user' }, { status: 403 })
             }
 
+            if (recovery || RECOVERY_STATUSES.includes(stripeSub.status)) {
+                const portal = await getStripe().billingPortal.sessions.create({
+                    customer: stripeCustomerId, return_url: resolvedCancelUrl,
+                })
+                return json({ success: true, data: { sessionId: portal.id, url: portal.url, tier, mode: 'portal_update' } })
+            }
+
+            const priceId = readRequiredStripePriceId(priceEnvName)
             const singleItem = stripeSub.items?.data?.length === 1 ? stripeSub.items.data[0] : undefined
             const afterCompletion: Stripe.BillingPortal.SessionCreateParams.FlowData.AfterCompletion = {
                 type: 'redirect', redirect: { return_url: resolvedPortalSuccessUrl },
@@ -133,14 +144,14 @@ export async function POST({ request }: { request: Request }) {
                 ? {
                     type: 'subscription_update_confirm',
                     subscription_update_confirm: {
-                        subscription: activeSub.stripe_subscription_id,
+                        subscription: existingSub.stripe_subscription_id,
                         items: [{ id: singleItem.id, price: priceId, quantity: singleItem.quantity ?? 1 }],
                     },
                     after_completion: afterCompletion,
                 }
                 : {
                     type: 'subscription_update',
-                    subscription_update: { subscription: activeSub.stripe_subscription_id },
+                    subscription_update: { subscription: existingSub.stripe_subscription_id },
                     after_completion: afterCompletion,
                 }
 
@@ -151,6 +162,7 @@ export async function POST({ request }: { request: Request }) {
             return json({ success: true, data: { sessionId: portalSession.id, url: portalSession.url, tier, mode: 'portal_update' } })
         }
 
+        const priceId = readRequiredStripePriceId(priceEnvName)
         // Get or create Stripe customer
         const customer = await getOrCreateCustomer(user.email!, user.id)
 
