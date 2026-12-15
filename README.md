@@ -202,7 +202,7 @@ Key UI features:
 - Accessible form controls
 - Professional data visualization
 
-### First paint, Button layout and colours (PROD-2834, PROD-2835, PROD-2847, PROD-2857, PROD-2859, PROD-2860)
+### First paint, Button layout, accessibility and colours (PROD-2834, PROD-2835, PROD-2847, PROD-2857, PROD-2858, PROD-2859, PROD-2860, PROD-2875, PROD-2876, PROD-2883, PROD-2884)
 
 The root document sends `<html class="dark" data-theme="dark">`. Before the stylesheet and
 body, a nonce-bearing script selects light for a saved light preference or a saved system
@@ -229,31 +229,48 @@ with `[&>svg]:shrink-0` and `whitespace-nowrap`) rather than inside a single `<s
 wrapper, because Tailwind CSS 4's Preflight sets `svg { display: block }`, which otherwise stacks
 icon children above their labels and disables `ml-auto` alignment on trailing tags such as `(Soon)`.
 Runs of text or number children still wrap in `<span class="truncate">` so long labels keep ellipsis
-truncation, while single-element block content keeps its wrapper and `size="icon"` keeps `sr-only`.
+truncation, while single-element block content keeps its wrapper and `size="icon"` renders icon
+children directly without `sr-only` clipping so icon-only buttons stay visibly centered. Every
+icon-only admin button (desktop sidebar collapse/expand, mobile menu close, and Q&A list
+View/Answer actions) carries an explicit `aria-label` and `title` per
+[WCAG 2.2 SC 4.1.2](https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html) and
+[ARIA14](https://www.w3.org/WAI/WCAG21/Techniques/aria/ARIA14) (read 2026-12-15).
 Profile Information rows on the admin user page use `flex items-start justify-between gap-4` with
 `shrink-0` labels and `min-w-0 text-right wrap-break-word` values so long unbroken values (such as
-email addresses) wrap inside the card at 375 px. Horizontal button rows (such as the admin user header, Analytics action bar and Q&A Post Answer
-footer) use `flex-wrap` with a gap so wider inline icon buttons wrap instead of overflowing
-horizontally or colliding at phone and laptop widths (375, 390, 1024 and 1200 px) while staying
-on one row where space permits (1280 and 1440 px).
+email addresses) wrap inside the card at 375 px. Horizontal button rows (such as the admin user
+header, Analytics action bar and Q&A Post Answer footer) use `flex-wrap` with a gap so wider inline
+icon buttons wrap instead of overflowing horizontally or colliding at phone and laptop widths (375,
+390, 1024 and 1200 px) while staying on one row where space permits (1280 and 1440 px). The admin
+user detail tab strip stays `flex-wrap` below `xl` (1280 px) so all seven tabs fit cleanly without
+horizontal overflow at 375, 390, 640, 768, 1024 and 1200 px while remaining a single row at 1280
+and 1440 px. The admin users table uses a flush card container (`padding="none"`) and compact cell
+spacing so all seven columns—including `Actions` and every row action button—fit completely inside
+the card with zero horizontal table overflow at 1280 and 1440 px while narrower viewports scroll
+the table container cleanly without page overflow.
 
 Run `bun run check:csp` with the [security headers build](#security-headers) for first frames,
 axe at hydration, Sign In and destructive Button contrast (including Cancel Subscription's
 description in both themes), Button icon-and-label row alignment and `(Soon)` spacing at 1280 px
-and 375 px, Profile Information card fit at 375 px, Q&A Post Answer spacing, and zero horizontal
-overflow (`scrollWidth <= innerWidth`) at 375, 390, 1024 and 1200 px on every visited page (plus
-1280 and 1440 px and `Edit Profile` viewport fit on the user detail Overview tab; the user detail
-page's 1024 px document check excludes the pre-existing tab-strip `<nav>` overflow while still
-checking `Edit Profile` and all non-tab-strip elements) in Chromium and WebKit.
+and 375 px, sidebar desktop collapse/expand (1280 px) and mobile close (390 px) visible unclipped
+SVG icons and accessible names, `/qa` row icon button accessible names and visible SVG geometry,
+`/users` table fit and visible `Actions` bounds at 1280 and 1440 px, Profile Information card fit
+at 375 px, Q&A Post Answer spacing, and zero horizontal overflow (`scrollWidth <= innerWidth`) at
+375, 390, 1024 and 1200 px on every visited page (plus 640, 768, 1280 and 1440 px, tab-strip fit
+and `Edit Profile` viewport fit on the user detail Overview tab) in Chromium and WebKit. Visual
+regression snapshots use `expect.toHaveScreenshot.threshold: 0.05` (`e2e/visual/README.md`) paired
+with `check:csp`'s direct contrast checks.
 
-Sources read 2026-12-14 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
+Sources read 2026-12-14 and 2026-12-15 include [TanStack Start's root route](https://tanstack.com/start/latest/docs/framework/react/guide/routing#the-root-route),
 MDN on [prefers-color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-color-scheme)
 and [CSS transitions](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Transitions/Using),
 Tailwind CSS 4 on [theme variables](https://tailwindcss.com/docs/theme),
 [opacity modifiers](https://tailwindcss.com/docs/background-color#changing-the-opacity),
 [Preflight](https://tailwindcss.com/docs/preflight) and
 [overflow-wrap](https://tailwindcss.com/docs/overflow-wrap),
-and [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+[WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html),
+[WCAG 2.2 SC 4.1.2](https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html),
+[ARIA14](https://www.w3.org/WAI/WCAG21/Techniques/aria/ARIA14), and
+[Playwright visual comparisons (`toHaveScreenshot`)](https://playwright.dev/docs/test-snapshots).
 
 ## 🔐 Authentication & Authorization
 

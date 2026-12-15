@@ -41,6 +41,19 @@ Authenticated pages use `visual-authed-*` and depend on the existing `setup` pro
 - Every readiness wait before a screenshot is a real, non-swallowed Playwright assertion (`.waitFor({ state: 'visible' })` with no `.catch`).
 A page that crashes or never finishes loading fails the test loudly instead of silently screenshotting broken content.
 
+## Colour threshold & contrast pairing (PROD-2858)
+
+The four visual projects in `playwright.config.ts` set `expect.toHaveScreenshot.threshold: 0.05`
+(down from Playwright's `0.2` default; see
+[Playwright `toHaveScreenshot` docs](https://playwright.dev/docs/api/class-pageassertions#page-assertions-to-have-screenshot-1),
+read 2026-12-15).
+Playwright's `pixelmatch` comparator measures per-pixel colour distance in YIQ space: at `0.2`,
+noticeable button colour regressions such as `#EF4444` vs `#DC2626` pass unnoticed, whereas `0.05`
+rejects that change across every button pixel while remaining stable for Linux-on-Linux rendering.
+For exact accessibility contrast guarantees (WCAG 2.2 SC 1.4.3 >= 4.5:1 across button states and
+themes), visual snapshots pair with `bun run check:csp`, which computes contrast directly from
+rendered styles in Chromium and WebKit.
+
 ## Baseline rule (critical)
 
 Screenshot baselines are **Linux CI / Playwright Docker only**.
