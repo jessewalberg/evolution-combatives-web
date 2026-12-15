@@ -137,7 +137,15 @@ export async function POST({ request }: { request: Request }) {
         }
 
         // Parse and validate request body
-        const body = await request.json()
+        let body: unknown
+        try {
+            body = await request.json()
+        } catch {
+            return json({ success: false, error: 'Validation error', message: 'Invalid JSON request body' }, { status: 400 })
+        }
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+            return json({ success: false, error: 'Validation error', message: 'Request body must be a JSON object' }, { status: 400 })
+        }
         const validatedData = signUpRequestSchema.parse(body)
 
         // Create Supabase client
@@ -173,7 +181,7 @@ export async function POST({ request }: { request: Request }) {
                     status: 400,
                     headers: {
                         'X-RateLimit-Limit': MAX_ATTEMPTS.toString(),
-                        'X-RateLimit-Remaining': (rateLimit.remaining - 1).toString(),
+                        'X-RateLimit-Remaining': Math.max(0, rateLimit.remaining).toString(),
                         'X-RateLimit-Reset': new Date(rateLimit.resetTime).toISOString()
                     }
                 }
