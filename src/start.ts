@@ -48,16 +48,18 @@ const ROUTE_CONFIG = {
     ],
 
     // Role-based route access (super_admin passes hasRouteAccess
-    // unconditionally and is deliberately not listed here)
+    // unconditionally and is deliberately not listed here).
+    // Plain paths match exactly; trailing '*' matches the path and subpaths.
     roleAccess: {
         content_admin: [
             '/dashboard',
-            '/analytics'
+            '/dashboard/content*',
+            '/analytics*'
         ],
         support_admin: [
             '/dashboard',
-            '/users',
-            '/qa'
+            '/users*',
+            '/qa*'
         ]
     }
 } as const
@@ -96,12 +98,19 @@ export function hasRouteAccess(pathname: string, role: AdminRole): boolean {
         return true
     }
 
-    const allowedRoutes = ROUTE_CONFIG.roleAccess[role as Exclude<AdminRole, 'super_admin' | null>] ?? []
+    if (!role || !Object.hasOwn(ROUTE_CONFIG.roleAccess, role)) {
+        return false
+    }
+
+    const normalizedPath = pathname.replace(/\/+/g, '/').replace(/\/$/, '') || '/'
+    const allowedRoutes = ROUTE_CONFIG.roleAccess[role as keyof typeof ROUTE_CONFIG.roleAccess]
 
     return allowedRoutes.some(route => {
-        if (route === pathname) return true
-        if (pathname.startsWith(route + '/')) return true
-        return false
+        if (route.endsWith('*')) {
+            const prefix = route.slice(0, -1)
+            return normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`)
+        }
+        return normalizedPath === route
     })
 }
 
@@ -229,7 +238,10 @@ const rateLimitMiddleware = createMiddleware({ type: 'request' }).server(
         }
 
         const isAuthPath =
-            (pathname === '/api/auth/login' || pathname === '/api/auth/sign-up') && request.method === 'POST'
+            (pathname === '/api/auth/login' ||
+                pathname === '/api/auth/sign-up' ||
+                pathname === '/api/auth/forgot-password') &&
+            request.method === 'POST'
 
         if (isAuthPath) {
             // The stricter auth bucket (10/60s) subsumes the generic api one

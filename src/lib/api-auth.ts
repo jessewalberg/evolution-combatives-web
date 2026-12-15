@@ -12,17 +12,26 @@ export interface ApiUser {
 export const ROLE_PERMISSIONS: Record<string, Set<string>> = {
     super_admin: new Set([
         'admin.all',
+        'dashboard.read',
         'content.read', 'content.write', 'content.delete',
         'users.read', 'users.write', 'users.delete',
         'analytics.read', 'analytics.write',
         'support.read', 'support.write'
     ]),
-    content_admin: new Set(['content.read', 'content.write', 'content.delete', 'users.read']),
-    support_admin: new Set(['users.read', 'support.read', 'support.write'])
+    content_admin: new Set([
+        'dashboard.read',
+        'content.read', 'content.write', 'content.delete',
+        'users.read',
+        'analytics.read'
+    ]),
+    support_admin: new Set(['dashboard.read', 'users.read', 'support.read', 'support.write'])
 }
 
 export function hasPermission(userRole: string, permission: string): boolean {
-    const permissions = ROLE_PERMISSIONS[userRole] || new Set<string>()
+    if (!Object.hasOwn(ROLE_PERMISSIONS, userRole)) {
+        return false
+    }
+    const permissions = ROLE_PERMISSIONS[userRole]
     return permissions.has('admin.all') || permissions.has(permission)
 }
 

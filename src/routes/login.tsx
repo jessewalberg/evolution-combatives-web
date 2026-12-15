@@ -386,7 +386,7 @@ function LoginPage() {
                                         type="button"
                                         aria-label={showPassword ? 'Hide password' : 'Show password'}
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="text-muted-foreground hover:text-foreground transition-colors"
+                                        className="inline-flex h-8 w-8 -mr-1.5 items-center justify-center rounded bg-transparent text-muted-foreground hover:text-foreground transition-colors"
                                         disabled={isLoading || isLocked}
                                     >
                                         {showPassword ? (

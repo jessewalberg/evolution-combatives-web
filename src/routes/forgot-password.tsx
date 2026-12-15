@@ -13,7 +13,7 @@ import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { forgotPasswordSchema, type ForgotPasswordFormData } from '@/src/lib/form-schemas/forgot-password'
-import { createClientComponentClient } from '@/src/lib/supabase-browser'
+import { fetchWithCSRF } from '@/src/lib/csrf-client'
 import { Input } from '@/src/components/ui/input'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
@@ -25,8 +25,6 @@ function ForgotPasswordPage() {
     const navigate = useNavigate()
     const [isLoading, setIsLoading] = useState(false)
     const [isSuccess, setIsSuccess] = useState(false)
-
-    const supabase = createClientComponentClient()
 
     // Form setup with validation
     const {
@@ -47,34 +45,22 @@ function ForgotPasswordPage() {
         try {
             setIsLoading(true)
 
-            // First check if user exists and has admin role
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- stale shared Database type reports `never` rows here
-            const { data: profile } = await (supabase.from('profiles') as any)
-                .select('admin_role, full_name')
-                .eq('email', data.email)
-                .single()
+            const response = await fetchWithCSRF('/api/auth/forgot-password', {
+                method: 'POST',
+                body: JSON.stringify({ email: data.email }),
+            })
 
-            if (!profile || !profile.admin_role) {
-                // Don't reveal whether the email exists for security
-                setIsSuccess(true)
+            if (response.status === 429) {
+                setError('root', {
+                    message: 'Too many password reset requests. Please wait before trying again.',
+                })
                 return
             }
 
-            // Send password reset email
-            const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
-                redirectTo: `${window.location.origin}/reset-password`
-            })
-
-            if (error) {
-                if (error.message.includes('rate limit')) {
-                    setError('root', {
-                        message: 'Too many password reset requests. Please wait before trying again.'
-                    })
-                } else {
-                    setError('root', {
-                        message: 'Unable to send password reset email. Please try again later.'
-                    })
-                }
+            if (!response.ok) {
+                setError('root', {
+                    message: 'Unable to send password reset email. Please try again later.',
+                })
                 return
             }
 
@@ -115,9 +101,9 @@ function ForgotPasswordPage() {
                                 <CheckCircle className="h-8 w-8 text-green-600 dark:text-green-400" />
                             </div>
 
-                            <h2 className="text-2xl font-semibold text-card-foreground mb-4">
+                            <h1 className="text-2xl font-semibold text-card-foreground mb-4">
                                 Check Your Email
-                            </h2>
+                            </h1>
 
                             <p className="text-muted-foreground mb-6">
                                 If an admin account exists with email <strong>{getValues('email')}</strong>,
