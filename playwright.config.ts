@@ -26,6 +26,17 @@ const webServerCommand =
 const visualSnapshotPathTemplate =
   '{testDir}/{testFileDir}/{testFileName}-snapshots/{arg}-{projectName}{ext}'
 
+/**
+ * Tighter YIQ pixel threshold (0.05 vs Playwright's 0.2 default) so meaningful
+ * colour changes (e.g. #EF4444 -> #DC2626) fail visual diffs (PROD-2858).
+ */
+const visualExpect = {
+  timeout: 15_000,
+  toHaveScreenshot: {
+    threshold: 0.05,
+  },
+}
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -90,6 +101,7 @@ export default defineConfig({
       name: 'visual-public-desktop',
       testMatch: /visual\/public\.spec\.ts/,
       snapshotPathTemplate: visualSnapshotPathTemplate,
+      expect: visualExpect,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -100,6 +112,7 @@ export default defineConfig({
       name: 'visual-public-mobile',
       testMatch: /visual\/public\.spec\.ts/,
       snapshotPathTemplate: visualSnapshotPathTemplate,
+      expect: visualExpect,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 390, height: 844 },
@@ -112,6 +125,7 @@ export default defineConfig({
       name: 'visual-authed-desktop',
       testMatch: /visual\/(?!public).*\.spec\.ts/,
       snapshotPathTemplate: visualSnapshotPathTemplate,
+      expect: visualExpect,
       dependencies: ['setup'],
       use: {
         ...devices['Desktop Chrome'],
@@ -123,6 +137,7 @@ export default defineConfig({
       name: 'visual-authed-mobile',
       testMatch: /visual\/(?!public).*\.spec\.ts/,
       snapshotPathTemplate: visualSnapshotPathTemplate,
+      expect: visualExpect,
       dependencies: ['setup'],
       use: {
         ...devices['Desktop Chrome'],

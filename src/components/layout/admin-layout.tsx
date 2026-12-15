@@ -391,7 +391,12 @@ const Sidebar: React.FC<SidebarProps> = ({
                 )}
             >
                 {/* Header */}
-                <div className="flex items-center justify-between p-4 border-b border-slate-700 dark:border-slate-800">
+                <div
+                    className={cn(
+                        'flex items-center border-b border-slate-700 dark:border-slate-800',
+                        isCollapsed ? 'justify-center px-3 py-4' : 'justify-between p-4'
+                    )}
+                >
                     {!isCollapsed && (
                         <div className="flex items-center gap-2">
                             <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
@@ -407,6 +412,8 @@ const Sidebar: React.FC<SidebarProps> = ({
                         size="icon"
                         onClick={onToggle}
                         className="hidden lg:flex"
+                        aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                        title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                     >
                         {isCollapsed ? <Bars3Icon className="h-5 w-5 !text-white" /> : <XMarkIcon className="h-5 w-5 !text-white" />}
                     </Button>
@@ -415,6 +422,8 @@ const Sidebar: React.FC<SidebarProps> = ({
                         size="icon"
                         onClick={onClose}
                         className="lg:hidden"
+                        aria-label="Close menu"
+                        title="Close menu"
                     >
                         <XMarkIcon className="h-5 w-5 !text-white" />
                     </Button>

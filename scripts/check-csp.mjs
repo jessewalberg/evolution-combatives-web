@@ -135,6 +135,154 @@ function contrastRatio(foreground, background, opacity = 1) {
     return (Math.max(lumFg, lumBg) + 0.05) / (Math.min(lumFg, lumBg) + 0.05)
 }
 
+async function checkVisibleIconButton(button, browserName, label, expectedName) {
+    await button.waitFor({ state: 'visible' })
+    const metrics = await button.evaluate(el => {
+        const btn = el.getBoundingClientRect()
+        const svg = el.querySelector('svg')
+        if (!svg) return { error: 'missing svg' }
+        let { left, top, right, bottom } = svg.getBoundingClientRect()
+        for (let node = svg; node && node !== el.parentElement; node = node.parentElement) {
+            const style = getComputedStyle(node)
+            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+                return { error: `hidden ancestor ${node.tagName.toLowerCase()}` }
+            }
+            if (style.clipPath && style.clipPath !== 'none') {
+                return { error: `clipped ancestor ${node.tagName.toLowerCase()} (clip-path: ${style.clipPath})` }
+            }
+            if (style.clip && style.clip !== 'auto') {
+                return { error: `clipped ancestor ${node.tagName.toLowerCase()} (clip: ${style.clip})` }
+            }
+            if (node !== svg && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
+                const r = node.getBoundingClientRect()
+                left = Math.max(left, r.left)
+                top = Math.max(top, r.top)
+                right = Math.min(right, r.right)
+                bottom = Math.min(bottom, r.bottom)
+            }
+        }
+        const width = Math.max(0, right - left)
+        const height = Math.max(0, bottom - top)
+        const inside = left >= btn.left - 0.5 && right <= btn.right + 0.5 && top >= btn.top - 0.5 && bottom <= btn.bottom + 0.5
+        return { width, height, inside, ariaLabel: el.getAttribute('aria-label') }
+    })
+    assert.ok(!metrics.error, `${label} (${browserName}): ${metrics.error}`)
+    assert.ok(metrics.width >= 14 && metrics.height >= 14, `${label} (${browserName}): visible svg ${metrics.width.toFixed(1)}x${metrics.height.toFixed(1)} < 14x14`)
+    assert.ok(metrics.inside, `${label} (${browserName}): svg outside button bounds`)
+    assert.equal(metrics.ariaLabel, expectedName, `${label} (${browserName}): aria-label mismatch`)
+    console.log('IconOnlyButton', browserName, label, expectedName, `${metrics.width.toFixed(1)}x${metrics.height.toFixed(1)}`)
+}
+
+async function checkSidebarIconButtons(page, browserName) {
+    const settle = () => page.evaluate(() => Promise.allSettled(document.getAnimations().map(a => a.finished)))
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.waitForFunction(() => {
+        const main = document.querySelector('main')
+        return main && main.getBoundingClientRect().left >= 200
+    })
+    await settle()
+    const collapseBtn = page.getByRole('button', { name: 'Collapse sidebar', exact: true })
+    await checkVisibleIconButton(collapseBtn, browserName, 'sidebar@1280', 'Collapse sidebar')
+    await collapseBtn.click()
+    await settle()
+    const expandBtn = page.getByRole('button', { name: 'Expand sidebar', exact: true })
+    await checkVisibleIconButton(expandBtn, browserName, 'sidebar-collapsed@1280', 'Expand sidebar')
+    await expandBtn.click()
+    await settle()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForFunction(() => {
+        const main = document.querySelector('main')
+        return main && main.getBoundingClientRect().left < 40
+    })
+    await page.getByRole('button', { name: 'Toggle menu', exact: true }).click()
+    await settle()
+    const closeBtn = page.getByRole('button', { name: 'Close menu', exact: true })
+    await checkVisibleIconButton(closeBtn, browserName, 'sidebar-mobile@390', 'Close menu')
+    await closeBtn.click()
+    await settle()
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.waitForFunction(() => {
+        const main = document.querySelector('main')
+        return main && main.getBoundingClientRect().left >= 200
+    })
+    await settle()
+}
+
+async function checkUsersTableFit(page, browserName) {
+    await page.getByText(/Jane Officer/i).first().waitFor({ state: 'visible' })
+    for (const width of [1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.waitForFunction(() => {
+            const main = document.querySelector('main')
+            return main && main.getBoundingClientRect().left >= 200
+        })
+        await page.evaluate(async () => {
+            await Promise.allSettled(document.getAnimations().map(a => a.finished))
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+        })
+        const metrics = await page.evaluate(() => {
+            const table = document.querySelector('table')
+            const wrap = table?.parentElement
+            if (!table || !wrap) return { error: 'users table missing' }
+            const wrapRect = wrap.getBoundingClientRect()
+            const actionsHeader = [...table.querySelectorAll('thead th')].find(th => th.textContent?.trim() === 'Actions')
+            if (!actionsHeader) return { error: 'Actions header missing' }
+            const headerRect = actionsHeader.getBoundingClientRect()
+            const buttons = [...table.querySelectorAll('tbody tr td:last-child button')].map(btn => {
+                const r = btn.getBoundingClientRect()
+                return { name: btn.getAttribute('aria-label') || btn.getAttribute('title') || '', left: r.left, right: r.right, width: r.width }
+            })
+            return {
+                tableScrollWidth: table.scrollWidth,
+                wrapClientWidth: wrap.clientWidth,
+                wrapLeft: wrapRect.left,
+                wrapRight: wrapRect.right,
+                headerRight: headerRect.right,
+                buttons,
+            }
+        })
+        assert.ok(!metrics.error, `UsersTable (${browserName} ${width}): ${metrics.error}`)
+        assert.ok(metrics.buttons.length >= 2, `UsersTable (${browserName} ${width}): expected row action buttons`)
+        console.log('UsersTable', browserName, width, `scroll=${metrics.tableScrollWidth}/${metrics.wrapClientWidth}`, `headerRight=${metrics.headerRight.toFixed(1)}/${metrics.wrapRight.toFixed(1)}`, `buttons=${metrics.buttons.length}`)
+        assert.ok(
+            metrics.tableScrollWidth <= metrics.wrapClientWidth + 1,
+            `UsersTable horizontal overflow at ${width}px: table ${metrics.tableScrollWidth} > container ${metrics.wrapClientWidth} (${browserName})`,
+        )
+        assert.ok(
+            metrics.headerRight <= metrics.wrapRight + 0.5,
+            `UsersTable Actions header clipped at ${width}px: ${metrics.headerRight.toFixed(1)} > ${metrics.wrapRight.toFixed(1)} (${browserName})`,
+        )
+        for (const btn of metrics.buttons) {
+            assert.ok(
+                btn.width >= 24 && btn.left >= metrics.wrapLeft - 0.5 && btn.right <= metrics.wrapRight + 0.5,
+                `UsersTable action "${btn.name}" clipped at ${width}px: [${btn.left.toFixed(1)}, ${btn.right.toFixed(1)}] outside [${metrics.wrapLeft.toFixed(1)}, ${metrics.wrapRight.toFixed(1)}] (${browserName})`,
+            )
+        }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+}
+
+async function checkQaRowIconButtons(page, browserName) {
+    await page.getByText(/firearm retention/i).first().waitFor({ state: 'visible' })
+    const rowButtons = await page.evaluate(() =>
+        [...document.querySelectorAll('table tbody tr td:last-child button')].map(btn => ({
+            ariaLabel: btn.getAttribute('aria-label'),
+            title: btn.getAttribute('title'),
+        })),
+    )
+    assert.ok(rowButtons.length >= 2, `Q&A row action buttons missing (${browserName})`)
+    for (const btn of rowButtons) {
+        assert.ok(
+            btn.ariaLabel === 'View question' || btn.ariaLabel === 'Answer question',
+            `Q&A row action missing accessible name (${browserName}): ${JSON.stringify(btn)}`,
+        )
+    }
+    await checkVisibleIconButton(page.getByRole('button', { name: 'View question', exact: true }).first(), browserName, 'qa-row', 'View question')
+    await checkVisibleIconButton(page.getByRole('button', { name: 'Answer question', exact: true }).first(), browserName, 'qa-row', 'Answer question')
+}
+
 async function checkIconButtons(page, browserName, label, specs) {
     for (const spec of specs) {
         const button = page.getByRole('button', { name: spec.name, exact: typeof spec.name === 'string' })
@@ -219,7 +367,7 @@ async function checkUserPageLayout(page, browserName) {
         const main = document.querySelector('main')
         return main && main.getBoundingClientRect().left < 40
     })
-    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)))
     await checkIconButtons(page, browserName, '375', [
         { name: 'Back', label: 'Back' },
         { name: 'Message', label: 'Message' },
@@ -285,7 +433,7 @@ async function checkUserPageLayout(page, browserName) {
         const main = document.querySelector('main')
         return main && main.getBoundingClientRect().left >= 200
     })
-    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)))
 }
 
 async function checkCancelSubscriptionContrast(page, browserName, saved) {
@@ -477,14 +625,13 @@ async function checkHorizontalFit(page, browserName, path, widths) {
             }, width >= 1024)
         }
         await page.evaluate(async () => {
-            await Promise.all(document.getAnimations().map(animation => animation.finished))
+            await Promise.allSettled(document.getAnimations().map(animation => animation.finished))
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         })
         const { scrollWidth, innerWidth } = await page.evaluate(() => ({
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
         }))
-        const excluded = preExistingOverflow.has(`${path}@${width}`)
         let editProfileRight = null
         if (path === detail && width >= 1024) {
             const box = await page.getByRole('button', { name: 'Edit Profile', exact: true }).boundingBox()
@@ -492,29 +639,29 @@ async function checkHorizontalFit(page, browserName, path, widths) {
             editProfileRight = box.x + box.width
         }
         const extra = editProfileRight === null ? '' : ` editProfileRight=${editProfileRight.toFixed(1)}`
-        const note = excluded ? ' (pre-existing nav overflow excluded)' : ''
-        console.log('ViewportFit', browserName, width, path, `scrollWidth=${scrollWidth}/${innerWidth}${extra}${note}`)
-        if (excluded) {
-            const nonNavOverflow = await page.evaluate(() => {
-                const iw = window.innerWidth
-                const hits = []
-                for (const el of document.querySelectorAll('*')) {
-                    if (el.closest('nav')) continue
-                    const rect = el.getBoundingClientRect()
-                    if (rect.right > iw + 0.5) hits.push(`${el.tagName.toLowerCase()}:${rect.right.toFixed(1)}`)
-                }
-                return hits
+        console.log('ViewportFit', browserName, width, path, `scrollWidth=${scrollWidth}/${innerWidth}${extra}`)
+        assert.ok(
+            scrollWidth <= innerWidth,
+            `horizontal overflow on ${path} at ${width}px: scrollWidth ${scrollWidth} > innerWidth ${innerWidth} (${browserName})`,
+        )
+        if (path === detail) {
+            const tabFit = await page.evaluate(() => {
+                const nav = [...document.querySelectorAll('nav')].find(n => n.textContent?.includes('Payments') || n.textContent?.includes('Pay'))
+                if (!nav) return { error: 'user detail tab nav missing' }
+                const btns = [...nav.querySelectorAll('button')].map(b => {
+                    const r = b.getBoundingClientRect()
+                    return { text: b.textContent?.trim(), top: Math.round(r.top), right: r.right }
+                })
+                return { maxRight: Math.max(...btns.map(b => b.right)), rows: new Set(btns.map(b => b.top)).size, count: btns.length }
             })
-            assert.deepEqual(
-                nonNavOverflow,
-                [],
-                `non-nav horizontal overflow on ${path} at ${width}px (${browserName}): ${nonNavOverflow.slice(0, 5).join(', ')}`,
-            )
-        } else {
+            assert.ok(!tabFit.error && tabFit.count >= 5, `user detail tabs missing at ${width}px (${browserName})`)
             assert.ok(
-                scrollWidth <= innerWidth,
-                `horizontal overflow on ${path} at ${width}px: scrollWidth ${scrollWidth} > innerWidth ${innerWidth} (${browserName})`,
+                tabFit.maxRight <= innerWidth + 0.5,
+                `user detail tab strip overflows at ${width}px: ${tabFit.maxRight.toFixed(1)} > ${innerWidth} (${browserName})`,
             )
+            if (width >= 1280) {
+                assert.equal(tabFit.rows, 1, `user detail tabs should stay one row at ${width}px (${browserName})`)
+            }
         }
         if (editProfileRight !== null) {
             assert.ok(
@@ -530,7 +677,7 @@ async function checkHorizontalFit(page, browserName, path, widths) {
             const main = document.querySelector('main')
             return !main || main.getBoundingClientRect().left >= 200
         })
-        await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
+        await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)))
     }
 }
 
@@ -580,6 +727,12 @@ async function visit(browser, path, signedIn, saved = null) {
     await page.locator('html[data-hydrated="true"]').waitFor({ state: 'attached' })
     if (path === '/login' || path === '/sign-up') await checkAuthPage(page, path, saved)
     if (path === preview) await page.frameLocator('iframe').getByText('Video preview mocked').waitFor()
+    if (path === '/dashboard') {
+        await checkSidebarIconButtons(page, browser.browserType().name())
+    }
+    if (path === '/qa') {
+        await checkQaRowIconButtons(page, browser.browserType().name())
+    }
     if (path === '/users') {
         await checkIconButtons(page, browser.browserType().name(), '1440', [
             { name: 'Quick Add', label: 'Quick Add' },
@@ -587,12 +740,13 @@ async function visit(browser, path, signedIn, saved = null) {
             { name: 'Export All', label: 'Export All' },
             { name: 'Filters', label: 'Filters' },
         ])
+        await checkUsersTableFit(page, browser.browserType().name())
     }
     if (path === detail) {
         if (!saved) {
             await page.getByRole('button', { name: 'Edit Profile', exact: true }).waitFor({ state: 'visible' })
             await page.waitForLoadState('networkidle', { timeout: 15000 })
-            await checkHorizontalFit(page, browser.browserType().name(), path, [1440, 1280, 1200, 1024, 390, 375])
+            await checkHorizontalFit(page, browser.browserType().name(), path, [1440, 1280, 1200, 1024, 768, 640, 390, 375])
             await checkUserPageLayout(page, browser.browserType().name())
         }
         await checkDestructiveButton(page, browser.browserType().name(), saved)
@@ -616,18 +770,16 @@ async function visit(browser, path, signedIn, saved = null) {
 
 const preview = `/dashboard/content/videos/${FIXTURE_IDS.video}/preview`
 const detail = `/users/${FIXTURE_IDS.regularUser}`
-// Pre-existing on base 044d8c6: /users/$id tab strip (<nav>, Payments tab) overflows to 1110px (Chromium) / 1108px (WebKit) at 1024px.
-const preExistingOverflow = new Set([`${detail}@1024`])
 const qaDetail = `/qa/${FIXTURE_IDS.question}`
 const success = '/subscription-success?tier=tier2&session_id=cs_test_visual_001'
 const publicPages = ['/login', '/sign-up', '/forgot-password', '/reset-password', '/auth/confirm', success,
     ...['video', 'discipline', 'category', 'instructor'].map(kind => `/${kind}/${FIXTURE_IDS.video}`)]
-const adminPages = ['/dashboard', '/users', '/analytics', '/dashboard/content/videos', preview, detail, qaDetail]
+const adminPages = ['/dashboard', '/users', '/analytics', '/dashboard/content/videos', preview, detail, '/qa', qaDetail]
 const headings = new Map([
     ['/sign-up', 'Create Account'], ['/forgot-password', 'Reset Password'], ['/reset-password', 'Invalid Reset Link'],
     ['/auth/confirm', 'Verification Failed'], [success, 'Subscription Activated!'],
     ['/dashboard', 'Dashboard Overview'], ['/users', 'User Management'], ['/analytics', 'Analytics Dashboard'],
-    ['/dashboard/content/videos', 'Video Library'], [qaDetail, 'Question Details'],
+    ['/dashboard/content/videos', 'Video Library'], ['/qa', 'Q&A Management'], [qaDetail, 'Question Details'],
 ])
 
 try {

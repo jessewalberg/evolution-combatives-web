@@ -191,7 +191,7 @@ export interface ButtonProps
  * </Button>
  * 
  * // Icon button
- * <Button variant="outline" size="icon">
+ * <Button variant="outline" size="icon" aria-label="Add item">
  *   <PlusIcon className="h-4 w-4" />
  * </Button>
  * 
@@ -298,12 +298,10 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                     </span>
                 )}
 
-                {/* Button text */}
+                {/* Button content */}
                 {buttonText && (
                     size === 'icon' && !(loading && loadingText) ? (
-                        <span className="truncate sr-only">
-                            {buttonText}
-                        </span>
+                        buttonText
                     ) : (
                         renderButtonContent(buttonText)
                     )
