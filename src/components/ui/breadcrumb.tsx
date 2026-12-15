@@ -75,20 +75,20 @@ const breadcrumbItemVariants = cva(
             variant: {
                 // Clickable breadcrumb items
                 link: [
-                    'text-neutral-400 hover:text-neutral-0',
-                    'hover:bg-neutral-800/50',
+                    'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-0',
+                    'hover:bg-neutral-100 dark:hover:bg-neutral-800/50',
                     'focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 focus:ring-offset-neutral-900',
                     'cursor-pointer'
                 ],
                 // Current page (non-clickable)
                 current: [
-                    'text-neutral-0 font-semibold',
-                    'bg-neutral-800/30',
+                    'text-neutral-900 dark:text-neutral-0 font-semibold',
+                    'bg-neutral-100 dark:bg-neutral-800/30',
                     'cursor-default'
                 ],
                 // Collapsed items indicator
                 collapsed: [
-                    'text-neutral-500 hover:text-neutral-300',
+                    'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-300',
                     'hover:bg-neutral-800/30',
                     'cursor-pointer'
                 ]

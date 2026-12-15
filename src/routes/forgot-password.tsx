@@ -221,7 +221,7 @@ function ForgotPasswordPage() {
                         <div className="text-center">
                             <Link
                                 href="/login"
-                                className="inline-flex items-center text-sm text-primary-400 hover:text-primary-300 transition-colors"
+                                className="inline-flex items-center text-sm text-primary-700 hover:text-primary-800 dark:text-primary-400 dark:hover:text-primary-300 transition-colors"
                             >
                                 <ArrowLeft className="h-4 w-4 mr-2" />
                                 Back to Login

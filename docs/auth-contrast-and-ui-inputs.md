@@ -4,7 +4,7 @@ The recovery form uses the same page, card and text colors as sign-in. Breadcrum
 
 Once a reset link is evaluated, replace the current history entry on success or failure so that copying the address or returning to it does not expose recovery parameters. [History.replaceState](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState)
 
-Dashboard Quick Actions use the same destinations as the route guard. Content admins see videos, categories and analytics. Support admins see users. Super admins see all four. The Worker enforces authorization on navigation.
+Dashboard Quick Actions use the same destinations as the route guard. Content admins see videos, categories and analytics. Support admins see users and Q&A. Super admins retain all eight shortcuts. The Worker enforces authorization on navigation.
 
 Required inputs participate in browser validation. The dialog backdrop animates on opening and disappears with its dialog on close. [HTML required](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/required)
 

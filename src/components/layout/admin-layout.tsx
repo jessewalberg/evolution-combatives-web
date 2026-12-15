@@ -276,8 +276,8 @@ const NavItemComponent: React.FC<NavItemComponentProps> = ({
                 <div
                     className={cn(
                         'flex items-center gap-3 px-3 py-2 mx-2 text-sm font-medium rounded-lg transition-all duration-200',
-                        'opacity-60 cursor-not-allowed',
-                        'text-card-foreground !text-slate-400 dark:!text-slate-500',
+                        'cursor-not-allowed',
+                        '!text-slate-400',
                         isCollapsed && 'justify-center px-2'
                     )}
                     title={item.comingSoon ? `${item.name} - Coming Soon` : `${item.name} - Disabled`}
@@ -287,7 +287,7 @@ const NavItemComponent: React.FC<NavItemComponentProps> = ({
                         <>
                             <span className="flex-1">{item.name}</span>
                             {item.comingSoon && (
-                                <Badge variant="warning" size="sm" className="text-xs">
+                                <Badge variant="warning" size="sm" className="text-xs bg-yellow-900 dark:bg-yellow-900 !text-yellow-100">
                                     Soon
                                 </Badge>
                             )}
