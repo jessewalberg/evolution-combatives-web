@@ -3,7 +3,6 @@ import { shownText } from '@/src/lib/shown-error';
 import { validateApiAuthWithSession } from '@/src/lib/api-auth';
 import { createAdminClient } from '@/src/lib/supabase';
 
-// Canonical monthly plan cents matching evolution-combatives-mobile/src/constants/subscriptionTiers.ts
 const SUBSCRIPTION_MONTHLY_CENTS: Record<string, number> = { none: 0, free: 0, tier1: 1999, tier2: 2999, tier3: 3999, beginner: 1999, intermediate: 2999, advanced: 3999 }
 const tierMonthlyCents = (tier: string | null | undefined) => SUBSCRIPTION_MONTHLY_CENTS[tier ?? ''] ?? 0
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
@@ -11,8 +10,8 @@ async function fetchAllActiveSubscriptions(supabase: ReturnType<typeof createAdm
     const all: Array<{ id: string; tier: string; status: string; current_period_end: string | null; created_at: string }> = []
     for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase.from('subscriptions').select('id, tier, status, current_period_end, created_at').eq('status', 'active').order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999)
-        if (error) return { data: null, error }
-        const batch = data || []; all.push(...batch); if (batch.length < 1000) return { data: all, error: null }
+        if (error || !data || data.length < 1000) return error ? { data: null, error } : { data: [...all, ...(data || [])], error: null }
+        all.push(...data)
     }
 }
 
@@ -45,7 +44,7 @@ export async function GET() {
                 .select('id, created_at')
                 .order('created_at', { ascending: false }),
 
-            // Subscriptions metrics (paged past PostgREST 1000-row cap)
+            // Subscriptions metrics
             fetchAllActiveSubscriptions(supabase),
 
             // Videos metrics
@@ -69,8 +68,7 @@ export async function GET() {
             console.error('Videos query error:', videosResult.error)
             throw videosResult.error
         }
-        if (pendingQuestionsResult.error) throw pendingQuestionsResult.error
-        if (progressResult.error) throw progressResult.error
+        if (pendingQuestionsResult.error || progressResult.error) throw pendingQuestionsResult.error || progressResult.error
 
         console.log('Dashboard API queries done')
 
@@ -87,25 +85,23 @@ export async function GET() {
             new Date(u.created_at) >= sixtyDaysAgo && new Date(u.created_at) < thirtyDaysAgo
         ).length || 0
 
-        const activeSubs = subscriptionsResult.data || []
-        const activeSubscriptions = activeSubs.length
-        const sumCents = (rows: typeof activeSubs) => rows.reduce((sum, sub) => sum + tierMonthlyCents(sub.tier), 0)
-        const monthlyRevenue = sumCents(activeSubs) / 100
-        const revenueThisMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= thirtyDaysAgo))
-        const revenueLastMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= sixtyDaysAgo && new Date(s.created_at) < thirtyDaysAgo))
+        const activeSubs = subscriptionsResult.data || [], activeSubscriptions = activeSubs.length
+        const sumCents = (rows: typeof activeSubs) => rows.reduce((sum, sub) => sum + tierMonthlyCents(sub.tier), 0), monthlyRevenue = sumCents(activeSubs) / 100
+        const revenueThisMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= thirtyDaysAgo)), revenueLastMonthCents = sumCents(activeSubs.filter(s => new Date(s.created_at) >= sixtyDaysAgo && new Date(s.created_at) < thirtyDaysAgo))
 
         const totalVideos = videosResult.data?.length || 0
-        const videosThisMonth = videosResult.data?.filter(v => new Date(v.created_at) >= thirtyDaysAgo).length || 0
+        const videosThisMonth = videosResult.data?.filter(v =>
+            new Date(v.created_at) >= thirtyDaysAgo
+        ).length || 0
+        const processingVideos = videosResult.data?.filter(v =>
+            v.processing_status === 'processing' || v.processing_status === 'uploading'
+        ).length || 0
         const videosLastMonth = videosResult.data?.filter(v => new Date(v.created_at) >= sixtyDaysAgo && new Date(v.created_at) < thirtyDaysAgo).length || 0
-        const processingVideos = videosResult.data?.filter(v => v.processing_status === 'processing' || v.processing_status === 'uploading').length || 0
         const systemAlerts = videosResult.data?.filter(v => v.processing_status === 'error').length || 0
 
-        const progressRows = progressResult.data || []
-        const avgSeconds = (rows: typeof progressRows) => rows.length > 0 ? Math.round(rows.reduce((sum, r) => sum + (r.progress_seconds || 0), 0) / rows.length) : 0
-        const avgEngagementTime = avgSeconds(progressRows)
-        const engagementThisMonth = avgSeconds(progressRows.filter(p => p.last_watched_at && new Date(p.last_watched_at) >= thirtyDaysAgo))
-        const engagementLastMonth = avgSeconds(progressRows.filter(p => p.last_watched_at && new Date(p.last_watched_at) >= sixtyDaysAgo && new Date(p.last_watched_at) < thirtyDaysAgo))
-        const pendingQA = pendingQuestionsResult.count ?? pendingQuestionsResult.data?.length ?? 0
+        const progressRows = progressResult.data || [], avgSeconds = (rows: typeof progressRows) => rows.length > 0 ? Math.round(rows.reduce((sum, r) => sum + (r.progress_seconds || 0), 0) / rows.length) : 0
+        const avgEngagementTime = avgSeconds(progressRows), pendingQA = pendingQuestionsResult.count ?? pendingQuestionsResult.data?.length ?? 0
+        const engagementThisMonth = avgSeconds(progressRows.filter(p => p.last_watched_at && new Date(p.last_watched_at) >= thirtyDaysAgo)), engagementLastMonth = avgSeconds(progressRows.filter(p => p.last_watched_at && new Date(p.last_watched_at) >= sixtyDaysAgo && new Date(p.last_watched_at) < thirtyDaysAgo))
 
         const metrics = {
             totalUsers,
