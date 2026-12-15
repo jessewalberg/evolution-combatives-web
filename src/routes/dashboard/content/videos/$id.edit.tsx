@@ -45,7 +45,7 @@ import {
 // Custom Textarea Component
 const CustomTextarea = ({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (
     <textarea
-        className={`w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-neutral-0 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed resize-y min-h-[80px] ${className || ''}`}
+        className={`w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md text-foreground dark:text-neutral-0! text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed resize-y min-h-[80px] ${className || ''}`}
         {...props}
     />
 )
@@ -72,7 +72,7 @@ const CustomSelect = ({
             value={value || ''}
             onChange={(e) => onChange?.(e.target.value)}
             disabled={disabled}
-            className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md text-neutral-0 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed appearance-none pr-10"
+            className="w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md text-foreground dark:text-neutral-0! text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed appearance-none pr-10"
         >
             {placeholder && <option value="">{placeholder}</option>}
             {options.map((option) => (
@@ -82,7 +82,7 @@ const CustomSelect = ({
             ))}
         </select>
         <div className="absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none">
-            <svg className="h-4 w-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-4 w-4 text-slate-600 dark:text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
         </div>
@@ -357,8 +357,8 @@ function VideoEditPage() {
         return (
             <div className="flex flex-col items-center justify-center min-h-screen space-y-4">
                 <XCircleIcon className="h-16 w-16 text-error-500" />
-                <h1 className="text-2xl font-bold text-neutral-0">Video Not Found</h1>
-                <p className="text-neutral-400">The video you&apos;re looking for doesn&apos;t exist or you don&apos;t have permission to view it.</p>
+                <h1 className="text-2xl font-bold text-foreground dark:text-neutral-0">Video Not Found</h1>
+                <p className="text-slate-600 dark:text-neutral-400">The video you&apos;re looking for doesn&apos;t exist or you don&apos;t have permission to view it.</p>
                 <Button onClick={() => navigate({ to: '/dashboard/content/videos' as never })}>
                     <ArrowLeftIcon className="h-4 w-4 mr-2" />
                     Back to Videos
@@ -371,7 +371,7 @@ function VideoEditPage() {
     const categories = categoriesQuery.data || []
 
     return (
-        <div className="min-h-screen bg-neutral-950 p-6">
+        <div className="min-h-screen bg-background dark:bg-neutral-950! p-6">
             <div className="max-w-6xl mx-auto space-y-6">
                 {/* Header */}
                 <div className="flex flex-wrap items-center justify-between gap-y-3">
@@ -381,8 +381,8 @@ function VideoEditPage() {
                             Back to Videos
                         </Button>
                         <div>
-                            <h1 className="text-3xl font-bold text-neutral-0">Edit Video</h1>
-                            <p className="text-neutral-400">Modify video details and settings</p>
+                            <h1 className="text-3xl font-bold text-foreground dark:text-neutral-0">Edit Video</h1>
+                            <p className="text-slate-600 dark:text-neutral-400">Modify video details and settings</p>
                         </div>
                     </div>
 
@@ -451,7 +451,7 @@ function VideoEditPage() {
                                             name="title"
                                             render={({ field }) => (
                                                 <FormItem>
-                                                    <FormLabel>Title</FormLabel>
+                                                    <FormLabel className="text-neutral-900 dark:text-neutral-0">Title</FormLabel>
                                                     <FormControl>
                                                         <Input
                                                             placeholder="e.g., Weapon Retention Basics"
@@ -469,7 +469,7 @@ function VideoEditPage() {
                                             name="description"
                                             render={({ field }) => (
                                                 <FormItem>
-                                                    <FormLabel>Description</FormLabel>
+                                                    <FormLabel className="text-neutral-900 dark:text-neutral-0">Description</FormLabel>
                                                     <FormControl>
                                                         <CustomTextarea
                                                             placeholder="Detailed description of the video content and learning objectives..."
@@ -488,7 +488,7 @@ function VideoEditPage() {
                                                 name="categoryId"
                                                 render={({ field }) => (
                                                     <FormItem>
-                                                        <FormLabel>Category</FormLabel>
+                                                        <FormLabel className="text-neutral-900 dark:text-neutral-0">Category</FormLabel>
                                                         <FormControl>
                                                             <CustomSelect
                                                                 placeholder="Select a category"
@@ -511,7 +511,7 @@ function VideoEditPage() {
                                                 name="subscriptionTierRequired"
                                                 render={({ field }) => (
                                                     <FormItem>
-                                                        <FormLabel>Required Tier</FormLabel>
+                                                        <FormLabel className="text-neutral-900 dark:text-neutral-0">Required Tier</FormLabel>
                                                         <FormControl>
                                                             <CustomSelect
                                                                 placeholder="Select required tier"
@@ -536,7 +536,7 @@ function VideoEditPage() {
                                             name="tags"
                                             render={({ field }) => (
                                                 <FormItem>
-                                                    <FormLabel>Tags (comma-separated)</FormLabel>
+                                                    <FormLabel className="text-neutral-900 dark:text-neutral-0">Tags (comma-separated)</FormLabel>
                                                     <FormControl>
                                                         <Input
                                                             placeholder="e.g., defensive tactics, weapon retention, close quarters"
@@ -554,7 +554,7 @@ function VideoEditPage() {
                                             name="isPublished"
                                             render={({ field }) => (
                                                 <FormItem>
-                                                    <div className="flex items-center space-x-2">
+                                                    <FormLabel htmlFor="isPublished" className="flex items-center gap-2 min-h-6 py-0.5 -my-0.5 text-sm font-medium text-neutral-900 dark:text-neutral-0">
                                                         <input
                                                             type="checkbox"
                                                             id="isPublished"
@@ -563,10 +563,8 @@ function VideoEditPage() {
                                                             disabled={!canEditContent || updateVideoMutation.isPending}
                                                             className="h-4 w-4 text-primary-600 focus:ring-primary-500 border-neutral-700 rounded bg-neutral-800"
                                                         />
-                                                        <FormLabel htmlFor="isPublished" className="text-sm font-medium">
-                                                            Published (visible to users)
-                                                        </FormLabel>
-                                                    </div>
+                                                        <span>Published (visible to users)</span>
+                                                    </FormLabel>
                                                     <FormMessage />
                                                 </FormItem>
                                             )}
@@ -667,7 +665,7 @@ function VideoEditPage() {
                                         />
                                         <label
                                             htmlFor="thumbnail-upload"
-                                            className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-neutral-0 bg-neutral-800 border border-neutral-700 rounded-md hover:bg-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed w-full"
+                                            className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-foreground dark:text-neutral-0! bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed w-full"
                                         >
                                             <CloudArrowUpIcon className="h-4 w-4 mr-2" />
                                             Upload Custom Thumbnail
@@ -687,29 +685,29 @@ function VideoEditPage() {
                             </CardHeader>
                             <CardContent className="space-y-3">
                                 <div className="flex justify-between">
-                                    <span className="text-neutral-400">Created</span>
-                                    <span className="text-neutral-0">
+                                    <span className="text-slate-600 dark:text-neutral-400">Created</span>
+                                    <span className="text-foreground dark:text-neutral-0">
                                         {new Date(video.created_at).toLocaleDateString()}
                                     </span>
                                 </div>
                                 <div className="flex justify-between">
-                                    <span className="text-neutral-400">Last Updated</span>
-                                    <span className="text-neutral-0">
+                                    <span className="text-slate-600 dark:text-neutral-400">Last Updated</span>
+                                    <span className="text-foreground dark:text-neutral-0">
                                         {new Date(video.updated_at).toLocaleDateString()}
                                     </span>
                                 </div>
                                 {video.duration_seconds && (
                                     <div className="flex justify-between">
-                                        <span className="text-neutral-400">Duration</span>
-                                        <span className="text-neutral-0">
+                                        <span className="text-slate-600 dark:text-neutral-400">Duration</span>
+                                        <span className="text-foreground dark:text-neutral-0">
                                             {Math.floor(video.duration_seconds / 60)}:{(video.duration_seconds % 60).toString().padStart(2, '0')}
                                         </span>
                                     </div>
                                 )}
                                 {video.cloudflare_video_id && (
                                     <div className="flex justify-between">
-                                        <span className="text-neutral-400">Stream ID</span>
-                                        <span className="text-neutral-0 font-mono text-xs">
+                                        <span className="text-slate-600 dark:text-neutral-400">Stream ID</span>
+                                        <span className="text-foreground dark:text-neutral-0 font-mono text-xs">
                                             {video.cloudflare_video_id.substring(0, 8)}...
                                         </span>
                                     </div>
