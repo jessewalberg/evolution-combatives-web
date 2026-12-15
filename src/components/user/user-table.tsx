@@ -633,7 +633,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </label>
                                     <div className="space-y-2">
                                         {USER_STATUSES.map(status => (
-                                            <label key={status.value} className="flex items-center">
+                                            <label key={status.value} className="flex items-center min-h-6 cursor-pointer">
                                                 <input
                                                     type="checkbox"
                                                     checked={filters.status.includes(status.value)}
@@ -653,7 +653,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </label>
                                     <div className="space-y-2">
                                         {SUBSCRIPTION_TIERS.map(tier => (
-                                            <label key={tier.value} className="flex items-center">
+                                            <label key={tier.value} className="flex items-center min-h-6 cursor-pointer">
                                                 <input
                                                     type="checkbox"
                                                     checked={filters.tier.includes(tier.value)}
@@ -673,7 +673,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </label>
                                     <div className="space-y-2">
                                         {ADMIN_ROLES.map(role => (
-                                            <label key={role.value} className="flex items-center">
+                                            <label key={role.value} className="flex items-center min-h-6 cursor-pointer">
                                                 <input
                                                     type="checkbox"
                                                     checked={filters.adminRole.includes(role.value)}
@@ -693,7 +693,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                     </label>
                                     <div className="space-y-2">
                                         {ACTIVITY_STATUSES.map(activity => (
-                                            <label key={activity.value} className="flex items-center">
+                                            <label key={activity.value} className="flex items-center min-h-6 cursor-pointer">
                                                 <input
                                                     type="checkbox"
                                                     checked={filters.activityStatus.includes(activity.value)}
@@ -765,13 +765,15 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                         <TableHeader>
                             <TableRow>
                                 <TableHead className="w-10 px-2.5">
-                                    <input
-                                        type="checkbox"
-                                        aria-label="Select all users"
-                                        checked={selectedUsers.size === paginatedUsers.length && paginatedUsers.length > 0}
-                                        onChange={(e) => handleSelectAll(e.target.checked)}
-                                        className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"
-                                    />
+                                    <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            aria-label="Select all users"
+                                            checked={selectedUsers.size === paginatedUsers.length && paginatedUsers.length > 0}
+                                            onChange={(e) => handleSelectAll(e.target.checked)}
+                                            className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"
+                                        />
+                                    </label>
                                 </TableHead>
                                 <TableHead
                                     className="px-2.5 cursor-pointer group hover:bg-neutral-800/50 transition-colors"
@@ -825,13 +827,15 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                             {paginatedUsers.map((user) => (
                                 <TableRow key={user.id}>
                                     <TableCell className="px-2.5">
-                                        <input
-                                            type="checkbox"
-                                            aria-label={`Select ${[user.firstName, user.lastName].join(' ').trim() || user.email}`}
-                                            checked={selectedUsers.has(user.id)}
-                                            onChange={(e) => handleUserSelect(user.id, e.target.checked)}
-                                            className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"
-                                        />
+                                        <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Select ${[user.firstName, user.lastName].join(' ').trim() || user.email}`}
+                                                checked={selectedUsers.has(user.id)}
+                                                onChange={(e) => handleUserSelect(user.id, e.target.checked)}
+                                                className="rounded border-neutral-600 bg-neutral-800 text-primary-500 focus:ring-primary-500"
+                                            />
+                                        </label>
                                     </TableCell>
                                     <TableCell className="px-2.5 max-w-[290px] 2xl:max-w-[340px]">
                                         <div className="flex items-center gap-2.5">

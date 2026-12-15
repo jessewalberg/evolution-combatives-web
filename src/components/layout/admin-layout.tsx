@@ -466,7 +466,7 @@ interface BreadcrumbProps {
 
 const Breadcrumb: React.FC<BreadcrumbProps> = ({ items }) => {
     return (
-        <nav aria-label="Current section" className="flex items-center space-x-2 text-sm min-w-0 overflow-hidden whitespace-nowrap">
+        <nav aria-label="Current section" className="flex items-center space-x-2 text-sm min-w-0 overflow-hidden whitespace-nowrap py-0.5 -my-0.5">
             {items.map((item, index) => (
                 <React.Fragment key={index}>
                     {index > 0 && (
@@ -475,7 +475,7 @@ const Breadcrumb: React.FC<BreadcrumbProps> = ({ items }) => {
                     {item.href ? (
                         <Link
                             href={item.href}
-                            className="text-muted-foreground hover:text-foreground transition-colors"
+                            className="inline-flex min-h-6 min-w-6 shrink-0 items-center py-0.5 -my-0.5 text-muted-foreground hover:text-foreground transition-colors"
                         >
                             {item.name}
                         </Link>

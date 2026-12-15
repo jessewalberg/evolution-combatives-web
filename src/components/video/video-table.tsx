@@ -403,13 +403,15 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                         <TableHeader>
                             <TableRow>
                                 <TableHead className="w-12">
-                                    <input
-                                        type="checkbox"
-                                        aria-label="Select all videos"
-                                        checked={paginatedVideos.length > 0 && paginatedVideos.every(v => selectedVideos.has(v.id))}
-                                        onChange={(e) => handleSelectAll(e.target.checked)}
-                                        className="rounded border-input bg-background text-primary focus:ring-primary"
-                                    />
+                                    <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            aria-label="Select all videos"
+                                            checked={paginatedVideos.length > 0 && paginatedVideos.every(v => selectedVideos.has(v.id))}
+                                            onChange={(e) => handleSelectAll(e.target.checked)}
+                                            className="rounded border-input bg-background text-primary focus:ring-primary"
+                                        />
+                                    </label>
                                 </TableHead>
                                 <TableHead
                                     className="cursor-pointer group hover:bg-accent/50 transition-colors"
@@ -463,13 +465,15 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                             {paginatedVideos.map((video) => (
                                 <TableRow key={video.id} className="hover:bg-accent/50">
                                     <TableCell>
-                                        <input
-                                            type="checkbox"
-                                            aria-label={`Select ${video.title}`}
-                                            checked={selectedVideos.has(video.id)}
-                                            onChange={(e) => handleVideoSelect(video.id, e.target.checked)}
-                                            className="rounded border-input bg-background text-primary focus:ring-primary"
-                                        />
+                                        <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Select ${video.title}`}
+                                                checked={selectedVideos.has(video.id)}
+                                                onChange={(e) => handleVideoSelect(video.id, e.target.checked)}
+                                                className="rounded border-input bg-background text-primary focus:ring-primary"
+                                            />
+                                        </label>
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex items-center gap-3">
