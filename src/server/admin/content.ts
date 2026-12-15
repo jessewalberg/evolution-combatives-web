@@ -1,3 +1,4 @@
+import { isVideoUuid } from '@/src/server/content/videos'
 import { json } from '@/src/lib/http';
 import { shownText } from '@/src/lib/shown-error';
 import { createAdminClient } from '@/src/lib/supabase';
@@ -16,6 +17,15 @@ const finishBatch = (r: BatchStats, fb: string) => { r.success = r.failed === 0 
 
 export async function POST({ request }: { request: Request }) {
     try {
+        const { action, ...data } = await request.json()
+        if (['updateVideo', 'deleteVideo', 'getVideoAnalytics'].includes(action) && !isVideoUuid(data.videoId)) {
+            return json({ success: false, error: 'Invalid video ID' }, { status: 400 })
+        }
+        if (['bulkUpdateVideoStatus', 'bulkDeleteVideos'].includes(action) &&
+            (!Array.isArray(data.videoIds) || !data.videoIds.length || !data.videoIds.every(isVideoUuid))) {
+            return json({ success: false, error: 'Expected a non-empty list of video UUIDs' }, { status: 400 })
+        }
+
         // Authenticate user and check permissions
         const authResult = await validateApiAuthWithSession('content.read')
 
@@ -23,7 +33,6 @@ export async function POST({ request }: { request: Request }) {
             return authResult.error
         }
 
-        const { action, ...data } = await request.json()
         const perm = action === 'deleteVideo' || action === 'bulkDeleteVideos' ? 'content.delete' : action === 'fetchContentStats' || action === 'getVideoAnalytics' ? 'content.read' : 'content.write'
         if (!hasPermission(authResult.user.role, perm)) return json({ success: false, error: 'Insufficient permissions' }, { status: 403 })
         const supabase = createAdminClient()
@@ -103,8 +112,7 @@ export async function POST({ request }: { request: Request }) {
 
                 return json({ success: true, data: updatedVideo })
 
-    case 'deleteVideo':
-                if (!data.videoId || typeof data.videoId !== 'string') return json({ success: false, error: 'Video ID is required' }, { status: 400 })
+            case 'deleteVideo':
                 const { error: videoError } = await supabase
                     .from('videos')
                     .delete()
@@ -117,7 +125,6 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true })
 
             case 'bulkUpdateVideoStatus':
-                if (!Array.isArray(data.videoIds) || !data.videoIds.length) return json({ success: false, error: 'videoIds must be a non-empty array' }, { status: 400 })
                 const results = {
                     success: false,
                     processed: 0,
@@ -132,28 +139,33 @@ export async function POST({ request }: { request: Request }) {
                 )
                 if (!Object.keys(filteredBulkUpdateData).length) return json({ success: false, error: 'No valid update fields provided' }, { status: 400 })
 
-                for (const videoId of data.videoIds) {
+                const publish = filteredBulkUpdateData.is_published === true
+                const status = filteredBulkUpdateData.processing_status
+                // Bound the PostgREST URL and check readiness in the write itself.
+                const batchSize = publish || status === 'ready' ? 50 : 1
+                for (let start = 0; start < data.videoIds.length; start += batchSize) {
+                    const ids: string[] = data.videoIds.slice(start, start + batchSize)
+                    if (publish && status !== undefined && status !== 'ready') {
+                        ids.forEach(id => failBatchRow(results, id, 'Cannot publish video until processing is ready'))
+                        continue
+                    }
                     try {
-                        if (filteredBulkUpdateData.is_published === true && filteredBulkUpdateData.processing_status !== 'ready') {
-                            if (filteredBulkUpdateData.processing_status !== undefined) { failBatchRow(results, videoId, 'Cannot publish video until processing is ready'); continue }
-                            const { data: cur, error } = await supabase.from('videos').select('id, processing_status').eq('id', videoId).single()
-                            if (error || !cur) { failBatchRow(results, videoId, error ? handleSupabaseError(error).message : 'Video not found'); continue }
-                            if (cur.processing_status !== 'ready') { failBatchRow(results, videoId, 'Cannot publish video until processing is ready'); continue }
+                        let query = supabase.from('videos').update({ ...filteredBulkUpdateData, updated_at: new Date().toISOString() }).in('id', ids)
+                        if (publish && status === undefined) query = query.eq('processing_status', 'ready')
+                        const { data: rows, error } = await query.select('id')
+                        if (error) throw handleSupabaseError(error)
+                        const updated = new Set(rows.map(row => row.id.toLowerCase()))
+                        for (const id of ids) {
+                            if (updated.has(id.toLowerCase())) results.processed++
+                            else failBatchRow(results, id, publish ? 'Video missing or not ready' : 'Video not found')
                         }
-                        let q = supabase.from('videos').update({ ...filteredBulkUpdateData, updated_at: new Date().toISOString() }).eq('id', videoId)
-                        if (filteredBulkUpdateData.is_published === true && filteredBulkUpdateData.processing_status === undefined) q = q.eq('processing_status', 'ready')
-                        const { data: rows, error } = await q.select('id')
-                        if (error || !rows?.length) failBatchRow(results, videoId, error ? handleSupabaseError(error).message : 'Video not found')
-                        else results.processed++
                     } catch (error) {
-                        results.failed++; results.failedIds.push(videoId)
-                        results.errors.push(`Video ${videoId}: ${shownText(error, 'Unknown error')}`)
+                        ids.forEach(id => failBatchRow(results, id, shownText(error, 'Unknown error')))
                     }
                 }
                 return finishBatch(results, 'Bulk update failed')
 
             case 'bulkDeleteVideos':
-                if (!Array.isArray(data.videoIds) || !data.videoIds.length) return json({ success: false, error: 'videoIds must be a non-empty array' }, { status: 400 })
                 const deleteResults = {
                     success: false,
                     processed: 0,

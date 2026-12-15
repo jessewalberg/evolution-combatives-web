@@ -45,6 +45,7 @@ import {
     TrashIcon,
     VideoCameraIcon,
     EyeIcon,
+    ExclamationTriangleIcon,
     ClockIcon,
     ArrowPathIcon
 } from '@heroicons/react/24/outline'
@@ -114,7 +115,10 @@ function VideoLibraryPage() {
     const canViewAnalytics = hasPermission('analytics.read')
 
     // Queries
-    const videosQuery = useQuery({
+    type VideoPage = Awaited<ReturnType<typeof clientContentService.fetchVideos>> & {
+        summary?: { total: number; published: number; processing: number; error: number }
+    }
+    const videosQuery = useQuery<VideoPage>({
         queryKey: queryKeys.videosList(contentFilters, pagination),
         queryFn: () => clientContentService.fetchVideos(contentFilters, pagination),
         enabled: !!user && !!profile?.admin_role
@@ -235,6 +239,10 @@ function VideoLibraryPage() {
     // Get videos data safely (these run during server rendering too, so they log nothing)
     const videosData = useMemo(() => videosQuery.data?.data || [], [videosQuery.data])
 
+    // Without a summary the unfiltered library fits on this page.
+    const summary = videosQuery.data?.summary
+    const errors = summary?.error ?? videosData.filter(v => v.processing_status === 'error').length
+    const showErrors = !!summary || errors > 0
     const totalVideos = useMemo(() => videosQuery.data?.count ?? videosQuery.data?.totalCount ?? videosData.length ?? 0, [videosQuery.data?.count, videosQuery.data?.totalCount, videosData.length])
     const currentPageSize = videosQuery.data?.pageSize ?? pagination.pageSize ?? 20, totalPages = videosQuery.data?.totalPages ?? (totalVideos > 0 ? Math.ceil(totalVideos / currentPageSize) : 0)
 
@@ -485,7 +493,7 @@ function VideoLibraryPage() {
                     <StatsCardGrid columns={4}>
                         <StatsCard
                             title="Total Videos"
-                            value={totalVideos}
+                            value={summary?.total ?? totalVideos}
                             metricType="count"
                             icon={VideoCameraIcon}
                             variant="metric"
@@ -493,7 +501,7 @@ function VideoLibraryPage() {
                         />
                         <StatsCard
                             title="Published"
-                            value={videosData.filter((v: VideoWithRelations) => Boolean(v.is_published)).length}
+                            value={summary?.published ?? videosData.filter(v => v.is_published).length}
                             metricType="count"
                             subtitle="Ready to view"
                             icon={CheckIcon}
@@ -502,7 +510,7 @@ function VideoLibraryPage() {
                         />
                         <StatsCard
                             title="Processing"
-                            value={videosData.filter((v: VideoWithRelations) => v.processing_status === 'processing').length}
+                            value={summary?.processing ?? videosData.filter(v => v.processing_status === 'processing').length}
                             metricType="count"
                             subtitle="Being processed"
                             icon={ClockIcon}
@@ -510,10 +518,10 @@ function VideoLibraryPage() {
                             isLoading={videosQuery.isLoading}
                         />
                         <StatsCard
-                            title="Total Views"
-                            value={videosData.reduce((sum: number, v: VideoWithRelations) => sum + (v.view_count || 0), 0)}
+                            title={showErrors ? 'Errors' : 'Total Views'}
+                            value={showErrors ? errors : videosData.reduce((sum, v) => sum + (v.view_count || 0), 0)}
                             metricType="count"
-                            icon={EyeIcon}
+                            icon={showErrors ? ExclamationTriangleIcon : EyeIcon}
                             variant="metric"
                             isLoading={videosQuery.isLoading}
                         />

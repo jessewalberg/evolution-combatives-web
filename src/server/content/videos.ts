@@ -1,3 +1,4 @@
+import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
 import { contentMutations, contentQueries } from '@/src/services/content'
@@ -7,14 +8,38 @@ import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 const VALID_STATUSES = new Set<ProcessingStatus>(['uploading', 'processing', 'ready', 'error'])
 const VALID_TIERS = new Set<SubscriptionTier>(['none', 'tier1', 'tier2', 'tier3'])
 
+export function isVideoUuid(value: unknown): value is string {
+    return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+}
+
+async function librarySummary(unfilteredTotal?: number) {
+    const db = createAdminClient()
+    const count = () => db.from('videos').select('id', { count: 'exact', head: true })
+    const [total, published, processing, error] = await Promise.all([
+        unfilteredTotal === undefined ? count() : { count: unfilteredTotal, error: null },
+        count().eq('is_published', true),
+        count().eq('processing_status', 'processing'),
+        count().eq('processing_status', 'error'),
+    ])
+    for (const result of [total, published, processing, error]) {
+        if (result.error || result.count == null) throw new Error('Video count unavailable')
+    }
+    return { total: total.count, published: published.count, processing: processing.count, error: error.count }
+}
+
 export async function GET({ request }: { request: Request }) {
+    const { searchParams } = new URL(request.url)
+    for (const key of ['categoryId', 'disciplineId']) {
+        if (!searchParams.getAll(key).every(isVideoUuid)) {
+            return json({ success: false, error: 'Invalid video filter ID' }, { status: 400 })
+        }
+    }
     const authResult = await validateApiAuthWithSession('content.read')
     if ('error' in authResult) {
         return authResult.error
     }
 
     try {
-        const { searchParams } = new URL(request.url)
         const filters: ContentFilters = {
             search: (searchParams.get('search') ?? searchParams.get('searchQuery'))?.trim() || undefined,
             categoryId: searchParams.get('categoryId')?.trim() || undefined,
@@ -44,8 +69,12 @@ export async function GET({ request }: { request: Request }) {
         // Fixed text only: the filters hold what was typed into the search box.
         console.log('Fetching videos')
         const result = await contentQueries.fetchVideos(filters, pagination)
+        const filtered = Object.values(filters).some(value => value !== undefined)
+        const summary = filtered || result.totalCount > result.data.length
+            ? await librarySummary(filtered ? undefined : result.totalCount)
+            : undefined
         console.log('Videos fetched')
-        return json({ success: true, data: result })
+        return json({ success: true, data: { ...result, summary } })
     } catch (error) {
         console.error('Videos GET API error:', error)
         return json(
@@ -75,6 +104,7 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true, data: video })
 
             case 'update':
+                if (!isVideoUuid(data.id)) return json({ success: false, error: 'Invalid video ID' }, { status: 400 })
                 const updatedVideo = await contentMutations.updateVideo(data.id, data.updateData)
                 return json({ success: true, data: updatedVideo })
 
