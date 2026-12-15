@@ -286,7 +286,7 @@ const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
                 aria-label="Breadcrumb navigation"
                 {...props}
             >
-                <ol className="flex items-center space-x-1 min-w-0 flex-1">
+                <ol className="flex items-center gap-1 min-w-0 flex-1">
                     {isCollapsed ? (
                         <>
                             {/* First item */}
