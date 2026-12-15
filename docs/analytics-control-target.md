@@ -27,3 +27,15 @@ The [axe rules](https://github.com/dequelabs/axe-core/blob/develop/doc/rule-desc
 are selected by ID because `target-size` is tagged `wcag22aa` while
 [small text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 requires 4.5:1 under `wcag2aa`. Both rules must pass on the button.
+
+## Empty key (PROD-3150)
+
+The same command first builds with `VITE_POSTHOG_KEY=''`, then rebuilds with
+`phc_standin` because [Vite replaces these values at build time](https://vite.dev/guide/env-and-mode).
+In both browsers and themes, all three pages must hydrate and load the footer.
+The footer imports the control after mount, so the server's empty markup alone
+proves nothing. A [Playwright init script](https://playwright.dev/docs/api/class-page#page-add-init-script)
+observes the control reading consent without changing the value. After React has
+had a chance to paint, the DOM must contain no consent button, Analytics label
+or “Analytics on” or “Analytics off” text, even on hidden elements.
+The stand-in build still checks the button's 32 pixel minimum height and contrast.
