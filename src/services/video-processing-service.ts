@@ -200,6 +200,9 @@ class VideoProcessingService {
      * Call this on service start to resume monitoring existing processing videos
      */
     async initializeFromDatabase() {
+        // A relative API path needs a browser origin.
+        if (typeof window === 'undefined') return
+
         try {
             const response = await fetch('/api/video-processing/get-processing', {
                 credentials: 'include',
@@ -236,17 +239,5 @@ class VideoProcessingService {
 
 // Create singleton instance
 export const videoProcessingService = new VideoProcessingService()
-
-// Auto-start the service when the module loads (server-side only)
-// Note: This service should only run on the server-side, not in the browser
-// Client-side components should use API calls to trigger processing updates
-if (typeof window === 'undefined') {
-    // Start after a delay to ensure the environment is initialized
-    setTimeout(() => {
-        videoProcessingService.initializeFromDatabase().then(() => {
-            videoProcessingService.start()
-        })
-    }, 2000)
-}
 
 export default videoProcessingService
