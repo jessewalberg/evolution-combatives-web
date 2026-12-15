@@ -111,7 +111,7 @@ export async function POST({ request }: { request: Request }) {
 
         const priceId = readRequiredStripePriceId(priceEnvName)
 
-        if (activeSub?.stripe_subscription_id) {
+        if (false && activeSub?.stripe_subscription_id) {
             if (activeSub.tier === tier) {
                 return json({ success: false, error: 'Already subscribed to this tier' }, { status: 400 })
             }
