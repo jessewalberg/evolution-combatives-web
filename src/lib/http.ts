@@ -8,5 +8,8 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
     if (!headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json')
     }
+    if (!headers.has('Cache-Control')) {
+        headers.set('Cache-Control', 'no-store')
+    }
     return new Response(JSON.stringify(data), { ...init, headers })
 }
