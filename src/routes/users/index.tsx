@@ -23,6 +23,7 @@ import { queryKeys } from '@/src/lib/query-client'
 import { downloadCsv } from '@/src/lib/csv'
 import type { Profile } from 'shared/types/database'
 import { SUBSCRIPTION_TIER_HIERARCHY, type SubscriptionTier } from '@/src/lib/shared/constants/subscriptionTiers'
+import { SUBSCRIPTION_MONTHLY_CENTS } from '@/src/lib/shared/subscription-pricing'
 
 // Icons
 import {
@@ -103,6 +104,10 @@ interface ProgressData {
 
 const PROFILE_BATCH_SIZE = 50, SUBSCRIPTION_BATCH_SIZE = 200, EXPORT_USER_CHUNK_SIZE = 100, EXPORT_PROGRESS_BATCH_SIZE = 500
 const LEGACY_TIER_FILTER_MAP: Record<string, string> = { beginner: 'tier1', intermediate: 'tier2', advanced: 'tier3' }
+
+function formatMonthlyRate(cents: number): string {
+    return `$${(cents / 100).toFixed(2)}/month`
+}
 
 async function fetchPagedRows<T extends { id?: string }>(
     batchSize: number,
@@ -790,7 +795,7 @@ function UsersPage() {
                         title="Tier 1"
                         value={stats?.subscriptionDistribution.tier1 || 0}
                         metricType="count"
-                        subtitle="$9/month"
+                        subtitle={formatMonthlyRate(SUBSCRIPTION_MONTHLY_CENTS.tier1)}
                         variant="metric"
                         size="sm"
                         isLoading={userStatsQuery.isLoading}
@@ -799,7 +804,7 @@ function UsersPage() {
                         title="Tier 2"
                         value={stats?.subscriptionDistribution.tier2 || 0}
                         metricType="count"
-                        subtitle="$19/month"
+                        subtitle={formatMonthlyRate(SUBSCRIPTION_MONTHLY_CENTS.tier2)}
                         variant="engagement"
                         size="sm"
                         isLoading={userStatsQuery.isLoading}
@@ -808,7 +813,7 @@ function UsersPage() {
                         title="Tier 3"
                         value={stats?.subscriptionDistribution.tier3 || 0}
                         metricType="count"
-                        subtitle="$49/month"
+                        subtitle={formatMonthlyRate(SUBSCRIPTION_MONTHLY_CENTS.tier3)}
                         variant="revenue"
                         size="sm"
                         isLoading={userStatsQuery.isLoading}

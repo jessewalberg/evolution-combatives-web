@@ -2,9 +2,11 @@
  * Evolution Combatives - Subscription Tiers Constants
  * Business logic for subscription tiers, pricing, and features
  * 
- * @description Clean tier system: Tier 1 ($9), Tier 2 ($19), Tier 3 ($49)
+ * @description Clean tier system: Tier 1 ($19.99), Tier 2 ($29.99), Tier 3 ($39.99)
  * @author Evolution Combatives
  */
+
+import { SUBSCRIPTION_MONTHLY_CENTS } from '../subscription-pricing';
 
 // Define the subscription tier type locally to avoid circular dependency
 export type SubscriptionTier = 'none' | 'tier1' | 'tier2' | 'tier3';
@@ -25,19 +27,19 @@ export const SUBSCRIPTION_TIER_HIERARCHY: Record<SubscriptionTier, number> = {
 
 export const SUBSCRIPTION_PRICING = {
     [SUBSCRIPTION_TIERS.NONE]: {
-        monthly: 0,
+        monthly: SUBSCRIPTION_MONTHLY_CENTS.none / 100,
         currency: 'USD',
     },
     [SUBSCRIPTION_TIERS.TIER1]: {
-        monthly: 19,
+        monthly: SUBSCRIPTION_MONTHLY_CENTS.tier1 / 100,
         currency: 'USD',
     },
     [SUBSCRIPTION_TIERS.TIER2]: {
-        monthly: 29,
+        monthly: SUBSCRIPTION_MONTHLY_CENTS.tier2 / 100,
         currency: 'USD',
     },
     [SUBSCRIPTION_TIERS.TIER3]: {
-        monthly: 39,
+        monthly: SUBSCRIPTION_MONTHLY_CENTS.tier3 / 100,
         currency: 'USD',
     },
 } as const;
