@@ -707,11 +707,11 @@ function QAManagementPage() {
             )}
 
             {/* Search and Filters */}
-            <Card className="p-6">
-                <div className="space-y-4">
+            <Card className="p-3 sm:p-6">
+                <div className="@container space-y-4">
                     {/* Search Bar */}
-                    <div className="flex items-center gap-4">
-                        <div className="flex-1 relative">
+                    <div className="grid grid-cols-1 items-center gap-3 @min-[17rem]:grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[minmax(0,1fr)_auto_auto] @xl:gap-4">
+                        <div className="relative col-span-full min-w-0 @xl:col-span-1">
                             <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-neutral-400" />
                             <Input
                                 aria-label="Search questions, answers, or users"
@@ -728,7 +728,7 @@ function QAManagementPage() {
                                 ...prev,
                                 sortBy: e.target.value as QAFilters['sortBy']
                             }))}
-                            className="px-3 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md text-neutral-900 dark:text-neutral-50"
+                            className="w-full min-w-0 px-2 py-2 sm:px-3 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md text-neutral-900 dark:text-neutral-50"
                         >
                             <option value="created_at">Sort by Date</option>
                             <option value="priority">Sort by Priority</option>
