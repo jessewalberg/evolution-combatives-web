@@ -707,7 +707,7 @@ function QAManagementPage() {
             )}
 
             {/* Search and Filters */}
-            <Card className="p-3 sm:p-6">
+            <Card className="p-3 max-[360px]:px-1.5 sm:p-6">
                 <div className="@container space-y-4">
                     {/* Search Bar */}
                     <div className="grid grid-cols-1 items-center gap-3 @min-[17rem]:grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[minmax(0,1fr)_auto_auto] @xl:gap-4">
