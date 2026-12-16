@@ -194,6 +194,12 @@ export interface AvatarProps
     loading?: boolean
 }
 
+function buildAvatarLabel(alt?: string, name?: string, status?: string, role?: string) {
+    const base = alt || (name ? `Avatar for ${name}` : 'Avatar')
+    const extras = [status && `status ${status}`, role && role.replace('_', ' ')].filter(Boolean)
+    return [base, ...extras].join(', ')
+}
+
 /**
  * Professional Avatar Component
  * 
@@ -340,16 +346,16 @@ const Avatar = React.forwardRef<HTMLDivElement, AvatarProps>(
                 )}
                 onClick={isInteractive ? handleClick : onClick}
                 onKeyDown={isInteractive ? handleKeyDown : onKeyDown}
-                role={interactive ? 'button' : undefined}
+                role={interactive ? 'button' : 'img'}
                 tabIndex={interactive ? 0 : undefined}
-                aria-label={alt || `Avatar for ${name}`}
+                aria-label={buildAvatarLabel(alt, name, status, role)}
                 {...props}
             >
                 {/* Image */}
                 {src && (
                     <Image
                         src={src}
-                        alt={alt || name || 'Avatar'}
+                        alt=""
                         fill
                         className={cn(
                             'object-cover',
@@ -363,14 +369,14 @@ const Avatar = React.forwardRef<HTMLDivElement, AvatarProps>(
 
                 {/* Initials fallback */}
                 {shouldShowInitials && (
-                    <span className="font-medium leading-none">
+                    <span className="font-medium leading-none" aria-hidden="true">
                         {initials}
                     </span>
                 )}
 
                 {/* Loading state */}
                 {loading && (
-                    <div className="flex items-center justify-center">
+                    <div className="flex items-center justify-center" aria-hidden="true">
                         <svg
                             className="h-4 w-4 animate-spin text-neutral-400"
                             xmlns="http://www.w3.org/2000/svg"
@@ -398,7 +404,7 @@ const Avatar = React.forwardRef<HTMLDivElement, AvatarProps>(
                 {shouldShowStatus && (
                     <div
                         className={cn(statusIndicatorVariants({ size, status }))}
-                        aria-label={`Status: ${status}`}
+                        aria-hidden="true"
                     />
                 )}
 
@@ -409,7 +415,7 @@ const Avatar = React.forwardRef<HTMLDivElement, AvatarProps>(
                             roleBadgeVariants({ size }),
                             getRoleBadgeColor(role)
                         )}
-                        aria-label={`Role: ${role.replace('_', ' ')}`}
+                        aria-hidden="true"
                     >
                         {getRoleIcon(role, size || 'default')}
                     </div>
