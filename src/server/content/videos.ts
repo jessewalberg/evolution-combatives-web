@@ -2,7 +2,7 @@ import { parseJsonObject } from './categories-reorder'
 import { createAdminClient } from '@/src/lib/supabase'
 import { json } from '@/src/lib/http'
 import { shownText } from '@/src/lib/shown-error'
-import { contentMutations, contentQueries, ContentValidationError } from '@/src/services/content'
+import { contentMutations, contentQueries, ContentValidationError, isPlainObject } from '@/src/services/content'
 import type { VideoCreateData, VideoUpdate, ContentFilters, ProcessingStatus, SubscriptionTier } from '@/src/services/content'
 import { validateApiAuthWithSession } from '@/src/lib/api-auth'
 
@@ -108,6 +108,7 @@ export async function POST({ request }: { request: Request }) {
 
         switch (data.action) {
             case 'create':
+                if (!isPlainObject(data.videoData)) return json({ success: false, error: 'Invalid videoData payload' }, { status: 400 })
                 console.log('Creating video')
                 const video = await contentMutations.createVideo(data.videoData as VideoCreateData)
                 console.log('Video created successfully:', video.id)
@@ -115,6 +116,7 @@ export async function POST({ request }: { request: Request }) {
 
             case 'update':
                 if (!isVideoUuid(data.id)) return json({ success: false, error: 'Invalid video ID' }, { status: 400 })
+                if (!isPlainObject(data.updateData)) return json({ success: false, error: 'Invalid updateData payload' }, { status: 400 })
                 const updatedVideo = await contentMutations.updateVideo(data.id, data.updateData as VideoUpdate)
                 return json({ success: true, data: updatedVideo })
 

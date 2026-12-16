@@ -366,6 +366,10 @@ export const contentQueries = {
             supabase.from('videos').select('id', { count: 'exact', head: true }).eq('processing_status', 'processing')
         ])
 
+        // A failed count is an error, not a library of zero videos.
+        const firstErr = [disciplinesResult, categoriesResult, videosResult, publishedResult, processingResult].find((r) => r.error)?.error
+        if (firstErr) throw handleSupabaseError(firstErr)
+
         // Get total view time and average rating (placeholder - would need analytics table)
         const totalViewTime = 0 // TODO: Implement analytics tracking
         const averageRating = 0 // TODO: Implement rating system
@@ -383,6 +387,10 @@ export const contentQueries = {
 }
 
 export class ContentValidationError extends Error {}
+
+export function isPlainObject(value: unknown): boolean {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
 
 export function normalizeCategoryMerge(target: string, sources: string[]) {
     const targetId = target.trim().toLowerCase()
@@ -402,6 +410,11 @@ export const contentMutations = {
         // Check if we're in a browser environment
         if (typeof window !== 'undefined') {
             throw new Error('createVideo requires admin access and cannot be used in browser environment - use server-side API routes instead')
+        }
+
+        if (!isPlainObject(videoData)) throw shown(new ContentValidationError('Invalid videoData payload'))
+        if (videoData.isPublished === true && videoData.status !== 'ready') {
+            throw shown(new ContentValidationError('Cannot publish a video until processing is ready'))
         }
 
         const supabase = createAdminClient()
@@ -447,6 +460,8 @@ export const contentMutations = {
         if (typeof window !== 'undefined') {
             throw new Error('updateVideo requires admin access and cannot be used in browser environment - use server-side API routes instead')
         }
+
+        if (!isPlainObject(updates)) throw shown(new ContentValidationError('Invalid updateData payload'))
 
         const supabase = createAdminClient()
 

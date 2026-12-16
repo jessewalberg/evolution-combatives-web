@@ -157,6 +157,16 @@ function preservedStream503(error: unknown): 503 | undefined {
     return error instanceof CloudflareStreamError && error.code === 503 ? 503 : undefined
 }
 
+/** Stream is down or throttling: a request that failed to complete, HTTP 429 or a 5xx. A 404 is not. */
+function streamUnavailableCode(error: unknown): 503 | undefined {
+    if (!(error instanceof CloudflareStreamError)) return 503
+    return error.code === 429 || (error.code !== undefined && error.code >= 500 && error.code < 600) ? 503 : undefined
+}
+
+export function isStreamUnavailableError(error: unknown): boolean {
+    return error instanceof CloudflareStreamError && error.code === 503
+}
+
 // Stream video ID validation: 32 lowercase hex characters
 const STREAM_VIDEO_ID_PATTERN = /^[a-f0-9]{32}$/
 
@@ -499,7 +509,7 @@ export const videoManagement = {
         } catch (error) {
             throw new CloudflareStreamError(
                 `Failed to get video details: ${error instanceof Error ? error.message : 'Unknown error'}`,
-                undefined,
+                streamUnavailableCode(error),
                 error
             )
         }
@@ -538,10 +548,11 @@ export const videoManagement = {
         videoId: string,
         subscriptionTier: SubscriptionTier,
         options: SignedUrlOptions = {},
-        format: 'hls' | 'mp4' = 'hls'
+        format: 'hls' | 'mp4' = 'hls',
+        known: { requireSignedURLs?: boolean; onToken?: (token: string) => void } = {}
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        await this.updateVideoSettings(videoId, { requireSignedURLs: true })
+        if (known.requireSignedURLs !== true) await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const now = Math.floor(Date.now() / 1000)
         let expiration = now + (24 * 60 * 60) // 24 hours default
@@ -568,6 +579,7 @@ export const videoManagement = {
                 downloadable: options.downloadable || false,
                 accessRules: options.accessRules || [],
             })
+            known.onToken?.(token)
             const host = getStreamEnv().customerSubdomain
             if (format === 'mp4') {
                 return signedStreamResourceUrl(host, token, 'mp4')
@@ -594,10 +606,11 @@ export const videoManagement = {
             height?: number
             fit?: 'clip' | 'crop' | 'pad' | 'scale-down'
         } = {},
-        expiresAt?: number
+        expiresAt?: number,
+        known: { requireSignedURLs?: boolean; token?: string } = {}
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        await this.updateVideoSettings(videoId, { requireSignedURLs: true })
+        if (known.requireSignedURLs !== true) await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const params = new URLSearchParams()
         if (options.time) params.set('time', options.time.toString())
@@ -606,7 +619,7 @@ export const videoManagement = {
         if (options.fit) params.set('fit', options.fit)
 
         const now = Math.floor(Date.now() / 1000)
-        const token = await requestStreamToken(videoId, {
+        const token = known.token ?? await requestStreamToken(videoId, {
             exp: expiresAt ?? now + (60 * 60),
             nbf: now,
             downloadable: false,
@@ -618,6 +631,31 @@ export const videoManagement = {
             'thumbnail',
             params.toString()
         )
+    },
+
+    /**
+     * Playback and thumbnail URLs from what the caller already read of the video. A private HLS video costs one
+     * token: its non-downloadable token with no access rules and the same expiry also signs the thumbnail.
+     */
+    async generatePlaybackUrls(
+        videoId: string,
+        subscriptionTier: SubscriptionTier,
+        options: SignedUrlOptions,
+        format: 'hls' | 'mp4',
+        known: { requireSignedURLs?: boolean } = {}
+    ): Promise<{ signedUrl: string; thumbnailUrl: string }> {
+        let token: string | undefined
+        const signedUrl = await this.generateSignedUrl(videoId, subscriptionTier, options, format, {
+            ...known,
+            onToken: (t) => { token = t },
+        })
+        const shared = !options.downloadable && options.exp !== undefined && !options.accessRules?.length
+        // The signed URL above already made the video private.
+        const thumbnailUrl = await this.generateThumbnailUrl(videoId, {}, options.exp, {
+            requireSignedURLs: true,
+            token: shared ? token : undefined,
+        })
+        return { signedUrl, thumbnailUrl }
     },
 
     /**
