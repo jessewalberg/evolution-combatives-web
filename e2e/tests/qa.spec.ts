@@ -144,5 +144,14 @@ test('Q&A sort label fits at 320px with enlarged text', async ({ page }) => {
     return spare
   })
   expect(spareWidth).toBeGreaterThanOrEqual(0)
-  await expect(page.getByRole('button', { name: /^Sort (ascending|descending)$/ })).toBeInViewport({ ratio: 1 })
+  const direction = page.getByRole('button', { name: /^Sort (ascending|descending)$/ })
+  // The stacked toolbar can extend below the fold. Check horizontal fit before
+  // scrolling so Playwright cannot bring a clipped button in from the side.
+  const horizontalMargin = await direction.evaluate((button) => {
+    const { left, right } = button.getBoundingClientRect()
+    return Math.min(left, document.documentElement.clientWidth - right)
+  })
+  expect(horizontalMargin).toBeGreaterThanOrEqual(0)
+  await direction.scrollIntoViewIfNeeded()
+  await expect(direction).toBeInViewport({ ratio: 1 })
 })
