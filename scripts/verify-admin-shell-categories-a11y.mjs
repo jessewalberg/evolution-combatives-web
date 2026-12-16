@@ -309,7 +309,13 @@ async function verifyCategoriesStates(browser, theme) {
         const page = await openPage(browser, { theme, viewport: { width: 1024, height: 768 }, signedIn: true, mode })
         try {
             await visit(page, '/dashboard/content/categories')
-            await page.getByRole('heading', { level: 2 }).first().waitFor()
+            if (mode === 'error') {
+                await page.getByRole('heading', { level: 2, name: 'Failed to load categories' }).waitFor({ state: 'visible', timeout: 30000 })
+            } else if (mode === 'empty') {
+                await page.getByRole('heading', { level: 3, name: 'No categories found' }).waitFor({ state: 'visible', timeout: 30000 })
+            } else {
+                await page.getByRole('heading', { level: 2, name: /Categories Management/ }).waitFor({ state: 'visible', timeout: 30000 })
+            }
             assert.deepEqual(await getHeadingOutline(page), expected)
             await runAxe(page, ['heading-order', 'page-has-heading-one'])
         } finally {
