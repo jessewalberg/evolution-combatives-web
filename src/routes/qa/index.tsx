@@ -21,6 +21,7 @@ import { QaVideoThumbnail } from '@/src/components/video/qa-video-thumbnail'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/src/components/ui/table'
 import { LoadingOverlay } from '@/src/components/ui/loading'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
+import { getTierPrice, type SubscriptionTier } from '@/src/lib/shared/constants/subscriptionTiers'
 import { queryKeys } from '@/src/lib/query-client'
 
 // Icons
@@ -41,6 +42,43 @@ import {
     CreditCardIcon
 } from '@heroicons/react/24/outline'
 
+export function normalizeQaUserTier(tier?: string | null): SubscriptionTier {
+    switch (tier) {
+        case 'tier1':
+        case 'basic':
+        case 'beginner':
+            return 'tier1'
+        case 'tier2':
+        case 'intermediate':
+            return 'tier2'
+        case 'tier3':
+        case 'advanced':
+            return 'tier3'
+        default:
+            return 'none'
+    }
+}
+
+const qaTiers = {
+    tier1: { label: 'Tier 1', variant: 'info' },
+    tier2: { label: 'Tier 2', variant: 'warning' },
+    tier3: { label: 'Tier 3', variant: 'success' },
+    none: { label: 'None', variant: 'secondary' },
+} as const
+
+export function getQaTierBadgeVariant(tier?: string | null) {
+    return qaTiers[normalizeQaUserTier(tier)].variant
+}
+
+export function getQaTierLabel(tier?: string | null): string {
+    return qaTiers[normalizeQaUserTier(tier)].label
+}
+
+const tierOptions = (['tier1', 'tier2', 'tier3', 'none'] as const).map(value => ({
+    value,
+    label: value === 'none' ? getQaTierLabel(value) : `${getQaTierLabel(value)} ($${getTierPrice(value).toFixed(2)}/mo)`,
+}))
+
 // TypeScript interfaces
 interface QuestionWithRelations {
     id: string
@@ -60,7 +98,7 @@ interface QuestionWithRelations {
         full_name: string
         email: string
         avatar_url?: string
-        subscription_tier?: 'beginner' | 'intermediate' | 'advanced' | null
+        subscription_tier?: string | null
         admin_role?: string
     }
     video?: {
@@ -343,7 +381,7 @@ function QAManagementPage() {
 
             if (filters.userTier.length > 0) {
                 questions = questions.filter(q =>
-                    filters.userTier.includes(q.user?.subscription_tier || 'none')
+                    filters.userTier.includes(normalizeQaUserTier(q.user?.subscription_tier))
                 )
             }
 
@@ -429,13 +467,6 @@ function QAManagementPage() {
         { value: 'medium', label: 'Medium', color: 'info' },
         { value: 'high', label: 'High', color: 'warning' },
         { value: 'urgent', label: 'Urgent', color: 'error' }
-    ]
-
-    const tierOptions = [
-        { value: 'beginner', label: 'Beginner', color: 'info' },
-        { value: 'intermediate', label: 'Intermediate', color: 'warning' },
-        { value: 'advanced', label: 'Advanced', color: 'success' },
-        { value: 'none', label: 'None', color: 'secondary' }
     ]
 
     // Bulk actions
@@ -927,16 +958,12 @@ function QAManagementPage() {
                                                 </p>
                                                 <div className="flex items-center gap-1">
                                                     <Badge
-                                                        variant={
-                                                            question.user?.subscription_tier === 'advanced' ? 'success' :
-                                                                question.user?.subscription_tier === 'intermediate' ? 'warning' :
-                                                                    question.user?.subscription_tier === 'beginner' ? 'info' :
-                                                                        'secondary'
-                                                        }
+                                                        variant={getQaTierBadgeVariant(question.user?.subscription_tier)}
+                                                        appearance="soft"
                                                         size="sm"
                                                     >
                                                         <CreditCardIcon className="h-3 w-3 mr-1" />
-                                                        {question.user?.subscription_tier || 'None'}
+                                                        {getQaTierLabel(question.user?.subscription_tier)}
                                                     </Badge>
                                                 </div>
                                             </div>
