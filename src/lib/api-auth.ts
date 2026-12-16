@@ -16,7 +16,8 @@ export const ROLE_PERMISSIONS: Record<string, Set<string>> = {
         'content.read', 'content.write', 'content.delete',
         'users.read', 'users.write', 'users.delete',
         'analytics.read', 'analytics.write',
-        'support.read', 'support.write'
+        'support.read', 'support.write',
+        'qa.read', 'qa.write'
     ]),
     content_admin: new Set([
         'dashboard.read',
@@ -24,7 +25,7 @@ export const ROLE_PERMISSIONS: Record<string, Set<string>> = {
         'users.read',
         'analytics.read'
     ]),
-    support_admin: new Set(['dashboard.read', 'users.read', 'support.read', 'support.write'])
+    support_admin: new Set(['dashboard.read', 'users.read', 'support.read', 'support.write', 'qa.read', 'qa.write'])
 }
 
 export function hasPermission(userRole: string, permission: string): boolean {

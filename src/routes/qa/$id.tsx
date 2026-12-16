@@ -8,7 +8,7 @@
 
 import { useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { answerErrorMessage, useSaveAnswer } from './index'
+import { answerErrorMessage, getQaTierBadgeVariant, getQaTierLabel, useSaveAnswer } from './index'
 import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -59,7 +59,7 @@ interface QuestionDetail {
         full_name: string
         email: string
         avatar_url?: string
-        subscription_tier?: 'beginner' | 'intermediate' | 'advanced' | null
+        subscription_tier?: string | null
         created_at: string
         last_sign_in_at?: string
     }
@@ -740,15 +740,11 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                                 <div className="flex items-center justify-between">
                                     <span className="text-sm text-neutral-400">Subscription</span>
                                     <Badge
-                                        variant={
-                                            question.user.subscription_tier === 'advanced' ? 'success' :
-                                                question.user.subscription_tier === 'intermediate' ? 'warning' :
-                                                    question.user.subscription_tier === 'beginner' ? 'info' :
-                                                        'secondary'
-                                        }
+                                        variant={getQaTierBadgeVariant(question.user.subscription_tier)}
+                                        appearance="soft"
                                     >
                                         <CreditCardIcon className="h-3 w-3 mr-1" />
-                                        {question.user.subscription_tier || 'None'}
+                                        {getQaTierLabel(question.user.subscription_tier)}
                                     </Badge>
                                 </div>
                                 <div className="flex items-center justify-between">
