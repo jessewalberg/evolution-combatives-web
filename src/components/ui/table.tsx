@@ -453,10 +453,10 @@ const TablePagination: React.FC<TablePaginationProps> = ({
 
     return (
         <div className={cn(
-            'flex items-center justify-between px-4 py-3 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700',
+            'flex flex-col flex-wrap items-center justify-between gap-3 py-3 sm:flex-row sm:px-4 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700',
             className
         )}>
-            <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-sm text-gray-600 dark:text-gray-400">
                 <span>
                     Showing {startItem}-{endItem} of {totalItems} results
                 </span>
@@ -480,22 +480,22 @@ const TablePagination: React.FC<TablePaginationProps> = ({
                 )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2">
                 <button
                     onClick={goToPrevious}
                     disabled={currentPage <= 1}
-                    className="px-3 py-1 rounded text-sm text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="px-2 py-1 sm:px-3 rounded text-sm text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                     Previous
                 </button>
 
-                <div className="flex gap-1">
+                <div className="flex flex-wrap justify-center gap-1 max-[360px]:order-first max-[360px]:basis-full">
                     {getPageNumbers().map((page) => (
                         <button
                             key={page}
                             onClick={() => onPageChange(page)}
                             className={cn(
-                                'px-3 py-1 rounded text-sm transition-colors',
+                                'min-w-7 px-1 py-1 sm:px-3 rounded text-sm transition-colors',
                                 page === currentPage
                                     ? 'bg-blue-600 text-white'
                                     : 'text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
@@ -509,7 +509,7 @@ const TablePagination: React.FC<TablePaginationProps> = ({
                 <button
                     onClick={goToNext}
                     disabled={currentPage >= totalPages}
-                    className="px-3 py-1 rounded text-sm text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="px-2 py-1 sm:px-3 rounded text-sm text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                     Next
                 </button>

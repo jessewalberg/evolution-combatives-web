@@ -10,6 +10,7 @@
 import * as React from 'react'
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { cn } from '../../lib/utils'
+import { tierMonthlyCents } from '@/src/lib/shared/subscription-pricing'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Badge } from '../ui/badge'
@@ -171,9 +172,9 @@ interface UserTableProps {
  * Subscription tier options
  */
 const SUBSCRIPTION_TIERS = [
-    { value: 'tier1', label: 'Tier 1 ($9)', color: 'info' },
-    { value: 'tier2', label: 'Tier 2 ($19)', color: 'warning' },
-    { value: 'tier3', label: 'Tier 3 ($49)', color: 'success' },
+    { value: 'tier1', label: `Tier 1 ($${(tierMonthlyCents('tier1') / 100).toFixed(2)}/mo)`, color: 'info' },
+    { value: 'tier2', label: `Tier 2 ($${(tierMonthlyCents('tier2') / 100).toFixed(2)}/mo)`, color: 'warning' },
+    { value: 'tier3', label: `Tier 3 ($${(tierMonthlyCents('tier3') / 100).toFixed(2)}/mo)`, color: 'success' },
     { value: 'none', label: 'Free', color: 'secondary' },
 ] as const
 
@@ -628,7 +629,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                                 {/* Status Filter */}
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300 mb-2 block">
+                                    <label className="text-sm font-medium text-foreground mb-2 block">
                                         Status
                                     </label>
                                     <div className="space-y-2">
@@ -648,7 +649,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
                                 {/* Tier Filter */}
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300 mb-2 block">
+                                    <label className="text-sm font-medium text-foreground mb-2 block">
                                         Subscription Tier
                                     </label>
                                     <div className="space-y-2">
@@ -668,7 +669,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
                                 {/* Admin Role Filter */}
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300 mb-2 block">
+                                    <label className="text-sm font-medium text-foreground mb-2 block">
                                         Admin Role
                                     </label>
                                     <div className="space-y-2">
@@ -688,7 +689,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
                                 {/* Activity Status Filter */}
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300 mb-2 block">
+                                    <label className="text-sm font-medium text-foreground mb-2 block">
                                         Activity Status
                                     </label>
                                     <div className="space-y-2">
@@ -708,7 +709,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
                                 {/* Date Range Filter */}
                                 <div>
-                                    <label className="text-sm font-medium text-neutral-300 mb-2 block">
+                                    <label className="text-sm font-medium text-foreground mb-2 block">
                                         Join Date Range
                                     </label>
                                     <div className="space-y-2">

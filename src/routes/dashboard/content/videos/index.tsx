@@ -15,6 +15,7 @@ import { toast } from 'sonner'
 import { useAuth } from '@/src/hooks/useAuth'
 import { StatsCard, StatsCardGrid } from '@/src/components/ui/stats-card'
 import { Card } from '@/src/components/ui/card'
+import { tierMonthlyCents } from '@/src/lib/shared/subscription-pricing'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 
@@ -72,6 +73,13 @@ interface BulkAction {
     requiresConfirmation?: boolean
 }
 
+const matchesDates = (created: string, { start, end }: VideoFilters['dateRange']) => {
+    const date = new Date(created)
+    if (start && date < new Date(start)) return false
+    if (end && date > new Date(end)) return false
+    return true
+}
+
 function VideoLibraryPage() {
     const navigate = useNavigate()
     const { user, profile, hasPermission, isLoading: authLoading } = useAuth()
@@ -118,22 +126,23 @@ function VideoLibraryPage() {
     type VideoPage = Awaited<ReturnType<typeof clientContentService.fetchVideos>> & {
         summary?: { total: number; published: number; processing: number; error: number }
     }
+    const enabled = !!user && !!profile?.admin_role
     const videosQuery = useQuery<VideoPage>({
         queryKey: queryKeys.videosList(contentFilters, pagination),
         queryFn: () => clientContentService.fetchVideos(contentFilters, pagination),
-        enabled: !!user && !!profile?.admin_role
+        enabled
     })
 
     const categoriesQuery = useQuery({
         queryKey: queryKeys.categoriesList(),
         queryFn: () => clientContentService.fetchCategories(),
-        enabled: !!user && !!profile?.admin_role
+        enabled
     })
 
     const disciplinesQuery = useQuery({
         queryKey: queryKeys.disciplinesList(),
         queryFn: () => clientContentService.fetchDisciplines(),
-        enabled: !!user && !!profile?.admin_role
+        enabled
     })
 
     // Mutations
@@ -202,17 +211,18 @@ function VideoLibraryPage() {
             const r = result.results
             durationCursorRef.current = r.durationCursor ?? null
             // Status changes and duration fills are reported apart; durations still missing are never a success.
-            const parts = [`${r.updated} status ${r.updated === 1 ? 'change' : 'changes'}`]
-            if (r.durationsFilled) parts.push(`${r.durationsFilled} ${r.durationsFilled === 1 ? 'duration' : 'durations'} filled`)
-            if (r.thumbnailsFilled) parts.push(`${r.thumbnailsFilled} ${r.thumbnailsFilled === 1 ? 'thumbnail' : 'thumbnails'} made`)
+            const plural = (count: number, noun: string) => count === 1 ? noun : noun + 's'
+            const parts = [`${r.updated} status ${plural(r.updated, 'change')}`]
+            if (r.durationsFilled) parts.push(`${r.durationsFilled} ${plural(r.durationsFilled, 'duration')} filled`)
+            if (r.thumbnailsFilled) parts.push(`${r.thumbnailsFilled} ${plural(r.thumbnailsFilled, 'thumbnail')} made`)
             const summary = parts.join(', ')
             const left: string[] = []
             if (r.durationsUnknown) left.push(`${r.durationsUnknown} not known to Stream yet.`)
             if (r.durationsRemaining === null || r.durationsRemaining === undefined) left.push('Videos still missing a duration: unknown.')
             else if (r.durationsRemaining > 0) left.push(`${r.durationsRemaining} still without a duration.`)
             if (r.durationsPaused) left.push('The duration scan paused before the end.')
-            if (r.thumbnailsFailed) left.push(`${r.thumbnailsFailed} ${r.thumbnailsFailed === 1 ? 'thumbnail' : 'thumbnails'} could not be made.`)
-            if (r.thumbnailsRemaining > 0) left.push(`${r.thumbnailsRemaining} published ${r.thumbnailsRemaining === 1 ? 'video' : 'videos'} still without a thumbnail.`)
+            if (r.thumbnailsFailed) left.push(`${r.thumbnailsFailed} ${plural(r.thumbnailsFailed, 'thumbnail')} could not be made.`)
+            if (r.thumbnailsRemaining > 0) left.push(`${r.thumbnailsRemaining} published ${plural(r.thumbnailsRemaining, 'video')} still without a thumbnail.`)
             if (r.durationCursor || r.durationsPaused || r.thumbnailsRemaining > 0) left.push('Press Sync again to continue with the rest.')
             if (r.errors > 0) {
                 // Browser only (a mutation's onSuccess): the admin reads these in their own console, as the toast says.
@@ -270,7 +280,7 @@ function VideoLibraryPage() {
                 const searchLower = filters.search.toLowerCase()
                 const matchesSearch =
                     video.title.toLowerCase().includes(searchLower) ||
-                    (video.description && video.description.toLowerCase().includes(searchLower))
+                    video.description?.toLowerCase().includes(searchLower)
 
                 if (!matchesSearch) return false
             }
@@ -304,18 +314,7 @@ function VideoLibraryPage() {
                 return false
             }
 
-            // Date range filter
-            if (filters.dateRange.start || filters.dateRange.end) {
-                const videoDate = new Date(video.created_at)
-                if (filters.dateRange.start && videoDate < new Date(filters.dateRange.start)) {
-                    return false
-                }
-                if (filters.dateRange.end && videoDate > new Date(filters.dateRange.end)) {
-                    return false
-                }
-            }
-
-            return true
+            return matchesDates(video.created_at, filters.dateRange)
         })
     }, [videosData, filters, categoriesQuery.data])
 
@@ -443,9 +442,9 @@ function VideoLibraryPage() {
         )
     }
 
-    return (
-        <div className="min-h-screen bg-background p-6">
-            <div className="max-w-7xl mx-auto space-y-8">
+    const renderLibraryHeader = () => {
+        return (
+            <>
                 {/* Page Header */}
                 <div className="bg-card text-card-foreground rounded-lg shadow-sm border border-border">
                     <div className="p-6">
@@ -635,9 +634,11 @@ function VideoLibraryPage() {
                                 >
                                     <option value="">All Tiers</option>
                                     <option value="none">Free Content</option>
-                                    <option value="tier1">Tier 1 ($9)</option>
-                                    <option value="tier2">Tier 2 ($19)</option>
-                                    <option value="tier3">Tier 3 ($49)</option>
+                                    {[1, 2, 3].map(number => {
+                                        const tier = `tier${number}`
+                                        const price = (tierMonthlyCents(tier) / 100).toFixed(2)
+                                        return <option key={tier} value={tier}>Tier {number} (${price}/mo)</option>
+                                    })}
                                 </select>
                                 <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
                                     <svg className="h-4 w-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -657,13 +658,20 @@ function VideoLibraryPage() {
                         </div>
                     </div>
                 </Card>
+            </>
+        )
+    }
 
+    return (
+        <div className="min-h-screen bg-background p-6">
+            <div className="max-w-7xl mx-auto space-y-8">
+                {renderLibraryHeader()}
                 {/* Bulk Actions Toolbar */}
                 {selectedVideos.size > 0 && (
-                    <Card className="bg-primary/10 border-primary/20">
+                    <Card padding="none" className="bg-primary/10 border-primary/20">
                         <div className="p-4">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-3">
+                            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-sm font-medium text-primary">
                                         {selectedVideos.size} video{selectedVideos.size === 1 ? '' : 's'} selected
                                     </span>
@@ -676,7 +684,7 @@ function VideoLibraryPage() {
                                         Clear Selection
                                     </Button>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
                                     {bulkActions.map((action) => (
                                         <Button
                                             key={action.id}
