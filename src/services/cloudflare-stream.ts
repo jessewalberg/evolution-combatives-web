@@ -157,14 +157,33 @@ function preservedStream503(error: unknown): 503 | undefined {
     return error instanceof CloudflareStreamError && error.code === 503 ? 503 : undefined
 }
 
-/** Stream is down or throttling: a request that failed to complete, HTTP 429 or a 5xx. A 404 is not. */
-function streamUnavailableCode(error: unknown): 503 | undefined {
-    if (!(error instanceof CloudflareStreamError)) return 503
-    return error.code === 429 || (error.code !== undefined && error.code >= 500 && error.code < 600) ? 503 : undefined
+function unwrapStreamFailure(error: unknown): { code?: number; root: unknown } {
+    let cur: unknown = error
+    for (let depth = 0; depth < 5 && cur instanceof CloudflareStreamError; depth++) {
+        if (cur.code !== undefined) return { code: cur.code, root: cur }
+        if (cur.details === undefined || Array.isArray(cur.details)) return { code: undefined, root: cur }
+        cur = cur.details
+    }
+    return { code: cur instanceof CloudflareStreamError ? cur.code : undefined, root: cur }
 }
 
+/** True only when Cloudflare Stream answered HTTP 404 or Stream not-found code 10003. */
+export function isStreamNotFoundError(error: unknown): boolean {
+    const { code } = unwrapStreamFailure(error)
+    return code === 404 || code === 10003
+}
+
+/** Stream is down or throttling: a request that failed to complete, HTTP 429 or a 5xx. Auth (401/403) and 404 are not. */
 export function isStreamUnavailableError(error: unknown): boolean {
-    return error instanceof CloudflareStreamError && error.code === 503
+    const { code, root } = unwrapStreamFailure(error)
+    if (code !== undefined) return code === 429 || (code >= 500 && code < 600)
+    return !(root instanceof CloudflareStreamError)
+}
+
+function streamDetailsFailureCode(error: unknown): number | undefined {
+    if (isStreamNotFoundError(error)) return 404
+    if (isStreamUnavailableError(error)) return 503
+    return unwrapStreamFailure(error).code
 }
 
 // Stream video ID validation: 32 lowercase hex characters
@@ -228,23 +247,23 @@ const getStreamHeaders = () => {
 
 // Helper Functions
 async function handleStreamResponse<T>(response: Response): Promise<T> {
-    const data = await response.json()
+    const data = await response.json().catch(() => null)
 
     if (!response.ok) {
-        const errorMessage = data.errors?.[0]?.message || `HTTP ${response.status}: ${response.statusText}`
+        const errorMessage = data?.errors?.[0]?.message || `HTTP ${response.status}: ${response.statusText}`
         throw new CloudflareStreamError(
             errorMessage,
             response.status,
-            data.errors
+            data?.errors
         )
     }
 
-    if (!data.success) {
-        const errorMessage = data.errors?.[0]?.message || 'Unknown Cloudflare Stream error'
+    if (!data || !data.success) {
+        const errorMessage = data?.errors?.[0]?.message || 'Unknown Cloudflare Stream error'
         throw new CloudflareStreamError(
             errorMessage,
-            data.errors?.[0]?.code,
-            data.errors
+            data?.errors?.[0]?.code,
+            data?.errors
         )
     }
 
@@ -509,7 +528,7 @@ export const videoManagement = {
         } catch (error) {
             throw new CloudflareStreamError(
                 `Failed to get video details: ${error instanceof Error ? error.message : 'Unknown error'}`,
-                streamUnavailableCode(error),
+                streamDetailsFailureCode(error),
                 error
             )
         }
@@ -619,12 +638,21 @@ export const videoManagement = {
         if (options.fit) params.set('fit', options.fit)
 
         const now = Math.floor(Date.now() / 1000)
-        const token = known.token ?? await requestStreamToken(videoId, {
-            exp: expiresAt ?? now + (60 * 60),
-            nbf: now,
-            downloadable: false,
-            accessRules: [],
-        })
+        let token: string
+        try {
+            token = known.token ?? await requestStreamToken(videoId, {
+                exp: expiresAt ?? now + (60 * 60),
+                nbf: now,
+                downloadable: false,
+                accessRules: [],
+            })
+        } catch (error) {
+            throw new CloudflareStreamError(
+                `Failed to generate thumbnail URL: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                preservedStream503(error),
+                error
+            )
+        }
         return signedStreamResourceUrl(
             getStreamEnv().customerSubdomain,
             token,

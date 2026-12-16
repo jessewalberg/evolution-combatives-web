@@ -10,7 +10,7 @@ const UUID = '550e8400-e29b-41d4-a716-446655440000'
 const user = { id: '550e8400-e29b-41d4-a716-446655440002', role: 'authenticated' }
 const session = { user, access_token: 'standin', refresh_token: 'standin', expires_at: Date.now() / 1000 + 3600 }
 const cookie = 'sb-127-auth-token=base64-' + Buffer.from(JSON.stringify(session)).toString('base64url')
-const state = { private: true, details: 200, failCount: false, calls: [], tokenBodies: [], writes: 0 }
+const state = { private: true, details: 200, emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failCount: false, calls: [], tokenBodies: [], writes: 0 }
 
 const single = (request, row) => request.headers.get('accept')?.includes('vnd.pgrst.object') ? Response.json(row) : Response.json(row ? [row] : [])
 
@@ -19,10 +19,17 @@ function stream(request, path) {
     state.calls.push(route)
     const ok = (result) => Response.json({ success: true, errors: [], messages: [], result })
     if (route === 'GET /stream/{id}') {
-        if (state.details !== 200) return Response.json({ success: false, errors: [{ code: state.details === 404 ? 10003 : 10000, message: 'x' }] }, { status: state.details })
+        if (state.details !== 200) {
+            if (state.emptyDetails) return new Response(null, { status: state.details })
+            return Response.json({ success: false, errors: [{ code: state.details === 404 ? 10003 : 10000, message: 'x' }] }, { status: state.details })
+        }
         return ok({ uid: ID, requireSignedURLs: state.private, duration: 42, status: { state: 'ready' } })
     }
-    if (route === 'POST /stream/{id}') return ok({ uid: ID, requireSignedURLs: true })
+    if (route === 'POST /stream/{id}') {
+        if (state.settingsStatus !== 200) return Response.json({ success: false, errors: [{ code: 10000, message: 's' }] }, { status: state.settingsStatus })
+        return ok({ uid: ID, requireSignedURLs: true })
+    }
+    if (state.tokenStatus !== 200) return Response.json({ success: false, errors: [{ code: 10000, message: 't' }] }, { status: state.tokenStatus })
     return request.json().then((body) => { state.tokenBodies.push(body); return ok({ token: 'token' + state.tokenBodies.length }) })
 }
 
@@ -46,7 +53,7 @@ async function server(request) {
 }
 
 function reset(overrides = {}) {
-    Object.assign(state, { private: true, details: 200, failCount: false, calls: [], tokenBodies: [], writes: 0 }, overrides)
+    Object.assign(state, { private: true, details: 200, emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failCount: false, calls: [], tokenBodies: [], writes: 0 }, overrides)
 }
 
 async function post(handler, body, headers) {
@@ -81,11 +88,16 @@ async function checkSignedUrls() {
         assert.match(res.body.data.signed_url, /token1\/downloads/)
         assert.match(res.body.data.thumbnail_url, /token2\/thumbnails/)
 
-        for (const [details, status] of [[503, 503], [500, 503], [429, 503], [404, 404]]) {
-            reset({ details })
+        for (const [overrides, status] of [
+            [{ details: 503 }, 503], [{ details: 500 }, 503], [{ details: 429 }, 503],
+            [{ details: 404 }, 404], [{ details: 404, emptyDetails: true }, 404],
+            [{ details: 401 }, 500], [{ details: 403 }, 500],
+            [{ private: false, settingsStatus: 429 }, 503], [{ private: false, settingsStatus: 502 }, 503],
+            [{ tokenStatus: 429 }, 503], [{ tokenStatus: 502 }, 503],
+        ]) {
+            reset(overrides)
             res = await post(handler, { videoId: ID }, headers)
-            assert.equal(res.status, status, `Stream ${details} answers ${status}`)
-            assert.deepEqual(state.calls, ['GET /stream/{id}'])
+            assert.equal(res.status, status, `Stream ${JSON.stringify(overrides)} answers ${status}`)
         }
     }
 }

@@ -6,7 +6,7 @@ import {
     SUBSCRIPTION_TIER_HIERARCHY,
     type SubscriptionTier 
 } from '@/src/lib/shared/constants/subscriptionTiers'
-import { CloudflareStreamError, isStreamUnavailableError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
+import { CloudflareStreamError, isStreamNotFoundError, isStreamUnavailableError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
 import { getEffectiveTier } from '@/src/server/video/entitlement'
 
 function isValidTier(tier: unknown): tier is SubscriptionTier {
@@ -126,8 +126,8 @@ export async function POST({ request }: { request: Request }) {
             const streamState = streamStateOf(streamDetails)
             console.log('🎥 [Mobile API] Video exists in Cloudflare Stream, state:', streamState)
         } catch (error) {
-            // Stream being down is not a missing video: the outer catch answers 503.
-            if (isStreamUnavailableError(error)) throw error
+            // Only an actual Stream 404/10003 answers 404; 503s and auth/config faults fall through to the outer catch.
+            if (!isStreamNotFoundError(error)) throw error
             console.error('❌ [Mobile API] Video not found in Cloudflare Stream:', error)
             return json(
                 {
@@ -173,11 +173,17 @@ export async function POST({ request }: { request: Request }) {
     } catch (error) {
         console.error('[Mobile API] Error generating signed video URL:', error)
 
-        // Handle video ID validation errors
-        if (error instanceof CloudflareStreamError && (error.code === 400 || error.code === 503)) {
+        // Handle video ID validation errors and transient Stream unavailability across details, settings and token calls
+        if (error instanceof CloudflareStreamError && error.code === 400) {
             return json(
                 { success: false, error: shownText(error, 'Cloudflare Stream request failed') },
-                { status: error.code }
+                { status: 400 }
+            )
+        }
+        if (isStreamUnavailableError(error)) {
+            return json(
+                { success: false, error: shownText(error, 'Cloudflare Stream temporarily unavailable') },
+                { status: 503 }
             )
         }
 
