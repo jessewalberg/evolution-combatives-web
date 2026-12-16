@@ -196,12 +196,11 @@ function ForgotPasswordPage() {
                             {...register('email')}
                             type="email"
                             label="Admin Email Address"
-                            placeholder="admin@evolutioncombatives.com"
                             autoComplete="email"
                             required
                             disabled={isLoading}
                             error={errors.email?.message}
-                            className="w-full"
+                            className={errors.email ? 'dark:border-error-500' : 'border-neutral-500 dark:border-neutral-400'}
                             leftIcon={<Mail className="h-5 w-5" />}
                         />
 
@@ -211,7 +210,7 @@ function ForgotPasswordPage() {
                             variant="primary"
                             size="lg"
                             loading={isLoading}
-                            className="w-full"
+                            className="h-auto w-full py-3 [&>.truncate]:whitespace-normal [&>.truncate]:break-words"
                             leftIcon={!isLoading ? <Mail className="h-5 w-5" /> : undefined}
                         >
                             {isLoading ? 'Sending Reset Email...' : 'Send Reset Email'}
