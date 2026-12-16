@@ -157,6 +157,37 @@ function preservedStream503(error: unknown): 503 | undefined {
     return error instanceof CloudflareStreamError && error.code === 503 ? 503 : undefined
 }
 
+function unwrapStreamFailure(error: unknown): { code?: number; root: unknown } {
+    let cur: unknown = error
+    for (let depth = 0; depth < 5 && cur instanceof CloudflareStreamError; depth++) {
+        if (cur.code !== undefined) return { code: cur.code, root: cur }
+        if (cur.details === undefined || Array.isArray(cur.details)) return { code: undefined, root: cur }
+        cur = cur.details
+    }
+    return { code: cur instanceof CloudflareStreamError ? cur.code : undefined, root: cur }
+}
+
+/** True only when Cloudflare Stream answered HTTP 404 or Stream not-found code 10003. */
+export function isStreamNotFoundError(error: unknown): boolean {
+    const { code } = unwrapStreamFailure(error)
+    return code === 404 || code === 10003
+}
+
+/** Stream is down or throttling: a Stream call whose request failed to complete, HTTP 429 or a 5xx. Auth (401/403), 404 and non-Stream errors are not. */
+export function isStreamUnavailableError(error: unknown): boolean {
+    if (!(error instanceof CloudflareStreamError)) return false
+    const { code, root } = unwrapStreamFailure(error)
+    if (code !== undefined) return code === 429 || (code >= 500 && code < 600)
+    return !(root instanceof CloudflareStreamError)
+}
+
+function streamDetailsFailureCode(error: unknown): number | undefined {
+    if (!(error instanceof CloudflareStreamError)) return 503
+    if (isStreamNotFoundError(error)) return 404
+    if (isStreamUnavailableError(error)) return 503
+    return unwrapStreamFailure(error).code
+}
+
 // Stream video ID validation: 32 lowercase hex characters
 const STREAM_VIDEO_ID_PATTERN = /^[a-f0-9]{32}$/
 
@@ -218,24 +249,26 @@ const getStreamHeaders = () => {
 
 // Helper Functions
 async function handleStreamResponse<T>(response: Response): Promise<T> {
-    const data = await response.json()
+    let data: { success?: boolean; errors?: Array<{ code?: number; message?: string }> } | null = null
+    let bodyError: unknown
+    try {
+        data = await response.json()
+    } catch (error) {
+        bodyError = error
+    }
 
     if (!response.ok) {
-        const errorMessage = data.errors?.[0]?.message || `HTTP ${response.status}: ${response.statusText}`
-        throw new CloudflareStreamError(
-            errorMessage,
-            response.status,
-            data.errors
-        )
+        const errorMessage = data?.errors?.[0]?.message || `HTTP ${response.status}: ${response.statusText}`
+        throw new CloudflareStreamError(errorMessage, response.status, data?.errors)
+    }
+
+    if (bodyError !== undefined || !data) {
+        throw new CloudflareStreamError('Cloudflare Stream response truncated or unreadable', 503, bodyError)
     }
 
     if (!data.success) {
         const errorMessage = data.errors?.[0]?.message || 'Unknown Cloudflare Stream error'
-        throw new CloudflareStreamError(
-            errorMessage,
-            data.errors?.[0]?.code,
-            data.errors
-        )
+        throw new CloudflareStreamError(errorMessage, data.errors?.[0]?.code, data.errors)
     }
 
     return data as T
@@ -499,7 +532,7 @@ export const videoManagement = {
         } catch (error) {
             throw new CloudflareStreamError(
                 `Failed to get video details: ${error instanceof Error ? error.message : 'Unknown error'}`,
-                undefined,
+                streamDetailsFailureCode(error),
                 error
             )
         }
@@ -538,10 +571,11 @@ export const videoManagement = {
         videoId: string,
         subscriptionTier: SubscriptionTier,
         options: SignedUrlOptions = {},
-        format: 'hls' | 'mp4' = 'hls'
+        format: 'hls' | 'mp4' = 'hls',
+        known: { requireSignedURLs?: boolean; onToken?: (token: string) => void } = {}
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        await this.updateVideoSettings(videoId, { requireSignedURLs: true })
+        if (known.requireSignedURLs !== true) await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const now = Math.floor(Date.now() / 1000)
         let expiration = now + (24 * 60 * 60) // 24 hours default
@@ -568,6 +602,7 @@ export const videoManagement = {
                 downloadable: options.downloadable || false,
                 accessRules: options.accessRules || [],
             })
+            known.onToken?.(token)
             const host = getStreamEnv().customerSubdomain
             if (format === 'mp4') {
                 return signedStreamResourceUrl(host, token, 'mp4')
@@ -594,10 +629,11 @@ export const videoManagement = {
             height?: number
             fit?: 'clip' | 'crop' | 'pad' | 'scale-down'
         } = {},
-        expiresAt?: number
+        expiresAt?: number,
+        known: { requireSignedURLs?: boolean; token?: string } = {}
     ): Promise<string> {
         validateStreamVideoId(videoId)
-        await this.updateVideoSettings(videoId, { requireSignedURLs: true })
+        if (known.requireSignedURLs !== true) await this.updateVideoSettings(videoId, { requireSignedURLs: true })
 
         const params = new URLSearchParams()
         if (options.time) params.set('time', options.time.toString())
@@ -606,18 +642,52 @@ export const videoManagement = {
         if (options.fit) params.set('fit', options.fit)
 
         const now = Math.floor(Date.now() / 1000)
-        const token = await requestStreamToken(videoId, {
-            exp: expiresAt ?? now + (60 * 60),
-            nbf: now,
-            downloadable: false,
-            accessRules: [],
-        })
+        let token: string
+        try {
+            token = known.token ?? await requestStreamToken(videoId, {
+                exp: expiresAt ?? now + (60 * 60),
+                nbf: now,
+                downloadable: false,
+                accessRules: [],
+            })
+        } catch (error) {
+            throw new CloudflareStreamError(
+                `Failed to generate thumbnail URL: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                preservedStream503(error),
+                error
+            )
+        }
         return signedStreamResourceUrl(
             getStreamEnv().customerSubdomain,
             token,
             'thumbnail',
             params.toString()
         )
+    },
+
+    /**
+     * Playback and thumbnail URLs from what the caller already read of the video. A private HLS video costs one
+     * token: its non-downloadable token with no access rules and the same expiry also signs the thumbnail.
+     */
+    async generatePlaybackUrls(
+        videoId: string,
+        subscriptionTier: SubscriptionTier,
+        options: SignedUrlOptions,
+        format: 'hls' | 'mp4',
+        known: { requireSignedURLs?: boolean } = {}
+    ): Promise<{ signedUrl: string; thumbnailUrl: string }> {
+        let token: string | undefined
+        const signedUrl = await this.generateSignedUrl(videoId, subscriptionTier, options, format, {
+            ...known,
+            onToken: (t) => { token = t },
+        })
+        const shared = !options.downloadable && options.exp !== undefined && !options.accessRules?.length
+        // The signed URL above already made the video private.
+        const thumbnailUrl = await this.generateThumbnailUrl(videoId, {}, options.exp, {
+            requireSignedURLs: true,
+            token: shared ? token : undefined,
+        })
+        return { signedUrl, thumbnailUrl }
     },
 
     /**

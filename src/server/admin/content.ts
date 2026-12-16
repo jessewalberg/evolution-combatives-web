@@ -1,5 +1,6 @@
 import { parseJsonObject } from '@/src/server/content/categories-reorder'
 import { isVideoUuid } from '@/src/server/content/videos'
+import { isPlainObject } from '@/src/services/content'
 import { json } from '@/src/lib/http';
 import { shownText } from '@/src/lib/shown-error';
 import { createAdminClient } from '@/src/lib/supabase';
@@ -60,6 +61,10 @@ export async function POST({ request }: { request: Request }) {
                     supabase.from('videos').select('id', { count: 'exact', head: true }).eq('processing_status', 'processing')
                 ])
 
+                // A failed count is an error, not a library of zero videos.
+                const firstErr = [disciplinesResult, categoriesResult, videosResult, publishedResult, processingResult].find((r) => r.error)?.error
+                if (firstErr) throw handleSupabaseError(firstErr)
+
                 const stats = {
                     totalDisciplines: disciplinesResult.count || 0,
                     totalCategories: categoriesResult.count || 0,
@@ -73,10 +78,11 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true, data: stats })
             },
             async createVideo() {
-                const filteredCreateData = filterAllowedFields(
-                    asFields(data.videoData),
-                    VIDEO_ALLOWED_CREATE_FIELDS
-                )
+                if (!isPlainObject(data.videoData)) return json({ success: false, error: 'Invalid videoData payload' }, { status: 400 })
+                const filteredCreateData = filterAllowedFields(asFields(data.videoData), VIDEO_ALLOWED_CREATE_FIELDS)
+                if (filteredCreateData.is_published === true && filteredCreateData.processing_status !== 'ready') {
+                    return json({ success: false, error: 'Cannot publish a video until processing is ready' }, { status: 400 })
+                }
                 const { data: newVideo, error: createError } = await supabase
                     .from('videos')
                     .insert({
@@ -94,10 +100,8 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true, data: newVideo })
             },
             async updateVideo() {
-                const filteredUpdateData = filterAllowedFields(
-                    asFields(data.updates),
-                    VIDEO_ALLOWED_UPDATE_FIELDS
-                )
+                if (!isPlainObject(data.updates)) return json({ success: false, error: 'Invalid updates payload' }, { status: 400 })
+                const filteredUpdateData = filterAllowedFields(asFields(data.updates), VIDEO_ALLOWED_UPDATE_FIELDS)
                 if (filteredUpdateData.is_published === true) {
                     const { data: cur, error: curErr } = await supabase.from('videos').select('processing_status').eq('id', data.videoId).single()
                     if (curErr) throw handleSupabaseError(curErr)

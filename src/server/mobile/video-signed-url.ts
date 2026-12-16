@@ -6,7 +6,7 @@ import {
     SUBSCRIPTION_TIER_HIERARCHY,
     type SubscriptionTier 
 } from '@/src/lib/shared/constants/subscriptionTiers'
-import { CloudflareStreamError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
+import { CloudflareStreamError, isStreamNotFoundError, isStreamUnavailableError, isValidStreamVideoId, streamStateOf } from '@/src/services/cloudflare-stream'
 import { getEffectiveTier } from '@/src/server/video/entitlement'
 
 function isValidTier(tier: unknown): tier is SubscriptionTier {
@@ -119,12 +119,14 @@ export async function POST({ request }: { request: Request }) {
         console.log('🎥 [Mobile API] Generating signed URL:', videoId)
 
         // Verify video exists in Cloudflare Stream
+        let streamDetails: Awaited<ReturnType<typeof videoManagement.getVideoDetails>>
         try {
-            const streamDetails = await videoManagement.getVideoDetails(videoId)
+            streamDetails = await videoManagement.getVideoDetails(videoId)
             // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
             const streamState = streamStateOf(streamDetails)
             console.log('🎥 [Mobile API] Video exists in Cloudflare Stream, state:', streamState)
         } catch (error) {
+            if (!isStreamNotFoundError(error)) throw error
             console.error('❌ [Mobile API] Video not found in Cloudflare Stream:', error)
             return json(
                 {
@@ -139,32 +141,25 @@ export async function POST({ request }: { request: Request }) {
 
         // Generate signed URL using user's ACTUAL subscription tier (not client-provided)
         const expiresAt = Math.floor(Date.now() / 1000) + getExpirationSeconds(userTier)
-        const signedUrl = await videoManagement.generateSignedUrl(
+        const { signedUrl, thumbnailUrl } = await videoManagement.generatePlaybackUrls(
             videoId,
             userTier,
             {
                 downloadable: format === 'mp4',
                 exp: expiresAt
             },
-            format as 'hls' | 'mp4'
+            format as 'hls' | 'mp4',
+            { requireSignedURLs: streamDetails.requireSignedURLs }
         )
 
         console.log('🎥 [Mobile API] Generated signed URL for video:', videoId)
-
-        // Get video metadata for additional info
-        const videoDetails = await videoManagement.getVideoDetails(videoId)
-        const thumbnailUrl = await videoManagement.generateThumbnailUrl(
-            videoId,
-            {},
-            expiresAt,
-        )
 
         const response = {
             success: true,
             data: {
                 signed_url: signedUrl,
                 video_id: videoId,
-                duration: videoDetails.duration || 0,
+                duration: streamDetails.duration || 0,
                 thumbnail_url: thumbnailUrl,
                 expires_at: new Date(expiresAt * 1000).toISOString()
             }
@@ -177,22 +172,27 @@ export async function POST({ request }: { request: Request }) {
     } catch (error) {
         console.error('[Mobile API] Error generating signed video URL:', error)
 
-        // Handle video ID validation errors
-        if (error instanceof CloudflareStreamError && (error.code === 400 || error.code === 503)) {
+        // Handle video ID validation errors and transient Stream unavailability across details, settings and token calls
+        if (error instanceof CloudflareStreamError && error.code === 400) {
             return json(
                 { success: false, error: shownText(error, 'Cloudflare Stream request failed') },
-                { status: error.code }
+                { status: 400 }
+            )
+        }
+        if (isStreamUnavailableError(error)) {
+            return json(
+                { success: false, error: shownText(error, 'Cloudflare Stream temporarily unavailable') },
+                { status: 503 }
             )
         }
 
-        // Handle specific Cloudflare Stream errors
-        if (error instanceof Error && error.message.includes('Not Found')) {
+        if (isStreamNotFoundError(error)) {
             return json(
                 {
                     success: false,
-                    error: 'Video not found',
-                    details: `Video ${videoId || 'unknown'} does not exist in Cloudflare Stream. This may be a development/test video that hasn't been uploaded yet.`,
-                    videoId: videoId
+                    error: 'Video not found in Cloudflare Stream',
+                    details: `Video ${videoId || 'unknown'} does not exist in Cloudflare Stream or is not accessible.`,
+                    videoId
                 },
                 { status: 404 }
             )
