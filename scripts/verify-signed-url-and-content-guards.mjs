@@ -4,18 +4,20 @@ import { Buffer } from 'node:buffer'
 import { URL } from 'node:url'
 import { createServerEntry } from '@tanstack/react-start/server'
 
-const { Bun, Request, Response } = globalThis
+const { Bun, ReadableStream, Request, Response, TextEncoder } = globalThis
 const ID = '0123456789abcdef0123456789abcdef'
 const UUID = '550e8400-e29b-41d4-a716-446655440000'
 const user = { id: '550e8400-e29b-41d4-a716-446655440002', role: 'authenticated' }
 const cookie = 'sb-127-auth-token=base64-' + Buffer.from(JSON.stringify({ user, access_token: 'standin', refresh_token: 'standin', expires_at: Date.now() / 1000 + 3600 })).toString('base64url')
-const state = { private: true, details: 200, detailsMsg: 'x', emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failSubs: false, failCount: false, calls: [], tokenBodies: [], writes: 0 }
+const state = { private: true, details: 200, detailsMsg: 'x', emptyDetails: false, dropRoute: '', settingsStatus: 200, tokenStatus: 200, failSubs: false, failCount: false, calls: [], tokenBodies: [], writes: 0 }
 const single = (req, row) => req.headers.get('accept')?.includes('vnd.pgrst.object') ? Response.json(row) : Response.json(row ? [row] : [])
-const reset = (overrides = {}) => Object.assign(state, { private: true, details: 200, detailsMsg: 'x', emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failSubs: false, failCount: false, calls: [], tokenBodies: [], writes: 0 }, overrides)
+const reset = (overrides = {}) => Object.assign(state, { private: true, details: 200, detailsMsg: 'x', emptyDetails: false, dropRoute: '', settingsStatus: 200, tokenStatus: 200, failSubs: false, failCount: false, calls: [], tokenBodies: [], writes: 0 }, overrides)
+const dropped200 = () => new Response(new ReadableStream({ pull(c) { c.enqueue(new TextEncoder().encode('{"success":true,')); c.error(Object.assign(new Error('reset'), { code: 'ECONNRESET' })) } }), { status: 200, headers: { 'content-type': 'application/json' } })
 
 function stream(request, path) {
     const route = request.method + ' /stream' + path.replace(ID, '{id}')
     state.calls.push(route)
+    if (state.dropRoute === route) return dropped200()
     const ok = (result) => Response.json({ success: true, errors: [], messages: [], result })
     if (route === 'GET /stream/{id}') {
         if (state.details !== 200) return state.emptyDetails ? new Response(null, { status: state.details }) : Response.json({ success: false, errors: [{ code: state.details === 404 ? 10003 : 10000, message: state.detailsMsg }] }, { status: state.details })
@@ -71,6 +73,7 @@ async function checkSignedUrls() {
             [{ details: 401 }, 500], [{ details: 403, detailsMsg: 'Account Not Found' }, 500],
             [{ private: false, settingsStatus: 429 }, 503], [{ private: false, settingsStatus: 502 }, 503], [{ private: false, settingsStatus: 404 }, 404],
             [{ tokenStatus: 429 }, 503], [{ tokenStatus: 502 }, 503], [{ tokenStatus: 404 }, 404], [{ failSubs: true }, 500],
+            [{ dropRoute: 'GET /stream/{id}' }, 503], [{ private: false, dropRoute: 'POST /stream/{id}' }, 503], [{ dropRoute: 'POST /stream/{id}/token' }, 503],
         ]) {
             reset(overrides)
             res = await post(handler, { videoId: ID }, headers)

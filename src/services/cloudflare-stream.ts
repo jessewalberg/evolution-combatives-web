@@ -249,24 +249,26 @@ const getStreamHeaders = () => {
 
 // Helper Functions
 async function handleStreamResponse<T>(response: Response): Promise<T> {
-    const data = await response.json().catch(() => null)
+    let data: { success?: boolean; errors?: Array<{ code?: number; message?: string }> } | null = null
+    let bodyError: unknown
+    try {
+        data = await response.json()
+    } catch (error) {
+        bodyError = error
+    }
 
     if (!response.ok) {
         const errorMessage = data?.errors?.[0]?.message || `HTTP ${response.status}: ${response.statusText}`
-        throw new CloudflareStreamError(
-            errorMessage,
-            response.status,
-            data?.errors
-        )
+        throw new CloudflareStreamError(errorMessage, response.status, data?.errors)
     }
 
-    if (!data || !data.success) {
-        const errorMessage = data?.errors?.[0]?.message || 'Unknown Cloudflare Stream error'
-        throw new CloudflareStreamError(
-            errorMessage,
-            data?.errors?.[0]?.code,
-            data?.errors
-        )
+    if (bodyError !== undefined || !data) {
+        throw new CloudflareStreamError('Cloudflare Stream response truncated or unreadable', 503, bodyError)
+    }
+
+    if (!data.success) {
+        const errorMessage = data.errors?.[0]?.message || 'Unknown Cloudflare Stream error'
+        throw new CloudflareStreamError(errorMessage, data.errors?.[0]?.code, data.errors)
     }
 
     return data as T
