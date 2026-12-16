@@ -1,6 +1,22 @@
 import { validateMobileAppAuth } from '@/src/lib/mobile-auth'
 import { createAdminClient } from '@/src/lib/supabase'
-import { json } from '@/src/lib/http'
+import { json as baseJson } from '@/src/lib/http'
+
+function withNoStore(response: Response): Response {
+    const headers = new Headers(response.headers)
+    headers.set('Cache-Control', 'no-store')
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers
+    })
+}
+
+function json(data: unknown, init: ResponseInit = {}): Response {
+    const headers = new Headers(init.headers)
+    headers.set('Cache-Control', 'no-store')
+    return baseJson(data, { ...init, headers })
+}
 import { shownText } from '@/src/lib/shown-error'
 import { 
     SUBSCRIPTION_TIER_HIERARCHY,
@@ -32,7 +48,7 @@ export async function POST({ request }: { request: Request }) {
 
     const authResult = await validateMobileAppAuth(request)
     if ('error' in authResult) {
-        return authResult.error
+        return withNoStore(authResult.error)
     }
 
     const { user } = authResult
