@@ -10,7 +10,7 @@ const UUID = '550e8400-e29b-41d4-a716-446655440000'
 const user = { id: '550e8400-e29b-41d4-a716-446655440002', role: 'authenticated' }
 const session = { user, access_token: 'standin', refresh_token: 'standin', expires_at: Date.now() / 1000 + 3600 }
 const cookie = 'sb-127-auth-token=base64-' + Buffer.from(JSON.stringify(session)).toString('base64url')
-const state = { private: true, details: 200, emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failCount: false, calls: [], tokenBodies: [], writes: 0 }
+const state = { private: true, details: 200, detailsMsg: 'x', emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failSubs: false, failCount: false, calls: [], tokenBodies: [], writes: 0 }
 
 const single = (request, row) => request.headers.get('accept')?.includes('vnd.pgrst.object') ? Response.json(row) : Response.json(row ? [row] : [])
 
@@ -21,7 +21,7 @@ function stream(request, path) {
     if (route === 'GET /stream/{id}') {
         if (state.details !== 200) {
             if (state.emptyDetails) return new Response(null, { status: state.details })
-            return Response.json({ success: false, errors: [{ code: state.details === 404 ? 10003 : 10000, message: 'x' }] }, { status: state.details })
+            return Response.json({ success: false, errors: [{ code: state.details === 404 ? 10003 : 10000, message: state.detailsMsg }] }, { status: state.details })
         }
         return ok({ uid: ID, requireSignedURLs: state.private, duration: 42, status: { state: 'ready' } })
     }
@@ -44,7 +44,9 @@ async function server(request) {
     if (request.method === 'GET' && pathname === '/rest/v1/profiles') {
         return searchParams.get('select') === 'manual_tier' ? single(request, { manual_tier: 'tier3' }) : Response.json({ admin_role: 'content_admin' })
     }
-    if (request.method === 'GET' && pathname === '/rest/v1/subscriptions') return Response.json([])
+    if (request.method === 'GET' && pathname === '/rest/v1/subscriptions') {
+        return state.failSubs ? new Response('not json', { status: 400 }) : Response.json([])
+    }
     if (request.method === 'GET' && pathname === '/rest/v1/videos') {
         return single(request, { id: UUID, tier_required: 'none', cloudflare_video_id: ID, title: 'T', is_published: true, processing_status: 'processing' })
     }
@@ -53,7 +55,7 @@ async function server(request) {
 }
 
 function reset(overrides = {}) {
-    Object.assign(state, { private: true, details: 200, emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failCount: false, calls: [], tokenBodies: [], writes: 0 }, overrides)
+    Object.assign(state, { private: true, details: 200, detailsMsg: 'x', emptyDetails: false, settingsStatus: 200, tokenStatus: 200, failSubs: false, failCount: false, calls: [], tokenBodies: [], writes: 0 }, overrides)
 }
 
 async function post(handler, body, headers) {
@@ -91,9 +93,10 @@ async function checkSignedUrls() {
         for (const [overrides, status] of [
             [{ details: 503 }, 503], [{ details: 500 }, 503], [{ details: 429 }, 503],
             [{ details: 404 }, 404], [{ details: 404, emptyDetails: true }, 404],
-            [{ details: 401 }, 500], [{ details: 403 }, 500],
-            [{ private: false, settingsStatus: 429 }, 503], [{ private: false, settingsStatus: 502 }, 503],
-            [{ tokenStatus: 429 }, 503], [{ tokenStatus: 502 }, 503],
+            [{ details: 401 }, 500], [{ details: 403, detailsMsg: 'Account Not Found' }, 500],
+            [{ private: false, settingsStatus: 429 }, 503], [{ private: false, settingsStatus: 502 }, 503], [{ private: false, settingsStatus: 404 }, 404],
+            [{ tokenStatus: 429 }, 503], [{ tokenStatus: 502 }, 503], [{ tokenStatus: 404 }, 404],
+            [{ failSubs: true }, 500],
         ]) {
             reset(overrides)
             res = await post(handler, { videoId: ID }, headers)

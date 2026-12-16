@@ -173,14 +173,16 @@ export function isStreamNotFoundError(error: unknown): boolean {
     return code === 404 || code === 10003
 }
 
-/** Stream is down or throttling: a request that failed to complete, HTTP 429 or a 5xx. Auth (401/403) and 404 are not. */
+/** Stream is down or throttling: a Stream call whose request failed to complete, HTTP 429 or a 5xx. Auth (401/403), 404 and non-Stream errors are not. */
 export function isStreamUnavailableError(error: unknown): boolean {
+    if (!(error instanceof CloudflareStreamError)) return false
     const { code, root } = unwrapStreamFailure(error)
     if (code !== undefined) return code === 429 || (code >= 500 && code < 600)
     return !(root instanceof CloudflareStreamError)
 }
 
 function streamDetailsFailureCode(error: unknown): number | undefined {
+    if (!(error instanceof CloudflareStreamError)) return 503
     if (isStreamNotFoundError(error)) return 404
     if (isStreamUnavailableError(error)) return 503
     return unwrapStreamFailure(error).code

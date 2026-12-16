@@ -165,25 +165,10 @@ export async function POST({ request }: { request: Request }) {
         console.log('🎥 Generating signed URL:', videoId)
 
         // Verify video exists in Cloudflare Stream; the details are read once and reused below
-        let streamDetails: Awaited<ReturnType<typeof videoManagement.getVideoDetails>>
-        try {
-            streamDetails = await videoManagement.getVideoDetails(videoId)
-            // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
-            const streamState = streamStateOf(streamDetails)
-            console.log('🎥 Video exists in Cloudflare Stream, state:', streamState)
-        } catch (error) {
-            // Only an actual Stream 404/10003 answers 404; 503s and auth/config faults fall through to the outer catch.
-            if (!isStreamNotFoundError(error)) throw error
-            console.error('❌ Video not found in Cloudflare Stream:', error)
-            return json(
-                {
-                    error: 'Video not found in Cloudflare Stream',
-                    details: `Video ${videoId} does not exist in Cloudflare Stream or is not accessible.`,
-                    videoId
-                },
-                { status: 404 }
-            )
-        }
+        const streamDetails = await videoManagement.getVideoDetails(videoId)
+        // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
+        const streamState = streamStateOf(streamDetails)
+        console.log('🎥 Video exists in Cloudflare Stream, state:', streamState)
 
         // Generate signed URL using user's ACTUAL subscription tier (not client-provided)
         const expiresAt = Math.floor(Date.now() / 1000) + getExpirationSeconds(userTier)
@@ -228,13 +213,12 @@ export async function POST({ request }: { request: Request }) {
             )
         }
 
-        // Handle specific Cloudflare Stream errors
-        if (error instanceof Error && error.message.includes('Not Found')) {
+        if (isStreamNotFoundError(error)) {
             return json(
                 {
-                    error: 'Video not found',
-                    details: `Video ${videoId || 'unknown'} does not exist in Cloudflare Stream. This may be a development/test video that hasn't been uploaded yet.`,
-                    videoId: videoId
+                    error: 'Video not found in Cloudflare Stream',
+                    details: `Video ${videoId || 'unknown'} does not exist in Cloudflare Stream or is not accessible.`,
+                    videoId
                 },
                 { status: 404 }
             )
