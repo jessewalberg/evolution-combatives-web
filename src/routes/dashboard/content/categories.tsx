@@ -509,10 +509,16 @@ function CategoriesPage() {
     }
 
     const onSubmit = async () => {
+        const name = formData.name.trim()
+        const slug = formData.slug.trim()
+        if (!name || !slug) {
+            toast.error(!name ? 'Name is required' : 'Slug is required')
+            return
+        }
         try {
             const categoryData: CategoryInsert = {
-                name: formData.name,
-                slug: formData.slug,
+                name,
+                slug,
                 description: formData.description,
                 discipline_id: formData.disciplineId,
                 color: formData.color,
@@ -815,7 +821,7 @@ function CategoriesPage() {
                         <Button
                             className="border-button-primary disabled:border-button-muted-foreground"
                             onClick={onSubmit}
-                            disabled={createMutation.isPending || updateMutation.isPending || !formData.name || !formData.slug || !formData.disciplineId}
+                            disabled={createMutation.isPending || updateMutation.isPending || !formData.name.trim() || !formData.slug.trim() || !formData.disciplineId}
                         >
                             {createMutation.isPending || updateMutation.isPending ? (
                                 <LoadingSpinner size="sm" />

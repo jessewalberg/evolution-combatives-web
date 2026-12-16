@@ -672,7 +672,7 @@ function AnalyticsPage() {
                     </CardHeader>
                     <CardContent>
                         <ResponsiveContainer width="100%" height={300}>
-                            <BarChart data={data.videoEngagement} layout="horizontal">
+                            <BarChart data={data.videoEngagement} layout="vertical">
                                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                                 <XAxis type="number" stroke={axisStroke} fontSize={12} />
                                 <YAxis
