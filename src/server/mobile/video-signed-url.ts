@@ -118,11 +118,26 @@ export async function POST({ request }: { request: Request }) {
         // The Stream id passed isValidStreamVideoId above; the format is whatever the body sent, so it is not logged.
         console.log('🎥 [Mobile API] Generating signed URL:', videoId)
 
-        // Verify video exists in Cloudflare Stream; the details are read once and reused below
-        const streamDetails = await videoManagement.getVideoDetails(videoId)
-        // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
-        const streamState = streamStateOf(streamDetails)
-        console.log('🎥 [Mobile API] Video exists in Cloudflare Stream, state:', streamState)
+        // Verify video exists in Cloudflare Stream
+        let streamDetails: Awaited<ReturnType<typeof videoManagement.getVideoDetails>>
+        try {
+            streamDetails = await videoManagement.getVideoDetails(videoId)
+            // Stream's state as a word from its fixed list, never the status object (its errorReasonText is Stream's text).
+            const streamState = streamStateOf(streamDetails)
+            console.log('🎥 [Mobile API] Video exists in Cloudflare Stream, state:', streamState)
+        } catch (error) {
+            if (!isStreamNotFoundError(error)) throw error
+            console.error('❌ [Mobile API] Video not found in Cloudflare Stream:', error)
+            return json(
+                {
+                    success: false,
+                    error: 'Video not found in Cloudflare Stream',
+                    details: `Video ${videoId} does not exist in Cloudflare Stream or is not accessible.`,
+                    videoId
+                },
+                { status: 404 }
+            )
+        }
 
         // Generate signed URL using user's ACTUAL subscription tier (not client-provided)
         const expiresAt = Math.floor(Date.now() / 1000) + getExpirationSeconds(userTier)

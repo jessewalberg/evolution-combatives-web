@@ -1,27 +1,9 @@
 # Signed URL requests and content guards
 
-Playback asks Cloudflare Stream for a video once (`GET /stream/{id}`) and
-reuses that answer. When it already has `requireSignedURLs: true` the settings
-update is skipped, so a private HLS video costs two Stream calls: the details
-and one `POST /stream/{id}/token`. The same non-downloadable token signs the
-thumbnail. An MP4 playback token is downloadable, so its thumbnail gets its own
-token. Sources: Cloudflare Stream
-[signed URLs](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/)
-and the
-[token API](https://developers.cloudflare.com/api/resources/stream/subresources/token/methods/create/)
-(read 2026-12-12; the app signs with Stream's own `/token` endpoint).
+Playback reads Cloudflare Stream details once (`GET /stream/{id}`) and reuses that response. When `requireSignedURLs` is already `true`, `updateVideoSettings` is skipped so private HLS playback takes two Stream calls (`GET /stream/{id}` and `POST /stream/{id}/token`), reusing the non-downloadable token for the thumbnail. MP4 playback mints a separate non-downloadable thumbnail token. Sources: Cloudflare Stream [signed URLs](https://developers.cloudflare.com/stream/viewing-videos/securing-your-stream/) and [token API](https://developers.cloudflare.com/api/resources/stream/subresources/token/methods/create/).
 
-A Stream answer of 429, 5xx, or a failed or timed-out request means Stream is
-unavailable, so both signed-URL endpoints answer HTTP 503 and the app can
-retry. Only a Stream 404 answers 404.
+Transient Stream failures (`429`, `5xx`, or Stream network/timeout errors) answer HTTP `503` across details, settings, and token requests; only Stream `404`/`10003` answers `404`, and non-Stream or auth (`401`/`403`) faults answer `500`.
 
-`POST /api/content/videos` and `POST /api/admin/content` answer HTTP 400 when
-`videoData` or `updateData` is not a JSON object, and when a new video is
-created published before processing is `ready`.
+`POST /api/content/videos` and `POST /api/admin/content` answer HTTP `400` when `videoData`, `updateData`, or `updates` is not a plain JSON object or when creating a published video before `processing_status === 'ready'`. Both `fetchContentStats` paths propagate [PostgREST](https://docs.postgrest.org/en/stable/references/errors.html) errors across all five count queries.
 
-Content statistics run five count queries. A
-[PostgREST](https://docs.postgrest.org/en/stable/references/errors.html)
-failure on any of them is thrown, never shown as a library of zero videos.
-
-Run `bun scripts/verify-signed-url-and-content-guards.mjs` to check all of this
-against loopback Supabase, PostgREST and Stream servers.
+Run `bun scripts/verify-signed-url-and-content-guards.mjs` to verify against loopback Supabase, PostgREST, and Stream servers.
