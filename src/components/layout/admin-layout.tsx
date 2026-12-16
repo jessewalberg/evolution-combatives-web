@@ -162,6 +162,81 @@ interface AdminLayoutProps {
     onUserAction?: (action: string) => void
 }
 
+const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+].join(', ')
+
+function getVisibleFocusableElements(container: HTMLElement): HTMLElement[] {
+    return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+        const style = window.getComputedStyle(el)
+        return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0
+    })
+}
+
+function useMobileDrawerFocus(
+    isMobileDrawerOpen: boolean,
+    isDesktop: boolean,
+    drawerRef: React.RefObject<HTMLDivElement | null>,
+    triggerRef: React.RefObject<HTMLButtonElement | null>,
+    onClose: () => void,
+) {
+    const wasOpenRef = React.useRef(false)
+
+    React.useEffect(() => {
+        if (isMobileDrawerOpen) {
+            wasOpenRef.current = true
+            const drawer = drawerRef.current
+            if (!drawer) return
+
+            const focusables = getVisibleFocusableElements(drawer)
+            ;(focusables[0] ?? drawer).focus()
+
+            const handleKeyDown = (event: KeyboardEvent) => {
+                if (event.key === 'Escape') {
+                    event.preventDefault()
+                    onClose()
+                    return
+                }
+                if (event.key !== 'Tab') return
+                const items = getVisibleFocusableElements(drawer)
+                if (items.length === 0) {
+                    event.preventDefault()
+                    return
+                }
+                const first = items[0]
+                const last = items[items.length - 1]
+                const active = document.activeElement
+                if (event.shiftKey) {
+                    if (!drawer.contains(active) || active === first) {
+                        event.preventDefault()
+                        last.focus()
+                    }
+                    return
+                }
+                if (!drawer.contains(active) || active === last) {
+                    event.preventDefault()
+                    first.focus()
+                }
+            }
+
+            document.addEventListener('keydown', handleKeyDown)
+            return () => document.removeEventListener('keydown', handleKeyDown)
+        }
+
+        if (wasOpenRef.current) {
+            wasOpenRef.current = false
+            if (!isDesktop) {
+                triggerRef.current?.focus()
+            }
+        }
+    }, [isMobileDrawerOpen, isDesktop, drawerRef, triggerRef, onClose])
+}
+
 /**
  * Sidebar variants
  */
@@ -169,14 +244,14 @@ const sidebarVariants = cva(
     [
         'fixed inset-y-0 left-0 z-50',
         'flex flex-col bg-slate-900 dark:bg-slate-950 border-r border-slate-700 dark:border-slate-800',
-        'transition-all duration-300 ease-in-out',
+        'transition-[transform,width] duration-300 ease-in-out',
     ],
     {
         variants: {
             state: {
-                expanded: 'w-64',
-                collapsed: 'w-16',
-                hidden: '-translate-x-full w-64',
+                expanded: 'w-64 translate-x-0 visible pointer-events-auto',
+                collapsed: 'w-16 translate-x-0 visible pointer-events-auto',
+                hidden: '-translate-x-full invisible pointer-events-none lg:translate-x-0 lg:visible lg:pointer-events-auto w-64',
             },
         },
         defaultVariants: {
@@ -358,6 +433,9 @@ const NavItemComponent: React.FC<NavItemComponentProps> = ({
 interface SidebarProps {
     isCollapsed: boolean
     isHidden: boolean
+    isMobileDrawerOpen: boolean
+    isInert: boolean
+    drawerRef: React.RefObject<HTMLDivElement | null>
     userRole: AdminRole
     onToggle: () => void
     onClose: () => void
@@ -366,6 +444,9 @@ interface SidebarProps {
 const Sidebar: React.FC<SidebarProps> = ({
     isCollapsed,
     isHidden,
+    isMobileDrawerOpen,
+    isInert,
+    drawerRef,
     userRole,
     onToggle,
     onClose
@@ -375,19 +456,28 @@ const Sidebar: React.FC<SidebarProps> = ({
     return (
         <>
             {/* Overlay for mobile */}
-            {!isHidden && (
+            {isMobileDrawerOpen && (
                 <div
                     className="fixed inset-0 bg-black/50 z-40 lg:hidden"
+                    aria-hidden="true"
                     onClick={onClose}
                 />
             )}
 
             {/* Sidebar */}
             <div
+                id="admin-sidebar"
+                ref={drawerRef}
+                role={isMobileDrawerOpen ? 'dialog' : undefined}
+                aria-modal={isMobileDrawerOpen ? true : undefined}
+                aria-label={isMobileDrawerOpen ? 'Admin navigation' : undefined}
+                tabIndex={isMobileDrawerOpen ? -1 : undefined}
+                inert={isInert}
                 className={cn(
                     sidebarVariants({
                         state: isHidden ? 'hidden' : isCollapsed ? 'collapsed' : 'expanded'
-                    })
+                    }),
+                    !isMobileDrawerOpen && 'max-lg:-translate-x-full max-lg:invisible max-lg:pointer-events-none'
                 )}
             >
                 {/* Header */}
@@ -498,6 +588,8 @@ interface HeaderProps {
     onSearch?: (query: string) => void
     onUserAction?: (action: string) => void
     onMenuToggle: () => void
+    menuButtonRef: React.RefObject<HTMLButtonElement | null>
+    isMobileDrawerOpen: boolean
 }
 
 const Header: React.FC<HeaderProps> = ({
@@ -506,7 +598,9 @@ const Header: React.FC<HeaderProps> = ({
     notificationCount = 0,
     onSearch,
     onUserAction,
-    onMenuToggle
+    onMenuToggle,
+    menuButtonRef,
+    isMobileDrawerOpen
 }) => {
     const [searchQuery, setSearchQuery] = React.useState('')
 
@@ -521,9 +615,13 @@ const Header: React.FC<HeaderProps> = ({
                 {/* Left side */}
                 <div className="flex items-center gap-4 min-w-0">
                     <button
+                        ref={menuButtonRef}
+                        type="button"
                         onClick={onMenuToggle}
                         className="lg:hidden relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
                         aria-label="Toggle menu"
+                        aria-expanded={isMobileDrawerOpen}
+                        aria-controls="admin-sidebar"
                     >
                         <Bars3Icon className="h-5 w-5" />
                     </button>
@@ -695,51 +793,58 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
     onUserAction,
 }) => {
     const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false)
-    // Sidebar should be visible on desktop (lg+), hidden on mobile
-    const [sidebarHidden, setSidebarHidden] = React.useState(false)
+    const [isDesktop, setIsDesktop] = React.useState(true)
+    const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
+    const drawerRef = React.useRef<HTMLDivElement>(null)
+    const menuButtonRef = React.useRef<HTMLButtonElement>(null)
 
-    // Check screen size and set initial sidebar state
     React.useEffect(() => {
-        const checkScreenSize = () => {
-            // Hide sidebar on mobile (<1024px), show on desktop
-            setSidebarHidden(window.innerWidth < 1024)
+        const mediaQuery = window.matchMedia('(min-width: 64rem)')
+        const syncViewport = () => {
+            setIsDesktop(mediaQuery.matches)
+            if (mediaQuery.matches) {
+                setMobileMenuOpen(false)
+            }
         }
 
-        // Set initial state
-        checkScreenSize()
-
-        // Listen for window resize
-        window.addEventListener('resize', checkScreenSize)
-        return () => window.removeEventListener('resize', checkScreenSize)
+        syncViewport()
+        mediaQuery.addEventListener('change', syncViewport)
+        return () => mediaQuery.removeEventListener('change', syncViewport)
     }, [])
 
     const handleSidebarToggle = () => {
-        setSidebarCollapsed(!sidebarCollapsed)
+        setSidebarCollapsed((prev) => !prev)
     }
 
     const handleMobileMenuToggle = () => {
-        setSidebarHidden(!sidebarHidden)
+        setMobileMenuOpen((prev) => !prev)
     }
 
-    const handleSidebarClose = () => {
-        // Only auto-close on mobile
-        if (window.innerWidth < 1024) {
-            setSidebarHidden(true)
-        }
-    }
+    const handleSidebarClose = React.useCallback(() => {
+        setMobileMenuOpen(false)
+    }, [])
+
+    const isMobileDrawerOpen = !isDesktop && mobileMenuOpen
+    const isSidebarHidden = !isDesktop && !mobileMenuOpen
+
+    useMobileDrawerFocus(isMobileDrawerOpen, isDesktop, drawerRef, menuButtonRef, handleSidebarClose)
 
     return (
         <div className="min-h-screen bg-background">
             <a
                 href="#main-content"
+                inert={isMobileDrawerOpen}
                 className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring"
             >
                 Skip to main content
             </a>
             {/* Sidebar */}
             <Sidebar
-                isCollapsed={sidebarCollapsed}
-                isHidden={sidebarHidden}
+                isCollapsed={isDesktop && sidebarCollapsed}
+                isHidden={isSidebarHidden}
+                isMobileDrawerOpen={isMobileDrawerOpen}
+                isInert={isSidebarHidden}
+                drawerRef={drawerRef}
                 userRole={userRole}
                 onToggle={handleSidebarToggle}
                 onClose={handleSidebarClose}
@@ -747,6 +852,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
 
             {/* Main Content */}
             <div
+                inert={isMobileDrawerOpen}
                 className={cn(
                     contentVariants({
                         sidebarState: sidebarCollapsed ? 'collapsed' : 'expanded'
@@ -761,6 +867,8 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
                     onSearch={onSearch}
                     onUserAction={onUserAction}
                     onMenuToggle={handleMobileMenuToggle}
+                    menuButtonRef={menuButtonRef}
+                    isMobileDrawerOpen={isMobileDrawerOpen}
                 />
 
                 {/* Main Content Area */}
