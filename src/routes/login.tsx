@@ -362,12 +362,11 @@ function LoginPage() {
                             {...register('email')}
                             type="email"
                             label="Email Address"
-                            placeholder="admin@evolutioncombatives.com"
                             autoComplete="email"
                             required
                             disabled={isLoading || isLocked}
                             error={errors.email?.message}
-                            className="w-full"
+                            className={errors.email ? 'dark:border-error-500' : 'border-neutral-500 dark:border-neutral-400'}
                         />
 
                         {/* Password field */}
@@ -376,7 +375,6 @@ function LoginPage() {
                                 {...register('password')}
                                 type={showPassword ? 'text' : 'password'}
                                 label="Password"
-                                placeholder="Enter your password"
                                 autoComplete="current-password"
                                 required
                                 disabled={isLoading || isLocked}
@@ -396,7 +394,7 @@ function LoginPage() {
                                         )}
                                     </button>
                                 }
-                                className="w-full"
+                                className={errors.password ? 'dark:border-error-500' : 'border-neutral-500 dark:border-neutral-400'}
                             />
                         </div>
 
@@ -442,7 +440,7 @@ function LoginPage() {
                                 Don&apos;t have an account?{' '}
                                 <Link
                                     href="/sign-up"
-                                    className="text-primary hover:text-primary/80 transition-colors font-medium"
+                                    className="text-primary hover:text-primary/80 transition-colors font-medium underline underline-offset-2"
                                 >
                                     Sign up
                                 </Link>
