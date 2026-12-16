@@ -7,6 +7,8 @@
 import { generateCSRFToken, getCSRFCookieName, isSecureRequest } from '@/src/lib/csrf-protection'
 import { json } from '@/src/lib/http'
 
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' } as const
+
 export async function GET({ request }: { request: Request }) {
     try {
         const token = generateCSRFToken()
@@ -24,18 +26,21 @@ export async function GET({ request }: { request: Request }) {
             maxAge
         })
 
-        return json({
-            success: true,
-            csrfToken: token,
-            expiresAt
-        })
+        return json(
+            {
+                success: true,
+                csrfToken: token,
+                expiresAt
+            },
+            { headers: NO_STORE_HEADERS }
+        )
     } catch {
         return json(
             {
                 success: false,
                 error: 'Failed to generate CSRF token'
             },
-            { status: 500 }
+            { status: 500, headers: NO_STORE_HEADERS }
         )
     }
 }

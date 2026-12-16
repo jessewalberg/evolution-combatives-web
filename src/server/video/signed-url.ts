@@ -1,6 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseConfig, createAdminClient } from '@/src/lib/supabase'
-import { json } from '@/src/lib/http'
+import { json as baseJson } from '@/src/lib/http'
+
+function json(data: unknown, init: ResponseInit = {}): Response {
+    const headers = new Headers(init.headers)
+    headers.set('Cache-Control', 'no-store')
+    return baseJson(data, { ...init, headers })
+}
 import { shownText } from '@/src/lib/shown-error'
 import { 
     SUBSCRIPTION_TIER_HIERARCHY,

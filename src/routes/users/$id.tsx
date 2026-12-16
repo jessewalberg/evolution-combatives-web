@@ -6,7 +6,7 @@
  * @author Evolution Combatives
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -129,13 +129,58 @@ interface Answer {
     is_official: boolean
 }
 
-interface UserEditForm {
+export interface UserEditForm {
     full_name: string
     email: string
     badge_number: string
     department: string
     rank: string
     admin_role: 'super_admin' | 'content_admin' | 'support_admin' | null
+}
+
+export type UserProfileSaveValidation =
+    | { ok: true; payload: UserEditForm }
+    | { ok: false; error: string }
+
+export function toUserEditForm(
+    userData: Partial<Pick<Profile, 'full_name' | 'email' | 'badge_number' | 'department' | 'rank' | 'admin_role'>>
+): UserEditForm {
+    return {
+        full_name: userData.full_name || '',
+        email: userData.email || '',
+        badge_number: userData.badge_number || '',
+        department: userData.department || '',
+        rank: userData.rank || '',
+        admin_role: userData.admin_role ?? null
+    }
+}
+
+export function validateUserProfileSave(
+    editForm: UserEditForm,
+    userData: Pick<Profile, 'id' | 'admin_role'> | null | undefined,
+    currentAdminId?: string | null
+): UserProfileSaveValidation {
+    const email = editForm.email.trim()
+    if (!email) {
+        return { ok: false, error: 'Email is required' }
+    }
+    const isSelfSuperAdmin = Boolean(
+        currentAdminId && userData && currentAdminId === userData.id && userData.admin_role === 'super_admin'
+    )
+    if (isSelfSuperAdmin && editForm.admin_role !== 'super_admin') {
+        return { ok: false, error: 'You cannot remove your own Super Admin role' }
+    }
+    return {
+        ok: true,
+        payload: {
+            ...editForm,
+            full_name: editForm.full_name.trim(),
+            email,
+            badge_number: editForm.badge_number.trim(),
+            department: editForm.department.trim(),
+            rank: editForm.rank.trim()
+        }
+    }
 }
 
 const RECENT_PROGRESS_LIMIT = 50, RECENT_QUESTIONS_LIMIT = 20
@@ -524,26 +569,41 @@ function UserProfilePage() {
 
     const userData = userQuery.data
 
-    // Initialize edit form when user data loads
-    useState(() => {
+    useEffect(() => {
         if (userData && !isEditing) {
-            setEditForm({
-                full_name: userData.full_name || '',
-                email: userData.email,
-                badge_number: userData.badge_number || '',
-                department: userData.department || '',
-                rank: userData.rank || '',
-                admin_role: userData.admin_role
-            })
+            setEditForm(toUserEditForm(userData))
         }
-    })
+    }, [userData, isEditing])
+
+    const startEditing = () => {
+        if (userData) setEditForm(toUserEditForm(userData))
+        setIsEditing(true)
+    }
+
+    const cancelEditing = () => {
+        if (userData) setEditForm(toUserEditForm(userData))
+        setIsEditing(false)
+    }
+
+    const toggleEditing = () => {
+        if (isEditing) {
+            cancelEditing()
+        } else {
+            startEditing()
+        }
+    }
 
     const tierLabels = { none: 'None', tier1: 'Beginner', tier2: 'Intermediate', tier3: 'Advanced' } as const
     const manualTier = userData?.manual_tier ?? 'none'
 
     // Handle form submission
     const handleSaveProfile = () => {
-        updateUserMutation.mutate(editForm)
+        const result = validateUserProfileSave(editForm, userData, currentProfile?.id)
+        if (!result.ok) {
+            toast.error(result.error)
+            return
+        }
+        updateUserMutation.mutate(result.payload)
     }
 
     // Handle admin actions
@@ -673,7 +733,7 @@ function UserProfilePage() {
                     )}
                     {canEditUsers && (
                         <Button
-                            onClick={() => setIsEditing(!isEditing)}
+                            onClick={toggleEditing}
                             disabled={updateUserMutation.isPending}
                             className="w-full sm:w-auto"
                         >
@@ -809,7 +869,7 @@ function UserProfilePage() {
                         <div className="flex items-center justify-between mb-4">
                             <h3 className="text-lg font-semibold text-white">Profile Information</h3>
                             {canEditUsers && !isEditing && (
-                                <Button type="button" aria-label="Edit personal information" variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
+                                <Button type="button" aria-label="Edit personal information" variant="ghost" size="sm" onClick={startEditing}>
                                     <PencilIcon className="h-4 w-4" />
                                 </Button>
                             )}
@@ -818,20 +878,22 @@ function UserProfilePage() {
                         {isEditing ? (
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1">
+                                    <label htmlFor="user-edit-full-name" className="block text-sm font-medium text-foreground mb-1">
                                         Full Name
                                     </label>
                                     <Input
+                                        id="user-edit-full-name"
                                         value={editForm.full_name}
                                         onChange={(e) => setEditForm(prev => ({ ...prev, full_name: e.target.value }))}
                                         placeholder="Enter full name"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1">
+                                    <label htmlFor="user-edit-email" className="block text-sm font-medium text-foreground mb-1">
                                         Email
                                     </label>
                                     <Input
+                                        id="user-edit-email"
                                         value={editForm.email}
                                         onChange={(e) => setEditForm(prev => ({ ...prev, email: e.target.value }))}
                                         placeholder="Enter email"
@@ -839,40 +901,44 @@ function UserProfilePage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1">
+                                    <label htmlFor="user-edit-badge-number" className="block text-sm font-medium text-foreground mb-1">
                                         Badge Number
                                     </label>
                                     <Input
+                                        id="user-edit-badge-number"
                                         value={editForm.badge_number}
                                         onChange={(e) => setEditForm(prev => ({ ...prev, badge_number: e.target.value }))}
                                         placeholder="Enter badge number"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1">
+                                    <label htmlFor="user-edit-department" className="block text-sm font-medium text-foreground mb-1">
                                         Department
                                     </label>
                                     <Input
+                                        id="user-edit-department"
                                         value={editForm.department}
                                         onChange={(e) => setEditForm(prev => ({ ...prev, department: e.target.value }))}
                                         placeholder="Enter department"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1">
+                                    <label htmlFor="user-edit-rank" className="block text-sm font-medium text-foreground mb-1">
                                         Rank
                                     </label>
                                     <Input
+                                        id="user-edit-rank"
                                         value={editForm.rank}
                                         onChange={(e) => setEditForm(prev => ({ ...prev, rank: e.target.value }))}
                                         placeholder="Enter rank"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1">
+                                    <label htmlFor="user-edit-admin-role" className="block text-sm font-medium text-foreground mb-1">
                                         Admin Role
                                     </label>
                                     <select
+                                        id="user-edit-admin-role"
                                         aria-label="Admin role" value={editForm.admin_role || ''}
                                         onChange={(e) => setEditForm(prev => ({
                                             ...prev,
@@ -896,7 +962,7 @@ function UserProfilePage() {
                                     </Button>
                                     <Button
                                         variant="outline"
-                                        onClick={() => setIsEditing(false)}
+                                        onClick={cancelEditing}
                                         className="flex-1"
                                     >
                                         Cancel
