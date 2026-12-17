@@ -149,7 +149,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
                     <label
                         className={cn(
                             'block text-sm font-medium text-neutral-700 dark:text-neutral-50 mb-2',
-                            required && "after:content-['*'] after:ml-0.5 after:text-error-500",
+                            required && "after:content-['*'] after:ml-0.5 after:text-error-600 dark:after:text-error-400",
                             disabled && 'text-neutral-500',
                             labelClassName
                         )}

@@ -263,7 +263,7 @@ const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
                     'text-sm leading-normal',
                     getColorClass(color),
                     getFontWeightClass(weight),
-                    required && "after:content-['*'] after:ml-0.5 after:text-error-500",
+                    required && "after:content-['*'] after:ml-0.5 after:text-error-600 dark:after:text-error-400",
                     className
                 )}
                 {...props}
