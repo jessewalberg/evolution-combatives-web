@@ -678,10 +678,10 @@ const Header: React.FC<HeaderProps> = ({
 
     return (
         <header className="relative bg-card border-b border-border px-4 py-3">
-            {/* Below 22.5rem the control cluster wraps to its own row so it never overlaps the menu button */}
-            <div className="flex items-center justify-between max-[22.5rem]:flex-wrap max-[22.5rem]:gap-y-2">
+            {/* At 360px and narrower the control cluster wraps to its own row so it never overlaps the menu button */}
+            <div className="flex items-center justify-between max-[360px]:flex-wrap max-[360px]:gap-y-2">
                 {/* Left side */}
-                <div className="flex items-center gap-4 min-w-0 max-[22.5rem]:w-full">
+                <div className="flex items-center gap-4 min-w-0 max-[360px]:w-full">
                     <button
                         ref={menuButtonRef}
                         type="button"
@@ -714,7 +714,7 @@ const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 {/* Right side */}
-                <div className="flex items-center gap-3 shrink-0 max-[22.5rem]:ml-auto">
+                <div className="flex items-center gap-3 shrink-0 max-[360px]:ml-auto">
                     {/* Theme Toggle */}
                     <ThemeToggle />
 
@@ -809,13 +809,13 @@ const Footer: React.FC<FooterProps> = ({ systemStatus }) => {
 
     return (
         <footer className="bg-card border-t border-border px-6 py-3">
-            <div className="flex items-center justify-between text-sm max-[22.5rem]:flex-col max-[22.5rem]:items-start max-[22.5rem]:gap-2">
+            <div className="flex items-center justify-between text-sm max-[360px]:flex-col max-[360px]:items-start max-[360px]:gap-2">
                 <div className="text-muted-foreground">
                     © 2024 Evolution Combatives. Professional tactical training platform.
                 </div>
 
                 {systemStatus && (
-                    <div className="flex items-center gap-4 max-[22.5rem]:flex-wrap max-[22.5rem]:gap-x-4 max-[22.5rem]:gap-y-1">
+                    <div className="flex items-center gap-4 max-[360px]:flex-wrap max-[360px]:gap-x-4 max-[360px]:gap-y-1">
                         <div className="flex items-center gap-1">
                             <ServerIcon className="h-4 w-4 text-muted-foreground" />
                             <span className={getStatusColor(systemStatus.database)}>
