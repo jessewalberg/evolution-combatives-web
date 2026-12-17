@@ -64,12 +64,32 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     }],
 }))
 
-// Runs in the page: boxes of the header controls and of everything in the footer status row.
+// Runs in the page: boxes of the header controls and of everything in the footer status row, plus how far the
+// header, the footer and the content of <main> each reach once clipping is taken into account.
 function measure({ controlNames }) {
     const box = element => {
         const r = element.getBoundingClientRect()
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
     }
+    // Right edge of an element as far as the document can scroll to it: cut at the padding box of every ancestor that
+    // clips horizontally (overflow hidden/clip/auto/scroll), so a wide child inside a clipped box does not count. Fixed
+    // boxes (and anything inside one) never extend the document. An absolute box is clipped only from its containing block up.
+    const visibleRight = element => {
+        const own = getComputedStyle(element)
+        if (own.position === 'fixed') return 0
+        let right = element.getBoundingClientRect().right
+        let absolute = own.position === 'absolute'
+        for (let ancestor = element.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor)
+            if (style.position === 'fixed') return 0
+            if (absolute && style.position === 'static') continue
+            absolute = style.position === 'absolute'
+            if (style.overflowX !== 'visible') right = Math.min(right, ancestor.getBoundingClientRect().left + ancestor.clientLeft + ancestor.clientWidth)
+        }
+        return right
+    }
+    const reach = elements => elements.reduce((max, e) => Math.max(max, visibleRight(e)), 0)
+    const describe = (e, right) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 60) + ' right=' + Math.round(right)
     const header = document.querySelector('header')
     const footer = document.querySelector('footer')
     if (!header || !footer) return { missing: true }
@@ -85,21 +105,31 @@ function measure({ controlNames }) {
         controls.push({ name: 'User menu', ...box(userMenu) })
     }
     const footerBoxes = [...footer.querySelectorAll('*')].filter(e => e.children.length === 0).map(e => ({ text: e.textContent.trim().slice(0, 24), ...box(e) }))
+    const footerMax = Math.max(...footerBoxes.map(b => b.right))
     const nav = document.querySelector('nav[aria-label="Current section"]')
+    // Page content: only elements in <main> that reach past the viewport after clipping (a clipped wide child is not content overflow).
+    const content = [...document.querySelectorAll('main *')].map(e => ({ e, right: visibleRight(e) }))
+    // The shell: the header and every other box in the page outside <main>'s content and outside the footer (measured on its own).
+    const main = document.querySelector('main')
+    const shell = [...document.body.querySelectorAll('*')].filter(e => !footer.contains(e) && !(main && e !== main && main.contains(e)))
+        .map(e => ({ e, right: visibleRight(e) }))
     return {
         innerWidth: window.innerWidth,
         rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
         scrollWidth: document.documentElement.scrollWidth,
         bodyScrollWidth: document.body.scrollWidth,
         controls,
-        footerMax: Math.max(...footerBoxes.map(b => b.right)),
+        footerMax,
         footerBoxes,
         breadcrumb: nav ? box(nav) : null,
-        // Wide elements outside the shell (page content) so a content overflow is not mistaken for a shell one.
-        wide: [...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > window.innerWidth + 1)
-            .slice(0, 3).map(e => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 60) + ' right=' + Math.round(e.getBoundingClientRect().right)),
-        footerRight: box(footer).right,
-        headerRight: box(header).right,
+        // Unclipped elements in <main> past the viewport (page content), so a content overflow is not mistaken for a shell one.
+        wide: content.filter(c => c.right > window.innerWidth + 1)
+            .slice(0, 3).map(c => describe(c.e, c.right)),
+        contentReach: content.reduce((max, c) => Math.max(max, c.right), 0),
+        shellReach: shell.reduce((max, c) => Math.max(max, c.right), 0),
+        shellWidest: shell.filter(c => c.right > window.innerWidth + 0.5).sort((x, y) => y.right - x.right).slice(0, 2).map(c => describe(c.e, c.right)),
+        // The footer with every box inside it, clipped the same way; it also keeps its leaf-text reach.
+        footerReach: Math.max(footerMax, reach([footer, ...footer.querySelectorAll('*')])),
     }
 }
 
@@ -110,12 +140,15 @@ function problems(m) {
     const accepted = []
     if (m.missing) return { found: ['header or footer not mounted'], accepted }
     const a = acceptedFooterOverflow
-    const inAcceptedWindow = m.innerWidth >= a.minWidth && m.innerWidth <= a.maxWidth && m.rootFont === a.root && m.footerMax <= a.maxRight
-    // Overflow from elements inside <main> is page content, not the shell: reported, not failed.
-    if (m.scrollWidth > m.innerWidth && !m.wide.length) {
-        // Accepted only when the footer alone explains it (the document is no wider than the footer content).
-        const target = inAcceptedWindow && m.scrollWidth <= Math.ceil(m.footerMax) ? accepted : found
-        target.push(`document scrollWidth ${m.scrollWidth} > innerWidth ${m.innerWidth}`)
+    const inAcceptedWindow = m.innerWidth >= a.minWidth && m.innerWidth <= a.maxWidth && m.rootFont === a.root && m.footerReach <= a.maxRight
+    if (m.shellReach > m.innerWidth + 0.5) found.push(`shell (header or other box outside <main>) extends to ${m.shellReach.toFixed(1)} > ${m.innerWidth}: ${m.shellWidest.join(', ')}`)
+    // Attribute the document scroll before excusing it. Unclipped page content in <main> may explain it (reported
+    // separately, not failed), and so may the accepted footer overflow; a document wider than both is the shell's.
+    if (m.scrollWidth > m.innerWidth) {
+        const content = Math.ceil(m.contentReach)
+        const footer = inAcceptedWindow ? Math.ceil(m.footerReach) : 0
+        if (m.scrollWidth > Math.max(content, footer)) found.push(`document scrollWidth ${m.scrollWidth} > innerWidth ${m.innerWidth}, past page content (${content}) and the accepted footer (${footer})`)
+        else if (m.scrollWidth > content) accepted.push(`document scrollWidth ${m.scrollWidth} > innerWidth ${m.innerWidth}`)
     }
     const live = m.controls.filter(c => !c.absent && c.width > 0)
     for (let i = 0; i < live.length; i++) {
@@ -126,9 +159,9 @@ function problems(m) {
             if (overlap > 0.5 && vertical > 0.5) found.push(`${live[i].name} overlaps ${live[j].name} by ${overlap.toFixed(1)}px`)
         }
     }
-    if (m.footerMax > m.innerWidth + 0.5) {
+    if (m.footerReach > m.innerWidth + 0.5) {
         const target = inAcceptedWindow ? accepted : found
-        target.push(`footer content reaches ${m.footerMax.toFixed(1)} > ${m.innerWidth}`)
+        target.push(`footer content reaches ${m.footerReach.toFixed(1)} > ${m.innerWidth}`)
     }
     return { found, accepted }
 }

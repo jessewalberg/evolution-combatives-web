@@ -47,3 +47,11 @@ viewport, or document scroll caused by the shell, at every width including 359
 and 360 px. The only exemption is the known footer overflow above: a 20 px root,
 360 to 367 px, footer content up to 368 px, and a document no wider than the
 footer. Visual baselines are Linux only and are regenerated in CI, not locally.
+
+Shell and page content are told apart by what is visible: a box counts only up
+to the edge of the nearest ancestor that clips it (`overflow` hidden, clip, auto
+or scroll), so a wide child inside a clipped box is not page content and excuses
+nothing. Any box outside `<main>` that reaches past the viewport fails. A
+document scroll is excused only by an unclipped element inside `<main>` (reported
+as page-content overflow, not failed) or by the accepted footer overflow; a
+document wider than both fails.
