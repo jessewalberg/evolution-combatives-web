@@ -18,6 +18,8 @@ Only an explicit `none` means Free. A stored value is mapped like this when the 
 
 An unset tier is never turned into Free. While it is unset, the form says so and Save sends no `tier_required` key at all, so a title-only edit cannot change who can watch a paid video. The server only writes fields that are present in `updates` (`VIDEO_ALLOWED_UPDATE_FIELDS` filter in `src/server/admin/content.ts`). Choosing a tier, including Free, sends it.
 
+Save Changes also did nothing on this page: the shared `Form` wrapper renders its own `<form>`, so the page held a form inside a form. The server-rendered HTML drops the inner one, and the button then submitted the outer form natively (a GET back to the same URL with the fields in the query string), which discarded the edit. The page now uses react-hook-form's `FormProvider`, so there is one form with the `onSubmit` handler.
+
 ## PROD-3486 · Thumbnail
 
 The edit form's "Upload Custom Thumbnail" control stored the file in a form value that the save never read, so the choice was dropped without a message. There is no upload endpoint for a custom still: stills are made once from Stream and stored in the `video-thumbnails` bucket ([Video thumbnails](../README.md#video-thumbnails)). The control is removed. The card shows the stored still, then the signed Stream still, then the placeholder, and tells admins that stills are generated automatically or through **Video Processing → Sync Status**. Adding a real upload would be a new file-write path and needs its own PR and security review.

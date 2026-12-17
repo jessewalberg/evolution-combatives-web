@@ -9,16 +9,16 @@
 import { useState, useEffect } from 'react'
 import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useForm } from 'react-hook-form'
+import { FormProvider, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { videoEditSchema, type VideoEditFormValues } from '@/src/lib/form-schemas/video-edit'
+import { normalizeVideoTier, videoEditSchema, type VideoEditFormValues } from '@/src/lib/form-schemas/video-edit'
 import { toast } from 'sonner'
 import Image from '@/src/components/compat/image'
 
 import { useAuth } from '@/src/hooks/useAuth'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/src/components/ui/form'
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/src/components/ui/form'
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card'
 import { Badge } from '@/src/components/ui/badge'
 import { Spinner } from '@/src/components/ui/loading'
@@ -36,7 +36,6 @@ import {
     PencilIcon,
     TrashIcon,
     PhotoIcon,
-    CloudArrowUpIcon,
     CheckCircleIcon,
     XCircleIcon,
     ClockIcon
@@ -98,7 +97,6 @@ function VideoEditPage() {
 
     // State
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
-    const [thumbnailPreview, setThumbnailPreview] = useState<string | null>(null)
     const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null)
     const [signedThumbnailUrl, setSignedThumbnailUrl] = useState<string | null>(null)
     const [isDirty, setIsDirty] = useState(false)
@@ -126,7 +124,6 @@ function VideoEditPage() {
         defaultValues: {
             title: '',
             description: '',
-            subscriptionTierRequired: 'none',
             isPublished: false,
             tags: '',
         },
@@ -140,7 +137,7 @@ function VideoEditPage() {
                 title: video.title,
                 description: video.description || '',
                 categoryId: video.category_id,
-                subscriptionTierRequired: video.tier_required,
+                subscriptionTierRequired: normalizeVideoTier(video.tier_required),
                 isPublished: video.is_published || false,
                 tags: video.tags?.join(', ') || '',
             })
@@ -233,10 +230,11 @@ function VideoEditPage() {
                 title: data.title,
                 description: data.description,
                 category_id: data.categoryId,
-                tier_required: data.subscriptionTierRequired,
                 is_published: data.isPublished,
                 tags: data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
             }
+            // An unset tier is left out so the save cannot change who can watch the video.
+            if (data.subscriptionTierRequired) updateData.tier_required = data.subscriptionTierRequired
 
             // A signed thumbnail is a bearer token. Admins fetch one when they
             // open the preview; it is not stored on the public video row.
@@ -256,7 +254,7 @@ function VideoEditPage() {
                     title: newData.title,
                     description: newData.description,
                     category_id: newData.categoryId,
-                    tier_required: newData.subscriptionTierRequired,
+                    ...(newData.subscriptionTierRequired ? { tier_required: newData.subscriptionTierRequired } : {}),
                     is_published: newData.isPublished,
                     tags: newData.tags ? newData.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
                     updated_at: new Date().toISOString(),
@@ -311,31 +309,6 @@ function VideoEditPage() {
         setIsDeleteDialogOpen(false)
     }
 
-    const handleThumbnailChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0]
-        if (file) {
-            // Validate file type and size
-            if (!file.type.startsWith('image/')) {
-                toast.error('Please select a valid image file')
-                return
-            }
-            if (file.size > 5 * 1024 * 1024) { // 5MB limit
-                toast.error('Image file must be less than 5MB')
-                return
-            }
-
-            form.setValue('customThumbnail', file)
-
-            // Create preview
-            const reader = new FileReader()
-            reader.onload = (e) => {
-                setThumbnailPreview(e.target?.result as string)
-            }
-            reader.readAsDataURL(file)
-            setIsDirty(true)
-        }
-    }
-
     const handleBackClick = () => {
         if (isDirty) {
             const confirmed = window.confirm('You have unsaved changes. Are you sure you want to leave?')
@@ -368,6 +341,7 @@ function VideoEditPage() {
     }
 
     const video = videoQuery.data!
+    const thumbnailUrl = video.thumbnail_url || signedThumbnailUrl
     const categories = categoriesQuery.data || []
 
     return (
@@ -444,7 +418,7 @@ function VideoEditPage() {
                                 </CardTitle>
                             </CardHeader>
                             <CardContent>
-                                <Form {...form}>
+                                <FormProvider {...form}>
                                     <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
                                         <FormField
                                             control={form.control}
@@ -516,15 +490,21 @@ function VideoEditPage() {
                                                             <CustomSelect
                                                                 placeholder="Select required tier"
                                                                 options={[
-                                                                    { value: 'beginner', label: 'Beginner' },
-                                                                    { value: 'intermediate', label: 'Intermediate' },
-                                                                    { value: 'advanced', label: 'Advanced' }
+                                                                    { value: 'none', label: 'Free' },
+                                                                    { value: 'tier1', label: 'Tier 1 ($19.99)' },
+                                                                    { value: 'tier2', label: 'Tier 2 ($29.99)' },
+                                                                    { value: 'tier3', label: 'Tier 3 ($39.99)' }
                                                                 ]}
                                                                 value={field.value}
-                                                                onChange={field.onChange}
+                                                                onChange={(value) => field.onChange(value || undefined)}
                                                                 disabled={!canEditContent || updateVideoMutation.isPending}
                                                             />
                                                         </FormControl>
+                                                        {!field.value && (
+                                                            <p className="text-xs text-slate-600 dark:text-neutral-400">
+                                                                No tier is set for this video. Saving leaves it unchanged until you choose one.
+                                                            </p>
+                                                        )}
                                                         <FormMessage />
                                                     </FormItem>
                                                 )}
@@ -589,7 +569,7 @@ function VideoEditPage() {
                                             </div>
                                         )}
                                     </form>
-                                </Form>
+                                </FormProvider>
                             </CardContent>
                         </Card>
                     </div>
@@ -630,17 +610,9 @@ function VideoEditPage() {
                             </CardHeader>
                             <CardContent className="space-y-4">
                                 <div className="aspect-video bg-neutral-900 rounded-lg overflow-hidden">
-                                    {thumbnailPreview ? (
+                                    {thumbnailUrl ? (
                                         <Image
-                                            src={thumbnailPreview}
-                                            alt="Custom thumbnail preview"
-                                            width={320}
-                                            height={180}
-                                            className="w-full h-full object-cover"
-                                        />
-                                    ) : signedThumbnailUrl ? (
-                                        <Image
-                                            src={signedThumbnailUrl}
+                                            src={thumbnailUrl}
                                             alt="Video thumbnail"
                                             width={320}
                                             height={180}
@@ -653,28 +625,9 @@ function VideoEditPage() {
                                     )}
                                 </div>
 
-                                {canEditContent && (
-                                    <div>
-                                        <input
-                                            type="file"
-                                            accept="image/*"
-                                            onChange={handleThumbnailChange}
-                                            className="hidden"
-                                            id="thumbnail-upload"
-                                            disabled={updateVideoMutation.isPending}
-                                        />
-                                        <label
-                                            htmlFor="thumbnail-upload"
-                                            className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-foreground dark:text-neutral-0! bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed w-full"
-                                        >
-                                            <CloudArrowUpIcon className="h-4 w-4 mr-2" />
-                                            Upload Custom Thumbnail
-                                        </label>
-                                        <p className="text-xs text-neutral-500 mt-2">
-                                            JPG, PNG up to 5MB. Recommended: 1280x720px
-                                        </p>
-                                    </div>
-                                )}
+                                <p className="text-xs text-slate-600 dark:text-neutral-400">
+                                    Generated automatically from Cloudflare Stream when ready, or via Sync Status in Video Processing.
+                                </p>
                             </CardContent>
                         </Card>
 
