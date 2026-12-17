@@ -11,11 +11,12 @@
 
 import * as React from 'react'
 import Link from '@/src/components/compat/link'
+import { CloseButton, Disclosure, DisclosureButton, DisclosurePanel } from '@headlessui/react'
 import { useLocation } from '@tanstack/react-router'
 import { cva } from 'class-variance-authority'
 import { cn } from '../../lib/utils'
 import ROUTES from '../../lib/routes'
-import { Button } from '../ui/button'
+import { Button, buttonVariants } from '../ui/button'
 import { Input } from '../ui/input'
 import { Badge } from '../ui/badge'
 import { ThemeToggle } from '../../providers/ThemeProvider'
@@ -68,6 +69,7 @@ interface NavItem {
 /**
  * Navigation configuration
  */
+const contentRoles: AdminRole[] = ['super_admin', 'content_admin']
 const navigation: NavItem[] = [
     {
         name: 'Dashboard',
@@ -79,7 +81,7 @@ const navigation: NavItem[] = [
         name: 'Content',
         href: ROUTES.DASHBOARD.CONTENT.VIDEOS,
         icon: PlayIcon,
-        roles: ['super_admin', 'content_admin'],
+        roles: contentRoles,
         children: [
             {
                 name: 'Videos',
@@ -427,6 +429,15 @@ const NavItemComponent: React.FC<NavItemComponentProps> = ({
     )
 }
 
+const addVideo = {
+    href: ROUTES.DASHBOARD.CONTENT.VIDEO_UPLOAD,
+    content: <><VideoCameraIcon className="h-4 w-4 text-current mr-3" />Add Video</>,
+}
+const createCategory = {
+    href: ROUTES.DASHBOARD.CONTENT.CATEGORIES,
+    content: <><DocumentTextIcon className="h-4 w-4 text-current mr-3" />Create Category</>,
+}
+
 /**
  * Sidebar component
  */
@@ -534,17 +545,32 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </nav>
 
                 {/* Quick Actions */}
-                {!isCollapsed && (
-                    <div className="p-4 border-t border-slate-700 dark:border-slate-800">
-                        <Button
-                            className="w-full text-slate-50 hover:bg-slate-800 hover:text-slate-50 active:bg-slate-700"
-                            size="sm"
-                            variant="outline"
-                        >
-                            <PlusIcon className="h-4 w-4 mr-2 text-current" />
-                            Quick Add
-                        </Button>
-                    </div>
+                {!isCollapsed && !isHidden && contentRoles.includes(userRole) && (
+                    <Disclosure as="div" className="flex flex-col-reverse gap-2 p-4 border-t border-slate-700 dark:border-slate-800">
+                        <DisclosureButton as={React.Fragment}>
+                            <Button
+                                className="w-full text-slate-50 hover:bg-slate-800 hover:text-slate-50 active:bg-slate-700"
+                                size="sm"
+                                variant="outline"
+                            >
+                                <PlusIcon className="h-4 w-4 mr-2 text-current" />
+                                Quick Add
+                            </Button>
+                        </DisclosureButton>
+                        <DisclosurePanel as="nav" aria-label="Quick Add" className="rounded-md bg-card p-1">
+                            {[addVideo, createCategory].map(action => (
+                                <CloseButton
+                                    as={Link}
+                                    key={action.href}
+                                    href={action.href}
+                                    onClick={onClose}
+                                    className={cn(buttonVariants({ variant: 'ghost' }), 'w-full justify-start gap-0')}
+                                >
+                                    {action.content}
+                                </CloseButton>
+                            ))}
+                        </DisclosurePanel>
+                    </Disclosure>
                 )}
             </div>
         </>
@@ -666,11 +692,10 @@ const Header: React.FC<HeaderProps> = ({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="right">
                             <DropdownMenuItem
-                                onClick={() => window.location.href = ROUTES.DASHBOARD.CONTENT.VIDEO_UPLOAD}
+                                onClick={() => window.location.href = addVideo.href}
                                 className="cursor-pointer"
                             >
-                                <VideoCameraIcon className="h-4 w-4 text-current mr-3" />
-                                Add Video
+                                {addVideo.content}
                             </DropdownMenuItem>
                             <DropdownMenuItem
                                 onClick={() => {
@@ -683,11 +708,10 @@ const Header: React.FC<HeaderProps> = ({
                                 <span className="opacity-60">Add User (Soon)</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                                onClick={() => window.location.href = ROUTES.DASHBOARD.CONTENT.CATEGORIES}
+                                onClick={() => window.location.href = createCategory.href}
                                 className="cursor-pointer"
                             >
-                                <DocumentTextIcon className="h-4 w-4 text-current mr-3" />
-                                Create Category
+                                {createCategory.content}
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
