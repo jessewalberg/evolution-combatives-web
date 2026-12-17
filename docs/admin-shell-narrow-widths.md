@@ -49,9 +49,13 @@ and 360 px. The only exemption is the known footer overflow above: a 20 px root,
 footer. Visual baselines are Linux only and are regenerated in CI, not locally.
 
 Shell and page content are told apart by what is visible: a box counts only up
-to the edge of the nearest ancestor that clips it (`overflow` hidden, clip, auto
-or scroll), so a wide child inside a clipped box is not page content and excuses
-nothing. Any box outside `<main>` that reaches past the viewport fails. A
-document scroll is excused only by an unclipped element inside `<main>` (reported
-as page-content overflow, not failed) or by the accepted footer overflow; a
-document wider than both fails.
+to the edge of every ancestor that clips it (`overflow` hidden, clip, auto or
+scroll), wherever it is positioned, so a wide child inside a clipped box is not
+page content and excuses nothing. This can only under-count page content, so it
+makes the check stricter. Any box outside `<main>` that reaches past the
+viewport fails, and an absolute one is not cut by its ancestors. A document
+scroll is excused only by an unclipped element inside `<main>` (reported as
+page-content overflow, not failed) or by the accepted footer overflow; a
+document wider than both fails. Pseudo-elements (`::before`, `::after`) are not
+boxes the script can list, so they show only through the document scroll, which
+page content wider than they are can hide.

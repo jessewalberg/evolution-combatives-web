@@ -71,24 +71,24 @@ function measure({ controlNames }) {
         const r = element.getBoundingClientRect()
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
     }
-    // Right edge of an element as far as the document can scroll to it: cut at the padding box of every ancestor that
-    // clips horizontally (overflow hidden/clip/auto/scroll), so a wide child inside a clipped box does not count. Fixed
-    // boxes (and anything inside one) never extend the document. An absolute box is clipped only from its containing block up.
-    const visibleRight = element => {
+    // Right edge of an element as far as the document can scroll to it: cut at the padding box of EVERY ancestor that
+    // clips horizontally (overflow hidden/clip/auto/scroll), whatever its position or containing block, so a wide child
+    // inside a clipped box does not count. That can only under-count page content, which makes the check stricter.
+    // Fixed boxes (and anything inside one) never extend the document. `strict` is for shell boxes, where under-counting
+    // would hide an overflow: an absolute shell box is not cut by its ancestors (it can escape a static clipping one).
+    const visibleRight = (element, strict = false) => {
         const own = getComputedStyle(element)
         if (own.position === 'fixed') return 0
         let right = element.getBoundingClientRect().right
-        let absolute = own.position === 'absolute'
+        const escapes = strict && own.position === 'absolute'
         for (let ancestor = element.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor)
             if (style.position === 'fixed') return 0
-            if (absolute && style.position === 'static') continue
-            absolute = style.position === 'absolute'
-            if (style.overflowX !== 'visible') right = Math.min(right, ancestor.getBoundingClientRect().left + ancestor.clientLeft + ancestor.clientWidth)
+            if (!escapes && style.overflowX !== 'visible') right = Math.min(right, ancestor.getBoundingClientRect().left + ancestor.clientLeft + ancestor.clientWidth)
         }
         return right
     }
-    const reach = elements => elements.reduce((max, e) => Math.max(max, visibleRight(e)), 0)
+    const reach = elements => elements.reduce((max, e) => Math.max(max, visibleRight(e, true)), 0)
     const describe = (e, right) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 60) + ' right=' + Math.round(right)
     const header = document.querySelector('header')
     const footer = document.querySelector('footer')
@@ -112,7 +112,7 @@ function measure({ controlNames }) {
     // The shell: the header and every other box in the page outside <main>'s content and outside the footer (measured on its own).
     const main = document.querySelector('main')
     const shell = [...document.body.querySelectorAll('*')].filter(e => !footer.contains(e) && !(main && e !== main && main.contains(e)))
-        .map(e => ({ e, right: visibleRight(e) }))
+        .map(e => ({ e, right: visibleRight(e, true) }))
     return {
         innerWidth: window.innerWidth,
         rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
