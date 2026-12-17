@@ -254,6 +254,7 @@ test.describe('Auth - role-based access denial', () => {
       await page.getByLabel(/^password$/i).fill(password)
       await page.getByRole('button', { name: /^sign in$/i }).click()
       await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 })
+      await expect(page.getByRole('heading', { name: 'Dashboard Overview', exact: true })).toBeVisible()
 
       // The app redirects as soon as it runs; waiting for `load` would fail as an interrupted navigation.
       await page.goto('/analytics', { waitUntil: 'commit' })
