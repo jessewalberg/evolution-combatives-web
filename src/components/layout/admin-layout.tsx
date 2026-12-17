@@ -70,6 +70,7 @@ interface NavItem {
  * Navigation configuration
  */
 const contentRoles: AdminRole[] = ['super_admin', 'content_admin']
+const userRoles: AdminRole[] = ['super_admin', 'support_admin']
 const navigation: NavItem[] = [
     {
         name: 'Dashboard',
@@ -107,7 +108,7 @@ const navigation: NavItem[] = [
         name: 'Users',
         href: ROUTES.USERS.LIST,
         icon: UsersIcon,
-        roles: ['super_admin', 'support_admin'],
+        roles: userRoles,
     },
     {
         name: 'Analytics',
@@ -429,14 +430,47 @@ const NavItemComponent: React.FC<NavItemComponentProps> = ({
     )
 }
 
+const quickActionContent = (Icon: NavItem['icon'], label: React.ReactNode) => (
+    <><Icon className="h-4 w-4 text-current mr-3" />{label}</>
+)
+
+/**
+ * Quick actions. The drawer's Quick Add shows the content pair to `contentRoles`; the header menu
+ * shows each action to the roles that may use it, matching what the sidebar offers for that area.
+ */
 const addVideo = {
     href: ROUTES.DASHBOARD.CONTENT.VIDEO_UPLOAD,
-    content: <><VideoCameraIcon className="h-4 w-4 text-current mr-3" />Add Video</>,
+    content: quickActionContent(VideoCameraIcon, <>Add Video</>),
 }
 const createCategory = {
     href: ROUTES.DASHBOARD.CONTENT.CATEGORIES,
-    content: <><DocumentTextIcon className="h-4 w-4 text-current mr-3" />Create Category</>,
+    content: quickActionContent(DocumentTextIcon, <>Create Category</>),
 }
+
+interface HeaderQuickAction {
+    key: string
+    label: React.ReactNode
+    icon: NavItem['icon']
+    roles: AdminRole[]
+    /** Muted, not-yet-built action. */
+    soon?: boolean
+    href?: string
+    onSelect?: () => void
+}
+
+const headerQuickActions: HeaderQuickAction[] = [
+    { key: 'add-video', label: <>Add Video</>, icon: VideoCameraIcon, roles: contentRoles, href: addVideo.href },
+    {
+        key: 'add-user',
+        label: <>Add User (Soon)</>,
+        icon: UserGroupIcon,
+        roles: userRoles,
+        soon: true,
+        // User creation functionality coming soon
+        onSelect: () => alert('User creation feature coming soon!'),
+    },
+    { key: 'create-category', label: <>Create Category</>, icon: DocumentTextIcon, roles: contentRoles, href: createCategory.href },
+]
 
 /**
  * Sidebar component
@@ -613,6 +647,7 @@ const Breadcrumb: React.FC<BreadcrumbProps> = ({ items }) => {
  */
 interface HeaderProps {
     user: AdminLayoutProps['user']
+    userRole: AdminRole
     breadcrumbs?: BreadcrumbItem[]
     notificationCount?: number
     onSearch?: (query: string) => void
@@ -624,6 +659,7 @@ interface HeaderProps {
 
 const Header: React.FC<HeaderProps> = ({
     user,
+    userRole,
     breadcrumbs = [],
     notificationCount = 0,
     onSearch,
@@ -633,6 +669,7 @@ const Header: React.FC<HeaderProps> = ({
     isMobileDrawerOpen
 }) => {
     const [searchQuery, setSearchQuery] = React.useState('')
+    const quickActions = headerQuickActions.filter((action) => action.roles.includes(userRole))
 
     const handleSearch = (e: React.FormEvent) => {
         e.preventDefault()
@@ -640,7 +677,7 @@ const Header: React.FC<HeaderProps> = ({
     }
 
     return (
-        <header className="bg-card border-b border-border px-4 py-3">
+        <header className="relative bg-card border-b border-border px-4 py-3">
             <div className="flex items-center justify-between">
                 {/* Left side */}
                 <div className="flex items-center gap-4 min-w-0">
@@ -680,41 +717,36 @@ const Header: React.FC<HeaderProps> = ({
                     {/* Theme Toggle */}
                     <ThemeToggle />
 
-                    {/* Quick Actions */}
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <button
-                                className="relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
-                                aria-label="Quick actions"
-                            >
-                                <PlusIcon className="h-5 w-5" />
-                            </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="right">
-                            <DropdownMenuItem
-                                onClick={() => window.location.href = addVideo.href}
-                                className="cursor-pointer"
-                            >
-                                {addVideo.content}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={() => {
-                                    // User creation functionality coming soon
-                                    alert('User creation feature coming soon!')
-                                }}
-                                className="cursor-pointer"
-                            >
-                                <UserGroupIcon className="h-4 w-4 text-current opacity-60 mr-3" />
-                                <span className="opacity-60">Add User (Soon)</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={() => window.location.href = createCategory.href}
-                                className="cursor-pointer"
-                            >
-                                {createCategory.content}
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    {/* Quick Actions: only what this role may use; no empty menu */}
+                    {quickActions.length > 0 && (
+                        // Below sm the menu anchors to the header's edge (the header is its containing block)
+                        // so it stays inside the viewport instead of hanging off the trigger's left.
+                        <DropdownMenu className="max-sm:static">
+                            <DropdownMenuTrigger asChild>
+                                <button
+                                    className="relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
+                                    aria-label="Quick actions"
+                                >
+                                    <PlusIcon className="h-5 w-5" />
+                                </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="right" className="max-sm:right-4 max-sm:max-w-[calc(100vw-2rem)]">
+                                {quickActions.map(({ key, label, icon: Icon, soon, href, onSelect }) => (
+                                    <DropdownMenuItem
+                                        key={key}
+                                        icon={<Icon className={cn('h-4 w-4 text-current', soon && 'opacity-60')} />}
+                                        onClick={() => {
+                                            if (href) window.location.href = href
+                                            else onSelect?.()
+                                        }}
+                                        className="cursor-pointer"
+                                    >
+                                        <span className={cn(soon && 'opacity-60')}>{label}</span>
+                                    </DropdownMenuItem>
+                                ))}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    )}
 
                     {/* Notifications */}
                     <button
@@ -890,6 +922,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
                 {/* Header */}
                 <Header
                     user={user}
+                    userRole={userRole}
                     breadcrumbs={breadcrumbs}
                     notificationCount={notificationCount}
                     onSearch={onSearch}

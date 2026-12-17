@@ -118,9 +118,9 @@ export interface DropdownMenuProps
  * Main Dropdown Menu component
  */
 const DropdownMenu = React.forwardRef<HTMLDivElement, DropdownMenuProps>(
-    ({ children }, ref) => {
+    ({ children, className }, ref) => {
         return (
-            <Menu as="div" className="relative inline-block text-left" ref={ref}>
+            <Menu as="div" className={cn('relative inline-block text-left', className)} ref={ref}>
                 {children}
             </Menu>
         )
