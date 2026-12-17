@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /* global window, document, getComputedStyle, localStorage, matchMedia */
 // PROD-3501: drives the built admin shell (the real AdminLayout) in Chromium and measures it at
-// 320, 375 and 1280 px, 16 px and 20 px root font, light and dark. Needs `vite build` output in
+// 320, 359-361, 375, 400 and 1280 px, 16 px and 20 px root font, light and dark. Needs `vite build` output in
 // dist/ (docs/admin-shell-narrow-widths.md). No network: every request not for the app is answered
 // by a stand-in or aborted. Exits 1 when any measurement breaks the contract.
 import { Buffer } from 'node:buffer'
@@ -13,10 +13,14 @@ import { chromium } from '@playwright/test'
 import { adminProfileFixture, categoryFixture } from '../e2e/visual/fixtures.ts'
 
 const routes = ['/dashboard', '/dashboard/content/categories', '/dashboard/content/disciplines', '/users']
-// 359/360/361 straddle the fixed 360 px boundary (the layout changes below 360). Above it the layout is the
-// base one, which at a 20 px root still reaches 368 px in the footer: reported there, not failed.
-const edgeWidths = new Set([359, 360, 361])
-const widths = [320, 359, 360, 361, 375, 1280]
+// 359/360/361 straddle the fixed 360 px boundary (the narrow layout applies strictly below 360). From 360 up the
+// layout is the base one, which at a 20 px root has a known footer overflow, accepted below (acceptedFooterOverflow).
+// 400 is between 24rem at a 16 px root (384) and at a 20 px root (480), so it tells rem media-query scaling apart.
+const widths = [320, 359, 360, 361, 375, 400, 1280]
+// The only accepted failure, and nothing else: the pre-existing base footer at a 20 px root reaches 368 px, so at
+// 360-367 px its content (and the document scroll it alone causes) overflows. Below 360 px the narrow layout must
+// pass cleanly, at 16 px nothing is accepted, and every other failure at every width fails the script.
+const acceptedFooterOverflow = { minWidth: 360, maxWidth: 367, root: 20, maxRight: 368.5 }
 // 16 and 20: the page's root font-size is overridden in CSS (rem media queries keep the 16 px meaning).
 // default20: the browser's own default font size is 20 px (CDP Page.setFontSizes), which also scales rem media queries.
 const rootModes = [{ name: '16px', css: 16 }, { name: '20px', css: 20 }, { name: 'default20', defaultFont: 20 }]
@@ -99,11 +103,20 @@ function measure({ controlNames }) {
     }
 }
 
+// Returns { found, accepted }: `found` fails the script, `accepted` is only the footer overflow described at
+// acceptedFooterOverflow (it stays visible as a note).
 function problems(m) {
     const found = []
-    if (m.missing) return ['header or footer not mounted']
+    const accepted = []
+    if (m.missing) return { found: ['header or footer not mounted'], accepted }
+    const a = acceptedFooterOverflow
+    const inAcceptedWindow = m.innerWidth >= a.minWidth && m.innerWidth <= a.maxWidth && m.rootFont === a.root && m.footerMax <= a.maxRight
     // Overflow from elements inside <main> is page content, not the shell: reported, not failed.
-    if (m.scrollWidth > m.innerWidth && !m.wide.length) found.push(`document scrollWidth ${m.scrollWidth} > innerWidth ${m.innerWidth}`)
+    if (m.scrollWidth > m.innerWidth && !m.wide.length) {
+        // Accepted only when the footer alone explains it (the document is no wider than the footer content).
+        const target = inAcceptedWindow && m.scrollWidth <= Math.ceil(m.footerMax) ? accepted : found
+        target.push(`document scrollWidth ${m.scrollWidth} > innerWidth ${m.innerWidth}`)
+    }
     const live = m.controls.filter(c => !c.absent && c.width > 0)
     for (let i = 0; i < live.length; i++) {
         if (live[i].right > m.innerWidth + 0.5 || live[i].left < -0.5) found.push(`${live[i].name} outside the viewport (${live[i].left.toFixed(1)}..${live[i].right.toFixed(1)})`)
@@ -113,8 +126,11 @@ function problems(m) {
             if (overlap > 0.5 && vertical > 0.5) found.push(`${live[i].name} overlaps ${live[j].name} by ${overlap.toFixed(1)}px`)
         }
     }
-    if (m.footerMax > m.innerWidth + 0.5) found.push(`footer content reaches ${m.footerMax.toFixed(1)} > ${m.innerWidth}`)
-    return found
+    if (m.footerMax > m.innerWidth + 0.5) {
+        const target = inAcceptedWindow ? accepted : found
+        target.push(`footer content reaches ${m.footerMax.toFixed(1)} > ${m.innerWidth}`)
+    }
+    return { found, accepted }
 }
 
 const failures = []
@@ -164,18 +180,18 @@ try {
                         await page.getByRole('button', { name: 'Notifications' }).waitFor()
                         await page.waitForTimeout(250)
                         const m = await page.evaluate(measure, { controlNames })
-                        const found = problems(m)
+                        const { found, accepted } = problems(m)
                         if (mode.defaultFont) {
                             // Prove the setting took: the root is 20 px and 24rem (480 px at 20, 384 px at 16) is evaluated at 20.
                             const real = await page.evaluate(() => ({ min24: matchMedia('(min-width: 24rem)').matches, root: parseFloat(getComputedStyle(document.documentElement).fontSize) }))
                             if (real.root !== mode.defaultFont || real.min24 !== (width >= 24 * mode.defaultFont)) found.push('browser default font size ' + mode.defaultFont + 'px did not take effect: ' + JSON.stringify(real))
                         }
                         if (m.scrollWidth > m.innerWidth && m.wide.length) contentOverflow.push(label + ' scrollWidth ' + m.scrollWidth + ' from ' + m.wide[0])
-                        rows.push({ label, m, found })
+                        rows.push({ label, m, found, accepted })
                         const theme_ = await page.evaluate(() => document.documentElement.classList.contains('dark') ? 'dark' : 'light')
                         if (theme_ !== theme) found.push(`wanted ${theme} but page is ${theme_}`)
-                        if (found.length && edgeWidths.has(width) && mode.name !== '16px') edgeNotes.push(label + ': ' + found.join('; '))
-                        else if (found.length) failures.push(label + ': ' + found.join('; '))
+                        if (accepted.length) edgeNotes.push(label + ': ' + accepted.join('; '))
+                        if (found.length) failures.push(label + ': ' + found.join('; '))
                     } catch (error) {
                         failures.push(label + ': could not measure: ' + String(error.message).split('\n')[0])
                     }
@@ -185,10 +201,10 @@ try {
         }
         await context.close()
     }
-    for (const { label, m, found } of rows) {
+    for (const { label, m, found, accepted } of rows) {
         if (m.missing) { console.log(label, 'MISSING'); continue }
         const c = Object.fromEntries(m.controls.map(x => [x.name.replace(/^Switch to .* mode$/, 'Theme'), x.absent ? 'absent' : `${x.left.toFixed(0)}..${x.right.toFixed(0)}`]))
-        console.log(found.length ? (edgeWidths.has(m.innerWidth) && m.rootFont === 20 ? 'NOTE' : 'FAIL') : 'ok  ', label, m.scrollWidth > m.innerWidth && m.wide.length ? 'wide-in-main=' + JSON.stringify(m.wide) : '', `root=${m.rootFont} scrollW=${m.scrollWidth}/${m.innerWidth} footerMax=${m.footerMax.toFixed(0)} crumb=${m.breadcrumb ? m.breadcrumb.width.toFixed(0) : '-'}w`, JSON.stringify(c))
+        console.log(found.length ? 'FAIL' : accepted.length ? 'NOTE' : 'ok  ', label, m.scrollWidth > m.innerWidth && m.wide.length ? 'wide-in-main=' + JSON.stringify(m.wide) : '', `root=${m.rootFont} scrollW=${m.scrollWidth}/${m.innerWidth} footerMax=${m.footerMax.toFixed(0)} crumb=${m.breadcrumb ? m.breadcrumb.width.toFixed(0) : '-'}w`, JSON.stringify(c))
     }
 } finally {
     await browser?.close()
@@ -198,6 +214,6 @@ if (failures.length) {
     console.error('\n' + failures.length + ' failing measurement(s):\n' + failures.join('\n'))
     process.exit(1)
 }
-if (edgeNotes.length) console.log('\nedge widths at a 20px root (base layout above 360px, not failed):\n' + edgeNotes.join('\n'))
+if (edgeNotes.length) console.log('\naccepted pre-existing footer overflow (base layout, 20px root, 360-367px; not failed):\n' + edgeNotes.join('\n'))
 if (contentOverflow.length) console.log('\npage-content overflow inside <main> (not the shell, not failed):\n' + contentOverflow.join('\n'))
 console.log('\nall', rows.length, 'measurements within contract')
