@@ -88,6 +88,8 @@ const CustomSelect = ({
     </div>
 )
 
+type VideoEditSubmission = VideoEditFormValues & { tierChosen: boolean }
+
 function VideoEditPage() {
     const navigate = useNavigate()
     const params = useParams({ strict: false })
@@ -100,6 +102,8 @@ function VideoEditPage() {
     const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null)
     const [signedThumbnailUrl, setSignedThumbnailUrl] = useState<string | null>(null)
     const [isDirty, setIsDirty] = useState(false)
+    // True only after the admin picks a tier in this form; a loaded tier is never written back by a save.
+    const [tierChosen, setTierChosen] = useState(false)
 
     // Check permissions
     const canEditContent = hasPermission('content.write')
@@ -142,6 +146,7 @@ function VideoEditPage() {
                 tags: video.tags?.join(', ') || '',
             })
             setIsDirty(false)
+            setTierChosen(false)
         }
     }, [videoQuery.data, form])
 
@@ -225,7 +230,7 @@ function VideoEditPage() {
 
     // Mutations
     const updateVideoMutation = useMutation({
-        mutationFn: async (data: VideoEditFormValues) => {
+        mutationFn: async (data: VideoEditSubmission) => {
             const updateData: VideoUpdate = {
                 title: data.title,
                 description: data.description,
@@ -233,8 +238,8 @@ function VideoEditPage() {
                 is_published: data.isPublished,
                 tags: data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
             }
-            // An unset tier is left out so the save cannot change who can watch the video.
-            if (data.subscriptionTierRequired) updateData.tier_required = data.subscriptionTierRequired
+            // Only an explicit choice is sent, so a save of other fields cannot overwrite a tier changed elsewhere.
+            if (data.tierChosen && data.subscriptionTierRequired) updateData.tier_required = data.subscriptionTierRequired
 
             // A signed thumbnail is a bearer token. Admins fetch one when they
             // open the preview; it is not stored on the public video row.
@@ -254,7 +259,7 @@ function VideoEditPage() {
                     title: newData.title,
                     description: newData.description,
                     category_id: newData.categoryId,
-                    ...(newData.subscriptionTierRequired ? { tier_required: newData.subscriptionTierRequired } : {}),
+                    ...(newData.tierChosen && newData.subscriptionTierRequired ? { tier_required: newData.subscriptionTierRequired } : {}),
                     is_published: newData.isPublished,
                     tags: newData.tags ? newData.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
                     updated_at: new Date().toISOString(),
@@ -275,6 +280,7 @@ function VideoEditPage() {
         onSuccess: () => {
             toast.success('Video updated successfully')
             setIsDirty(false)
+            setTierChosen(false)
             // Invalidate related queries
             queryClient.invalidateQueries({ queryKey: queryKeys.videos() })
         },
@@ -301,7 +307,7 @@ function VideoEditPage() {
 
     // Handlers
     const handleSubmit = (data: VideoEditFormValues) => {
-        updateVideoMutation.mutate(data)
+        updateVideoMutation.mutate({ ...data, tierChosen })
     }
 
     const handleDelete = () => {
@@ -496,7 +502,10 @@ function VideoEditPage() {
                                                                     { value: 'tier3', label: 'Tier 3 ($39.99)' }
                                                                 ]}
                                                                 value={field.value}
-                                                                onChange={(value) => field.onChange(value || undefined)}
+                                                                onChange={(value) => {
+                                                                    field.onChange(value || undefined)
+                                                                    setTierChosen(true)
+                                                                }}
                                                                 disabled={!canEditContent || updateVideoMutation.isPending}
                                                             />
                                                         </FormControl>
@@ -555,7 +564,10 @@ function VideoEditPage() {
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
-                                                    onClick={() => form.reset()}
+                                                    onClick={() => {
+                                                        form.reset()
+                                                        setTierChosen(false)
+                                                    }}
                                                     disabled={updateVideoMutation.isPending}
                                                 >
                                                     Reset

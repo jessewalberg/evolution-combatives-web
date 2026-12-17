@@ -8,15 +8,15 @@ The edit form's select used `beginner`, `intermediate` and `advanced`. `videoEdi
 
 Only an explicit `none` means Free. A stored value is mapped like this when the form loads:
 
-| Stored value | Select shows | Saved value |
+| Stored value | Select shows | Sent when the admin picks it |
 | --- | --- | --- |
 | `none` | Free | `none` |
 | `tier1`, `basic`, `beginner` | Tier 1 | `tier1` |
 | `tier2`, `intermediate` | Tier 2 | `tier2` |
 | `tier3`, `advanced` | Tier 3 | `tier3` |
-| missing, `null`, anything else | "Select required tier" (unset) | nothing |
+| missing, `null`, anything else | "Select required tier" (unset) | no tier until one is picked |
 
-An unset tier is never turned into Free. While it is unset, the form says so and Save sends no `tier_required` key at all, so a title-only edit cannot change who can watch a paid video. The server only writes fields that are present in `updates` (`VIDEO_ALLOWED_UPDATE_FIELDS` filter in `src/server/admin/content.ts`). Choosing a tier, including Free, sends it.
+An unset tier is never turned into Free. While it is unset, the form says so. Save sends `tier_required` only when the admin picked a tier in the select since the form loaded (or was last reset or saved), including an explicit Free. A title-only edit sends no `tier_required` key, whether the tier is unset, Free or paid, so it cannot change who can watch a video, even when another session changed the tier after this form loaded. The server only writes fields that are present in `updates` (`VIDEO_ALLOWED_UPDATE_FIELDS` filter in `src/server/admin/content.ts`).
 
 Save Changes also did nothing on this page: the shared `Form` wrapper renders its own `<form>`, so the page held a form inside a form. The server-rendered HTML drops the inner one, and the button then submitted the outer form natively (a GET back to the same URL with the fields in the query string), which discarded the edit. The page now uses react-hook-form's `FormProvider`, so there is one form with the `onSubmit` handler.
 

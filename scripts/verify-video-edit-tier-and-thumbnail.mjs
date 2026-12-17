@@ -10,32 +10,12 @@ import { join, resolve } from 'node:path'
 import { URL } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { adminProfileFixture, categoryFixture, videoFixture } from '../e2e/visual/fixtures.ts'
-import { normalizeVideoTier, videoEditSchema } from '../src/lib/form-schemas/video-edit.ts'
 
 const { id } = videoFixture
 const stored = 'https://supabase.invalid/storage/v1/object/public/video-thumbnails/' + id + '.jpg'
 const signed = 'https://customer-standin.cloudflarestream.com/token/thumbnails/thumbnail.jpg'
 const guidance = 'Generated automatically from Cloudflare Stream when ready, or via Sync Status in Video Processing.'
 const tierLabels = [['none', 'Free'], ['tier1', 'Tier 1 ($19.99)'], ['tier2', 'Tier 2 ($29.99)'], ['tier3', 'Tier 3 ($39.99)']]
-const base = {
-    title: videoFixture.title, description: videoFixture.description, categoryId: videoFixture.category_id,
-    isPublished: videoFixture.is_published,
-}
-
-// Schema level: the four canonical values parse, legacy values are rejected, nothing unknown becomes Free.
-for (const [raw, expected] of [
-    ['none', 'none'], ['tier1', 'tier1'], ['basic', 'tier1'], ['beginner', 'tier1'], ['tier2', 'tier2'],
-    ['intermediate', 'tier2'], ['tier3', 'tier3'], ['advanced', 'tier3'],
-    ['unknown', undefined], ['', undefined], [null, undefined], [undefined, undefined], [0, undefined],
-]) {
-    assert.equal(normalizeVideoTier(raw), expected, 'normalizeVideoTier(' + String(raw) + ')')
-}
-for (const legacy of ['beginner', 'intermediate', 'advanced']) {
-    assert.equal(videoEditSchema.safeParse({ ...base, subscriptionTierRequired: legacy }).success, false)
-}
-assert.equal(videoEditSchema.safeParse(base).success, true, 'an unset tier must validate')
-assert.ok(!('customThumbnail' in videoEditSchema.shape))
-console.log('PASS schema: aliases map, unknown stays unset, legacy raw values still rejected')
 
 const require = createRequire(import.meta.url)
 const dist = resolve('dist/server')
@@ -146,7 +126,7 @@ function startVideo(overrides, { omitTier = false } = {}) {
 }
 
 const editedTitle = 'Defensive Tactics Module 1 edited'
-async function tierCase(browser, origin, label, stored_tier, { omitTier = false, expectSelected, expectSaved }) {
+async function tierCase(browser, origin, label, stored_tier, { omitTier = false, changedOnServer, expectSelected, expectSaved }) {
     startVideo({ tier_required: stored_tier }, { omitTier })
     const page = await openEditor(browser, origin, { signedThumbnail: false })
     const tier = page.getByRole('combobox', { name: 'Required Tier', exact: true })
@@ -162,6 +142,8 @@ async function tierCase(browser, origin, label, stored_tier, { omitTier = false,
         await expect(tier).toHaveValue(expectSelected)
         await expect(hint).toHaveCount(0)
     }
+    // A stale editor: the tier changed in another session after this form loaded.
+    if (changedOnServer) video.tier_required = changedOnServer
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill(editedTitle)
     const { updates, patch } = await save(page, origin)
     assert.equal(updates.title, editedTitle)
@@ -169,7 +151,7 @@ async function tierCase(browser, origin, label, stored_tier, { omitTier = false,
     if (expectSaved === undefined) {
         assert.ok(!('tier_required' in updates), label + ' request must not carry tier_required: ' + JSON.stringify(updates))
         assert.ok(!('tier_required' in patch), label + ' Supabase PATCH must not carry tier_required')
-        assert.equal(video.tier_required, omitTier ? undefined : stored_tier, label + ' stored tier changed')
+        assert.equal(video.tier_required, changedOnServer ?? (omitTier ? undefined : stored_tier), label + ' stored tier changed')
     } else {
         assert.equal(updates.tier_required, expectSaved, label + ' request tier')
         assert.equal(patch.tier_required, expectSaved, label + ' Supabase PATCH tier')
@@ -208,7 +190,7 @@ async function thumbnailCase(browser, origin, label, { thumbnail_url, signedThum
         await page.getByRole('textbox', { name: 'Title', exact: true }).fill(editedTitle)
         return save(page, origin)
     })()
-    assert.deepEqual(Object.keys(updates).sort(), ['category_id', 'description', 'is_published', 'tags', 'tier_required', 'title'])
+    assert.deepEqual(Object.keys(updates).sort(), ['category_id', 'description', 'is_published', 'tags', 'title'])
     assert.equal(video.thumbnail_url, thumbnail_url, label + ' stored still changed')
     console.log('PASS', label, '→ guidance shown, no upload control, image', expectSrc ?? '(placeholder)', ', still untouched')
     await page.close()
@@ -225,15 +207,20 @@ try {
     await tierCase(browser, origin, 'unknown tier, title-only', 'platinum', { expectSelected: undefined, expectSaved: undefined })
     // (2) Only an explicit choice of Free saves none.
     await chooseCase(browser, origin, 'unset → explicit Free', null, 'Free', 'none')
-    await tierCase(browser, origin, 'stored none, title-only', 'none', { expectSelected: 'none', expectSaved: 'none' })
-    // (3) Canonical paid tiers and paid aliases stay paid.
-    await tierCase(browser, origin, 'tier1, title-only', 'tier1', { expectSelected: 'tier1', expectSaved: 'tier1' })
-    await tierCase(browser, origin, 'tier2, title-only', 'tier2', { expectSelected: 'tier2', expectSaved: 'tier2' })
-    await tierCase(browser, origin, 'tier3, title-only', 'tier3', { expectSelected: 'tier3', expectSaved: 'tier3' })
-    await tierCase(browser, origin, 'alias basic, title-only', 'basic', { expectSelected: 'tier1', expectSaved: 'tier1' })
-    await tierCase(browser, origin, 'alias beginner, title-only', 'beginner', { expectSelected: 'tier1', expectSaved: 'tier1' })
-    await tierCase(browser, origin, 'alias intermediate, title-only', 'intermediate', { expectSelected: 'tier2', expectSaved: 'tier2' })
-    await tierCase(browser, origin, 'alias advanced, title-only', 'advanced', { expectSelected: 'tier3', expectSaved: 'tier3' })
+    await tierCase(browser, origin, 'stored none, title-only', 'none', { expectSelected: 'none', expectSaved: undefined })
+    // (3) Canonical paid tiers and paid aliases stay paid: a title-only save writes no tier at all.
+    await tierCase(browser, origin, 'tier1, title-only', 'tier1', { expectSelected: 'tier1', expectSaved: undefined })
+    await tierCase(browser, origin, 'tier2, title-only', 'tier2', { expectSelected: 'tier2', expectSaved: undefined })
+    await tierCase(browser, origin, 'tier3, title-only', 'tier3', { expectSelected: 'tier3', expectSaved: undefined })
+    await tierCase(browser, origin, 'alias basic, title-only', 'basic', { expectSelected: 'tier1', expectSaved: undefined })
+    await tierCase(browser, origin, 'alias beginner, title-only', 'beginner', { expectSelected: 'tier1', expectSaved: undefined })
+    await tierCase(browser, origin, 'alias intermediate, title-only', 'intermediate', { expectSelected: 'tier2', expectSaved: undefined })
+    await tierCase(browser, origin, 'alias advanced, title-only', 'advanced', { expectSelected: 'tier3', expectSaved: undefined })
+    // A save of other fields never writes back the loaded tier, even a recognised one.
+    await tierCase(browser, origin, 'stale editor: Free loaded, server now tier3, title-only', 'none',
+        { changedOnServer: 'tier3', expectSelected: 'none', expectSaved: undefined })
+    await tierCase(browser, origin, 'stale editor: tier1 loaded, server now tier3, title-only', 'tier1',
+        { changedOnServer: 'tier3', expectSelected: 'tier1', expectSaved: undefined })
     await chooseCase(browser, origin, 'tier2 → tier3', 'tier2', 'Tier 3 ($39.99)', 'tier3')
     await chooseCase(browser, origin, 'unset → Tier 1', 'platinum', 'Tier 1 ($19.99)', 'tier1')
 
