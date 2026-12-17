@@ -536,7 +536,11 @@ const Sidebar: React.FC<SidebarProps> = ({
                 {/* Quick Actions */}
                 {!isCollapsed && (
                     <div className="p-4 border-t border-slate-700 dark:border-slate-800">
-                        <Button className="w-full" size="sm" variant="outline">
+                        <Button
+                            className="w-full text-slate-50 hover:bg-slate-800 hover:text-slate-50 active:bg-slate-700"
+                            size="sm"
+                            variant="outline"
+                        >
                             <PlusIcon className="h-4 w-4 mr-2 text-current" />
                             Quick Add
                         </Button>
