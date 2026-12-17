@@ -126,3 +126,32 @@ test.describe('Q&A - list, detail, answer / moderate', () => {
       .toEqual({ answerPersisted: true, status: 'answered' })
   })
 })
+
+test('Q&A sort label fits at 320px with enlarged text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 })
+  await page.goto('/qa')
+  await page.addStyleTag({ content: 'html { font-size: 20px !important }' })
+  const sort = page.getByRole('combobox', { name: 'Sort questions' })
+  await sort.selectOption('updated_at')
+  await expect(sort).toHaveValue('updated_at')
+  const spareWidth = await sort.evaluate(async (element) => {
+    await document.fonts.ready
+    const probe = element.cloneNode(true) as HTMLSelectElement
+    probe.style.cssText = 'position:absolute;visibility:hidden;width:max-content;left:0;top:0'
+    element.after(probe)
+    const spare = element.getBoundingClientRect().width - probe.getBoundingClientRect().width
+    probe.remove()
+    return spare
+  })
+  expect(spareWidth).toBeGreaterThanOrEqual(0)
+  const direction = page.getByRole('button', { name: /^Sort (ascending|descending)$/ })
+  // The stacked toolbar can extend below the fold. Check horizontal fit before
+  // scrolling so Playwright cannot bring a clipped button in from the side.
+  const horizontalMargin = await direction.evaluate((button) => {
+    const { left, right } = button.getBoundingClientRect()
+    return Math.min(left, document.documentElement.clientWidth - right)
+  })
+  expect(horizontalMargin).toBeGreaterThanOrEqual(0)
+  await direction.scrollIntoViewIfNeeded()
+  await expect(direction).toBeInViewport({ ratio: 1 })
+})
