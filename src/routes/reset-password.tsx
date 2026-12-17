@@ -13,6 +13,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { resetPasswordSchema, type ResetPasswordFormData } from '@/src/lib/form-schemas/reset-password'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
+import { CopyrightYear } from '@/src/components/ui/copyright-year'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 import { authErrorText } from '@/src/lib/auth-error-text'
@@ -476,7 +477,7 @@ function ResetPasswordPage() {
                 {/* Footer */}
                 <div className="text-center mt-8">
                     <p className="text-xs text-foreground">
-                        © 2024 Evolution Combatives. All rights reserved.
+                        © <CopyrightYear /> Evolution Combatives. All rights reserved.
                     </p>
                 </div>
             </div>

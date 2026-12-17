@@ -12,7 +12,7 @@ The year is the **UTC** year, read with `getUTCFullYear()`. The Worker renders i
 
 The Q&A search field already reserved left padding (`pl-10`) for a magnifying glass, but the glass was never visible. The route placed an absolutely positioned icon as a **sibling before** `<Input>`. `Input` wraps its `<input>` in its own `relative` box, and a positioned box later in the page paints over an earlier positioned one. The input's opaque background therefore covered the icon (white in light, `neutral-800` in dark).
 
-The route now passes the icon through `Input`'s `leftIcon` prop. `Input` places it inside the same `relative` box as the field, ahead of the `<input>`, so it is centred on the field and drawn over it, and it adds `pl-10` itself (the route's duplicate `className="pl-10"` is gone). `Input` now marks the left icon wrapper `pointer-events-none` and `aria-hidden`, so a click on the glass still focuses the field. No other page passes `leftIcon` to `Input`. The other search fields (users, videos, admin shell) are not changed here.
+The route now passes the icon through `Input`'s `leftIcon` prop. `Input` places it inside the same `relative` box as the field, ahead of the `<input>`, so it is centred on the field and drawn over it, and it adds `pl-10` itself (the route's duplicate `className="pl-10"` is gone). `Input` now marks the left icon wrapper `pointer-events-none` and `aria-hidden`, so a click on the glass still focuses the field. Only the `InputExample` demo also passes `leftIcon` to `Input`. The other search fields (users, videos, admin shell) are not changed here.
 
 ## Verification
 

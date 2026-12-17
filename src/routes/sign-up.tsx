@@ -17,6 +17,7 @@ import { signUpSchema, type SignUpFormData } from '@/src/lib/form-schemas/sign-u
 import { toast } from 'sonner'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
+import { CopyrightYear } from '@/src/components/ui/copyright-year'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 import { getSafeRedirectUrl } from '@/src/lib/utils'
@@ -332,7 +333,7 @@ function SignUpPage() {
                 {/* Footer */}
                 <div className="text-center mt-8">
                     <p className="text-xs text-muted-foreground/60">
-                        © 2024 Evolution Combatives. All rights reserved.
+                        © <CopyrightYear /> Evolution Combatives. All rights reserved.
                     </p>
                     <FooterAnalyticsControl />
                 </div>
