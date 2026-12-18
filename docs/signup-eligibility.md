@@ -12,7 +12,7 @@ The sign-up page said "Register for admin dashboard access" and "Authorized pers
 4. Signing in with an account that has no admin role is refused: the login page signs it out again and says "Access denied. This account does not have admin privileges.", and the auth guard in `src/start.ts` sends a signed-in account with no role away from every admin page.
 5. An admin role is given only by a super admin, in the Admin Role field of the user's page (`src/routes/users/$id.tsx`). The database enforces it: `protect_profile_admin_role` (`20260807000000_align_admin_dashboard_schema.sql`) rejects any change to `admin_role` unless the caller is a `super_admin` or a database owner role.
 
-Added, and nothing else changed (existing lines, permissions and flows stay):
+The copy and its one-line `AuthSubtitle` live in `src/components/auth-access-note.tsx`, so the route functions do not grow (the repo's function-length ratchet). Added, and nothing else changed (existing lines, permissions and flows stay):
 
 - `/sign-up`, under "Register for admin dashboard access": *Anyone can create an account, but a new account has no admin access. A super admin must give it an admin role before you can sign in to this dashboard.*
 - `/login`, under "Access your admin dashboard": *A new account has no admin access until a super admin gives it an admin role.*
