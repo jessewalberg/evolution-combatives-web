@@ -327,6 +327,9 @@ function LoginPage() {
                             <p className="text-muted-foreground text-sm">
                                 Access your admin dashboard
                             </p>
+                            <p className="text-muted-foreground text-sm mt-2">
+                                A new account has no admin access until a super admin gives it an admin role.
+                            </p>
                         </div>
 
                         {/* Error message */}

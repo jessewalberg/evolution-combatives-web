@@ -185,6 +185,9 @@ function SignUpPage() {
                             <p className="text-muted-foreground text-sm">
                                 Register for admin dashboard access
                             </p>
+                            <p className="text-muted-foreground text-sm mt-2">
+                                Anyone can create an account, but a new account has no admin access. A super admin must give it an admin role before you can sign in to this dashboard.
+                            </p>
                         </div>
 
                         {/* Error message */}
