@@ -163,7 +163,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
                 <div className="relative">
                     {/* Left Icon */}
                     {leftIcon && (
-                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 dark:text-neutral-500">
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3 top-1/2 flex -translate-y-1/2 items-center text-neutral-400 dark:text-neutral-500"
+                        >
                             {leftIcon}
                         </div>
                     )}

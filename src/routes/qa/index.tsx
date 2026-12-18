@@ -712,13 +712,12 @@ function QAManagementPage() {
                     {/* Search Bar */}
                     <div className="grid grid-cols-1 items-center gap-3 @min-[17rem]:grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[minmax(0,1fr)_auto_auto] @xl:gap-4">
                         <div className="relative col-span-full min-w-0 @xl:col-span-1">
-                            <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-neutral-400" />
                             <Input
                                 aria-label="Search questions, answers, or users"
                                 placeholder="Search questions, answers, or users..."
                                 value={filters.search}
                                 onChange={(e) => setFilters(prev => ({ ...prev, search: e.target.value }))}
-                                className="pl-10"
+                                leftIcon={<MagnifyingGlassIcon className="h-4 w-4" />}
                             />
                         </div>
                         <select

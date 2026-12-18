@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { createBrowserClient } from '@/src/lib/supabase-browser'
 import { Card } from '@/src/components/ui/card'
+import { CopyrightYear } from '@/src/components/ui/copyright-year'
 import { Button } from '@/src/components/ui/button'
 import { Shield, CheckCircle, AlertCircle, Info } from 'lucide-react'
 import { Spinner } from '@/src/components/ui/loading'
@@ -337,7 +338,7 @@ function AuthConfirmPage() {
                     {/* Footer */}
                     <div className="mt-8 pt-6 border-t border-border">
                         <p className="text-xs text-muted-foreground/60">
-                            © 2024 Evolution Combatives. All rights reserved.
+                            © <CopyrightYear /> Evolution Combatives. All rights reserved.
                         </p>
                     </div>
                 </Card>

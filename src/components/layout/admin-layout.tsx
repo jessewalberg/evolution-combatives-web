@@ -19,6 +19,7 @@ import ROUTES from '../../lib/routes'
 import { Button, buttonVariants } from '../ui/button'
 import { Input } from '../ui/input'
 import { Badge } from '../ui/badge'
+import { CopyrightYear } from '../ui/copyright-year'
 import { ThemeToggle } from '../../providers/ThemeProvider'
 import {
     UserActionsDropdown,
@@ -811,7 +812,7 @@ const Footer: React.FC<FooterProps> = ({ systemStatus }) => {
         <footer className="bg-card border-t border-border px-6 py-3">
             <div className="flex items-center justify-between text-sm max-[360px]:flex-col max-[360px]:items-start max-[360px]:gap-2">
                 <div className="text-muted-foreground">
-                    © 2024 Evolution Combatives. Professional tactical training platform.
+                    © <CopyrightYear /> Evolution Combatives. Professional tactical training platform.
                 </div>
 
                 {systemStatus && (
