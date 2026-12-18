@@ -56,6 +56,12 @@ async function openPage(browser, origin, path) {
     const context = await browser.newContext({ baseURL: origin, serviceWorkers: 'block', viewport: { width: 1280, height: 900 }, colorScheme: 'light' })
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
+    // Every request the page makes that is not a plain read, to any host, and every rpc call: what a submit may write.
+    const writes = []
+    page.on('request', request => {
+        const url = new URL(request.url())
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || url.pathname.includes('/rpc/')) writes.push(request.method() + ' ' + url.origin + url.pathname)
+    })
     const tag = path
     page.on('pageerror', error => pageErrors.push(tag + ': ' + error.message))
     page.on('console', message => {
@@ -78,13 +84,13 @@ async function openPage(browser, origin, path) {
         }
         return url.origin === origin ? route.continue() : route.abort()
     })
-    return { page, context }
+    return { page, context, writes }
 }
 const hydrated = page => page.waitForFunction(() => document.documentElement.dataset.hydrated === 'true')
 
 async function eligibilityCase(browser, origin) {
     // Sign-up: the page says what it says, and a submit does what the copy says: an account, then Sign In.
-    let { page, context } = await openPage(browser, origin, '/sign-up')
+    let { page, context, writes } = await openPage(browser, origin, '/sign-up')
     await page.goto('/sign-up')
     await hydrated(page)
     await page.getByText(SIGN_UP_ACCESS_NOTE, { exact: true }).waitFor()
@@ -93,13 +99,13 @@ async function eligibilityCase(browser, origin) {
     await page.getByLabel('Email Address').fill(newUser.email)
     await page.getByLabel('Password', { exact: true }).fill('Passw0rdOK')
     await page.getByLabel('Confirm Password').fill('Passw0rdOK')
+    writes.length = 0
     await page.getByRole('button', { name: 'Create Account', exact: true }).click()
     await page.getByText('Account created!').waitFor()
     await page.getByText('Please check your email to confirm your account before signing in.').waitFor()
     await page.waitForURL(/\/login\?message=check_email$/, { timeout: 8000 })
-    assert.ok(browserSupabase.includes('POST /auth/v1/signup'), 'sign-up did not call Supabase signUp')
-    assert.ok(!browserSupabase.some(r => /^(PATCH|PUT|POST) \/rest\/v1\/profiles/.test(r)), 'sign-up wrote a profile: ' + browserSupabase)
-    console.log('PASS /sign-up copy', JSON.stringify(SIGN_UP_ACCESS_NOTE), '; submit → "Account created!" toast → /login?message=check_email; signUp is the only write (no profile or role write from the page)')
+    assert.deepEqual(writes, ['POST https://supabase.invalid/auth/v1/signup'], 'the sign-up submit made other writes or rpc calls: ' + JSON.stringify(writes))
+    console.log('PASS /sign-up copy', JSON.stringify(SIGN_UP_ACCESS_NOTE), '; submit → "Account created!" toast → /login?message=check_email; the only write or rpc request the page made is ' + JSON.stringify(writes))
     await context.close()
 
     // Login: the hint, then an account with no admin role (what a new sign-up is) is refused and signed out.
