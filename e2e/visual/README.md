@@ -128,3 +128,50 @@ This mirrors the existing E2E suite's already-accepted pattern (issue #19 / PR #
 - **Processing page summary cards vs. table rows.** The processing page's summary stat cards use separate `count: 'exact', head: true` Supabase queries, while the job list below them uses row-level queries.
 The mock in `mock-api.ts` does not yet return distinct `Content-Range` count headers per filter, so the "populated" processing baseline's summary numbers may not perfectly reconcile with the visible row count.
 Follow-up: extend the `/rest/v1/videos**` mock to inspect the `Prefer: count=exact` header and filter params and return a matching `Content-Range`.
+
+## Real local Users comparison (PROD-3599)
+
+The [isolated runner](../real-admin/run.sh) checks the already merged
+[PROD-3501 shell](https://github.com/jessewalberg/evolution-combatives-web/pull/136)
+at 320 px plus the usual 390 and 1440 px viewports. It runs one Linux Chromium
+worker in Playwright 1.66.0 Noble. It never loads the shared setup, storage
+state, route mocks or project credentials. The gateway forwards same-origin
+requests to the actual app, GoTrue and PostgREST over loopback. The containers
+share a network namespace with no external interface or published ports.
+
+Each run migrates a disposable Supabase Postgres database, omitting the Stripe
+foreign data wrapper and its remote tables. GoTrue creates two synthetic
+accounts with mail confirmation disabled. SQL grants one local admin role
+and fixes profile dates. The test signs in through the form, reloads Users,
+checks the directory response and captures both records. An unmatched search
+then displays zero results. The admin must remain in the database, so the
+overview still counts two accounts.
+
+On Linux with local Docker, OpenSSL and the project's pinned Bun, run from
+the candidate checkout with a fresh origin/main. Use a disposable directory
+outside the checkout. Each archive gets the same test harness.
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+mkdir "$work/proof"
+for side in main candidate; do
+  ref=origin/main
+  if [[ $side == candidate ]]; then ref=HEAD; fi
+  sha=$(git rev-parse "$ref")
+  mkdir "$work/$side"
+  git archive "$sha" | tar -xC "$work/$side"
+  git archive HEAD e2e/real-admin | tar -xC "$work/$side"
+  echo "$side $sha" >> "$work/proof/revisions"
+  (cd "$work/$side" && bun install --frozen-lockfile --ignore-scripts &&
+    COMMIT_SHA="$sha" bash e2e/real-admin/run.sh "$side" "$work/proof")
+done
+echo "$work/proof"
+```
+
+Main writes six reference PNGs into a new directory. Candidate compares
+against those files with the existing 0.05 threshold and no pixel allowance.
+Inspect the full-page PNGs and any Playwright diffs in candidate/results.
+The runner refuses to reuse a side directory. Keep evidence outside Git,
+review differences individually and leave the separate mocked baselines intact.
+Docker may own generated files. Discard the temporary archives after review.
