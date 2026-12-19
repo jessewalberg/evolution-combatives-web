@@ -46,9 +46,12 @@ async function verify(browser, origin) {
     const main = page.getByRole('main')
     const button = main.getByRole('button')
     const status = main.getByRole('status')
-    async function visit(query) {
+    async function visit(query, confirmed = false) {
         await page.goto(origin + '/subscription-success' + query, { waitUntil: 'networkidle' })
-        await expect(main.getByRole('heading', { name: 'Subscription Activated!' })).toBeVisible()
+        await expect(main.getByRole('heading', { name: confirmed ? 'Subscription Activated!' : 'Subscription billing' })).toBeVisible()
+        if (!confirmed) await expect(main).toContainText('Check your subscription status in the Evolution Combatives app.')
+        if (!confirmed) await expect(main).not.toContainText(/activated/i)
+        await expect(main).not.toContainText(/offline/i)
         await expect(status).toHaveText(promise)
         await expect(button).toHaveText('Return to Evolution Combatives')
         assert.deepEqual(await attempts(), [])
@@ -65,7 +68,7 @@ async function verify(browser, origin) {
     }
 
     await visit('?tier=tier2&upgrade=true')
-    await expect(main).toContainText('Tier 2 Tier')
+    await expect(main).not.toContainText('Tier 2 Tier')
     await page.clock.fastForward(5000)
     await settle()
     const portal = base + '?tier=tier2'
@@ -79,11 +82,15 @@ async function verify(browser, origin) {
         ['?tier=constructor&session_id=%20%20', ''],
         ['?tier=none&session_id=123', ''],
         ['', ''],
+        ['?tier=&session_id=', ''],
+        ['?tier=tier1', '?tier=tier1'],
+        ['?session_id=cs_only', '?session_id=cs_only'],
         ['?tier=tier1&session_id=cs_1%2B2%23ok', '?tier=tier1&session_id=cs_1%2B2%23ok'],
         ['?tier=tier3&session_id=%20cs_2%20', '?tier=tier3&session_id=cs_2'],
     ]) {
-        await visit(query)
-        if (!suffix.includes('tier=')) await expect(main).not.toContainText('Tier')
+        const confirmed = suffix.includes('tier=') && suffix.includes('session_id=')
+        await visit(query, confirmed)
+        if (!confirmed) await expect(main).not.toContainText('Tier')
         await button.click()
         await settle()
         await page.clock.fastForward(5000)
