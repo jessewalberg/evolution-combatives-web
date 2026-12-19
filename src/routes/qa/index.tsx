@@ -889,7 +889,7 @@ function QAManagementPage() {
                             <TableRow>
                                 <TableHead className="w-12">
                                     <span className="sr-only">Select</span>
-                                    <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                    <label className="table-selection-target">
                                         <input
                                             type="checkbox"
                                             aria-label="Select all questions"
@@ -913,7 +913,7 @@ function QAManagementPage() {
                             {questions.map(question => (
                                 <TableRow key={question.id}>
                                     <TableCell>
-                                        <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                        <label className="table-selection-target">
                                             <input
                                                 type="checkbox"
                                                 aria-label={`Select question: ${question.title}`}

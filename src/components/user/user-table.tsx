@@ -766,7 +766,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                         <TableHeader>
                             <TableRow>
                                 <TableHead className="w-10 px-2.5">
-                                    <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                    <label className="table-selection-target">
                                         <input
                                             type="checkbox"
                                             aria-label="Select all users"
@@ -828,7 +828,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                             {paginatedUsers.map((user) => (
                                 <TableRow key={user.id}>
                                     <TableCell className="px-2.5">
-                                        <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                        <label className="table-selection-target">
                                             <input
                                                 type="checkbox"
                                                 aria-label={`Select ${[user.firstName, user.lastName].join(' ').trim() || user.email}`}

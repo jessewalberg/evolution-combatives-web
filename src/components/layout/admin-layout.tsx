@@ -630,7 +630,7 @@ const Breadcrumb: React.FC<BreadcrumbProps> = ({ items }) => {
                     {item.href ? (
                         <Link
                             href={item.href}
-                            className="inline-flex min-h-6 min-w-6 shrink-0 items-center py-0.5 -my-0.5 text-muted-foreground hover:text-foreground transition-colors"
+                            className="inline-flex min-h-6 min-w-6 max-md:min-h-11 max-md:min-w-11 shrink-0 items-center py-0.5 -my-0.5 text-muted-foreground hover:text-foreground transition-colors"
                         >
                             {item.name}
                         </Link>
@@ -679,15 +679,15 @@ const Header: React.FC<HeaderProps> = ({
 
     return (
         <header className="relative bg-card border-b border-border px-4 py-3">
-            {/* At 360px and narrower the control cluster wraps to its own row so it never overlaps the menu button */}
-            <div className="flex items-center justify-between max-[360px]:flex-wrap max-[360px]:gap-y-2">
+            {/* Wrap the controls when the breadcrumb and buttons cannot fit together. */}
+            <div className="flex items-center justify-between max-md:flex-wrap max-md:gap-2">
                 {/* Left side */}
-                <div className="flex items-center gap-4 min-w-0 max-[360px]:w-full">
+                <div className="flex items-center gap-4 min-w-0">
                     <button
                         ref={menuButtonRef}
                         type="button"
                         onClick={onMenuToggle}
-                        className="lg:hidden relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
+                        className="lg:hidden relative inline-flex h-10 w-10 max-md:size-11 max-md:shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
                         aria-label="Toggle menu"
                         aria-expanded={isMobileDrawerOpen}
                         aria-controls="admin-sidebar"
@@ -715,9 +715,9 @@ const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 {/* Right side */}
-                <div className="flex items-center gap-3 shrink-0 max-[360px]:ml-auto">
+                <div className="flex items-center gap-3 shrink-0 max-md:ml-auto">
                     {/* Theme Toggle */}
-                    <ThemeToggle />
+                    <ThemeToggle className="max-md:size-11" />
 
                     {/* Quick Actions: only what this role may use; no empty menu */}
                     {quickActions.length > 0 && (
@@ -726,7 +726,7 @@ const Header: React.FC<HeaderProps> = ({
                         <DropdownMenu className="max-sm:static">
                             <DropdownMenuTrigger asChild>
                                 <button
-                                    className="relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
+                                    className="relative inline-flex h-10 w-10 max-md:size-11 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
                                     aria-label="Quick actions"
                                 >
                                     <PlusIcon className="h-5 w-5" />
@@ -752,7 +752,7 @@ const Header: React.FC<HeaderProps> = ({
 
                     {/* Notifications */}
                     <button
-                        className="relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
+                        className="relative inline-flex h-10 w-10 max-md:size-11 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
                         aria-label="Notifications"
                     >
                         <BellIcon className="h-5 w-5" />
