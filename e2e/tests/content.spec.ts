@@ -1,4 +1,4 @@
-import { checkAdminTargets, checkTableSelection } from '../helpers/admin-targets'
+import { checkAdminHeader, checkAdminTargets, checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { appAccessHeaders } from '../helpers/access'
 import { randomUUID } from 'crypto'
@@ -46,9 +46,8 @@ test.describe('Content - disciplines CRUD', () => {
     await page.goto('/dashboard/content/disciplines')
     await expect(page.getByText(name).first()).toBeVisible({ timeout: 20_000 })
     const row = page.locator('tr', { hasText: name })
+    await checkAdminHeader(page)
     await checkAdminTargets(page, [
-      page.getByRole('button', { name: /^Switch to (light|dark) mode$/ }),
-      page.getByRole('button', { name: 'Notifications', exact: true }),
       row.getByRole('button', { name: 'Edit discipline' }),
       row.getByRole('button', { name: 'Delete discipline' }),
     ])
