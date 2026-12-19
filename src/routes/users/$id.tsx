@@ -825,7 +825,7 @@ function UserProfilePage() {
 
             {/* Navigation Tabs */}
             <div className="border-b border-neutral-700">
-                <nav aria-label="Member details" className="-mb-px flex flex-wrap xl:flex-nowrap gap-2 sm:gap-3 xl:gap-8 px-1">
+                <nav aria-label="Member details" className="-mb-px flex flex-wrap gap-2 sm:gap-3 xl:gap-x-8 px-1">
                     {[
                         { id: 'overview', label: 'Overview', icon: EyeIcon },
                         { id: 'subscription', label: 'Subscription', icon: CreditCardIcon },
