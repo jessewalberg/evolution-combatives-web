@@ -1,4 +1,5 @@
 import { parseJsonObject } from '@/src/server/content/categories-reorder'
+import { isValidTier } from '@/src/server/content/update-validation'
 import { isVideoUuid } from '@/src/server/content/videos'
 import { isPlainObject } from '@/src/services/content'
 import { json } from '@/src/lib/http';
@@ -19,6 +20,15 @@ const finishBatch = (r: BatchStats, fb: string) => { r.success = r.failed === 0 
 
 function asFields(value: unknown): Record<string, unknown> {
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function videoUpdateFields(updates: unknown) {
+    if (!isPlainObject(updates)) return json({ success: false, error: 'Invalid updates payload' }, { status: 400 })
+    const fields = filterAllowedFields(asFields(updates), VIDEO_ALLOWED_UPDATE_FIELDS)
+    if (Object.hasOwn(fields, 'tier_required') && !isValidTier(fields.tier_required)) {
+        return json({ success: false, error: 'Invalid subscription tier' }, { status: 400 })
+    }
+    return fields
 }
 
 export async function POST({ request }: { request: Request }) {
@@ -100,8 +110,8 @@ export async function POST({ request }: { request: Request }) {
                 return json({ success: true, data: newVideo })
             },
             async updateVideo() {
-                if (!isPlainObject(data.updates)) return json({ success: false, error: 'Invalid updates payload' }, { status: 400 })
-                const filteredUpdateData = filterAllowedFields(asFields(data.updates), VIDEO_ALLOWED_UPDATE_FIELDS)
+                const filteredUpdateData = videoUpdateFields(data.updates)
+                if (filteredUpdateData instanceof Response) return filteredUpdateData
                 if (filteredUpdateData.is_published === true) {
                     const { data: cur, error: curErr } = await supabase.from('videos').select('processing_status').eq('id', data.videoId).single()
                     if (curErr) throw handleSupabaseError(curErr)
