@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
-import { chromium } from '@playwright/test'
+import { chromium, expect } from '@playwright/test'
 import { FIXTURE_IDS, adminProfileFixture } from '../e2e/visual/fixtures.ts'
 import { installVisualMocks } from '../e2e/visual/helpers/mock-api.ts'
 
@@ -84,6 +84,29 @@ async function checkCancel(browser, origin, theme, width, height) {
     }
 }
 
+async function checkMemberTabs(page) {
+    const nav = page.getByRole('navigation', { name: 'Member details' })
+    const tabs = nav.getByRole('button')
+    await expect(tabs).toHaveCount(7)
+    await expect(tabs.last()).toHaveAccessibleName('Payments')
+    await page.evaluate(async () => {
+        await document.fonts.ready
+        // The sidebar transitions when the root font size changes.
+        await Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity)
+            .map(a => a.finished.catch(() => {})))
+    })
+    await nav.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }))
+    // Check every button before focusing any of them can scroll the page.
+    for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
+    await tabs.first().focus()
+    for (let i = 0; i < 7; i++) {
+        if (i) await page.keyboard.press('Tab')
+        await expect(tabs.nth(i)).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(tabs.nth(i)).toHaveAttribute('aria-pressed', 'true')
+    }
+}
+
 async function checkMember(browser, origin, theme) {
     const page = await openPage(browser, origin, { width: 1280, height: 800 }, theme)
     try {
@@ -97,7 +120,12 @@ async function checkMember(browser, origin, theme) {
         assert.equal(bare, 0, 'aria-label without role on ' + bare + ' div(s)')
         assert.deepEqual(await violations(page, { runOnly: { type: 'rule', values: avatarRules } }), [], 'axe avatars ' + theme)
         assert.deepEqual(await violations(page, { runOnly: tags }, { include: [['div[role=img]']] }), [], 'axe avatar tags ' + theme)
-        console.log('PASS member', theme, 'avatars', JSON.stringify(avatars))
+        await page.evaluate(() => { document.documentElement.style.fontSize = '20px' })
+        await checkMemberTabs(page)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.evaluate(() => { document.documentElement.style.fontSize = '' })
+        await checkMemberTabs(page)
+        console.log('PASS member', theme, 'avatars and seven keyboard-accessible tabs at 1280/20px and 1440/default')
     } finally {
         await page.close()
     }
