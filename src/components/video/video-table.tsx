@@ -403,7 +403,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                         <TableHeader>
                             <TableRow>
                                 <TableHead className="w-12">
-                                    <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                    <label className="table-selection-target">
                                         <input
                                             type="checkbox"
                                             aria-label="Select all videos"
@@ -465,7 +465,7 @@ const VideoTable = React.forwardRef<HTMLDivElement, VideoTableProps>(
                             {paginatedVideos.map((video) => (
                                 <TableRow key={video.id} className="hover:bg-accent/50">
                                     <TableCell>
-                                        <label className="inline-flex -m-1.5 p-1.5 cursor-pointer">
+                                        <label className="table-selection-target">
                                             <input
                                                 type="checkbox"
                                                 aria-label={`Select ${video.title}`}

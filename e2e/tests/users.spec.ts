@@ -1,3 +1,4 @@
+import { checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { uniqueEmail, uniqueSuffix, uniqueTitle } from '../helpers/unique'
 import { createServiceRoleClient } from '../helpers/supabase-admin'
@@ -53,6 +54,7 @@ test.describe('Users - list, filter, detail, edit', () => {
 
     // Open detail via the row's View profile action (icon button with title)
     const row = page.locator('tr', { hasText: fixtureEmail! })
+    await checkTableSelection(page, row)
     const viewProfile = row.getByRole('button', { name: /view profile/i })
     await expect(viewProfile).toBeVisible()
     await viewProfile.click()

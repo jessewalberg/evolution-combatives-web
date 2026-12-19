@@ -1,3 +1,4 @@
+import { checkAdminTargets, checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { appAccessHeaders } from '../helpers/access'
 import { randomUUID } from 'crypto'
@@ -44,6 +45,13 @@ test.describe('Content - disciplines CRUD', () => {
 
     await page.goto('/dashboard/content/disciplines')
     await expect(page.getByText(name).first()).toBeVisible({ timeout: 20_000 })
+    const row = page.locator('tr', { hasText: name })
+    await checkAdminTargets(page, [
+      page.getByRole('button', { name: /^Switch to (light|dark) mode$/ }),
+      page.getByRole('button', { name: 'Notifications', exact: true }),
+      row.getByRole('button', { name: 'Edit discipline' }),
+      row.getByRole('button', { name: 'Delete discipline' }),
+    ])
   })
 })
 
@@ -76,6 +84,7 @@ test.describe('Content - categories merge / reorder', () => {
   })
 
   test('create categories, reorder, merge source into target, verify via GET', async ({
+    page,
     request,
   }) => {
     const api = await contentApi(request)
@@ -97,6 +106,15 @@ test.describe('Content - categories merge / reorder', () => {
       discipline_id: discipline.id,
     })
     created.categoryIds.push(target.id, source.id)
+
+    await page.goto('/dashboard/content/categories')
+    await page.getByLabel('Filter by discipline').selectOption(discipline.id)
+    const row = page.locator('tr', { hasText: target.name })
+    await checkAdminTargets(page, [
+      row.getByRole('button', { name: 'Reorder ' + target.name }),
+      row.getByRole('button', { name: 'Edit category' }),
+      row.getByRole('button', { name: 'Delete category' }),
+    ])
 
     const reorder = await api.reorderCategories([
       { id: source.id, sort_order: 1 },
@@ -208,6 +226,7 @@ test.describe('Content - videos processing / publish / bulk / CSV', () => {
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 })
 
     const videoRow = page.locator('tr', { hasText: title })
+    await checkTableSelection(page, videoRow)
     await videoRow.locator('input[type="checkbox"]').check()
     await page.getByRole('button', { name: /^archive$/i }).click()
 

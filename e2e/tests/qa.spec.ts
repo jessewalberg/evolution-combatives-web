@@ -1,3 +1,4 @@
+import { checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { uniqueEmail, uniqueSuffix, uniqueTitle } from '../helpers/unique'
 import { createServiceRoleClient } from '../helpers/supabase-admin'
@@ -86,6 +87,7 @@ test.describe('Q&A - list, detail, answer / moderate', () => {
     await expect(page.getByText(/q&a management/i)).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText(questionTitle!).first()).toBeVisible({ timeout: 20_000 })
 
+    await checkTableSelection(page, page.locator('tr', { hasText: questionTitle! }))
     await page.goto(`/qa/${questionId}`)
     await expect(page.getByText(/question details/i)).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText(questionTitle!).first()).toBeVisible()

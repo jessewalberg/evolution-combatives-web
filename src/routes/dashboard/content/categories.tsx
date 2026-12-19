@@ -247,7 +247,7 @@ function SortableCategoryRow({ category, discipline, onEdit, onDelete }: {
                         {...attributes}
                         {...listeners}
                         aria-label={`Reorder ${category.name}`}
-                        className="cursor-grab active:cursor-grabbing p-1 hover:bg-neutral-700 rounded"
+                        className="cursor-grab active:cursor-grabbing max-md:touch-none max-md:grid max-md:place-items-center max-md:size-11 max-md:shrink-0 p-1 hover:bg-neutral-700 rounded"
                     >
                         <Bars3Icon className="h-4 w-4 text-neutral-400" />
                     </div>
@@ -299,7 +299,7 @@ function SortableCategoryRow({ category, discipline, onEdit, onDelete }: {
                         variant="outline"
                         size="sm"
                         onClick={() => onEdit(category)}
-                        className="h-8 w-8 p-0 border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                        className="h-8 w-8 max-md:min-h-11 max-md:min-w-11 p-0 border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                     >
                         <PencilIcon className="h-4 w-4 text-gray-600 dark:text-gray-400" />
                         <span className="sr-only">Edit category</span>
@@ -308,7 +308,7 @@ function SortableCategoryRow({ category, discipline, onEdit, onDelete }: {
                         variant="outline"
                         size="sm"
                         onClick={() => onDelete(category)}
-                        className="h-8 w-8 p-0 border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-400 dark:border-red-600 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300"
+                        className="h-8 w-8 max-md:min-h-11 max-md:min-w-11 p-0 border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-400 dark:border-red-600 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300"
                     >
                         <TrashIcon className="h-4 w-4 text-red-600 dark:text-red-400" />
                         <span className="sr-only">Delete category</span>

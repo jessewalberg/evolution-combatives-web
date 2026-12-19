@@ -717,7 +717,7 @@ const Header: React.FC<HeaderProps> = ({
                 {/* Right side */}
                 <div className="flex items-center gap-3 shrink-0 max-[360px]:ml-auto">
                     {/* Theme Toggle */}
-                    <ThemeToggle />
+                    <ThemeToggle className="max-md:size-11" />
 
                     {/* Quick Actions: only what this role may use; no empty menu */}
                     {quickActions.length > 0 && (
@@ -752,7 +752,7 @@ const Header: React.FC<HeaderProps> = ({
 
                     {/* Notifications */}
                     <button
-                        className="relative inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
+                        className="relative inline-flex h-10 w-10 max-md:size-11 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-colors duration-200"
                         aria-label="Notifications"
                     >
                         <BellIcon className="h-5 w-5" />
