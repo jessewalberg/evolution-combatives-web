@@ -223,7 +223,6 @@ test.describe('Content - videos processing / publish / bulk / CSV', () => {
     await page.goto('/dashboard/content/videos')
     await page.getByPlaceholder(/search videos/i).fill(title)
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 })
-
     const videoRow = page.locator('tr', { hasText: title })
     await checkTableSelection(page, videoRow)
     await videoRow.locator('input[type="checkbox"]').check()
