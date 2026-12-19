@@ -21,6 +21,7 @@ import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 import { getSafeRedirectUrl } from '@/src/lib/utils'
 import { authErrorText } from '@/src/lib/auth-error-text'
+import { AuthSubtitle, LOGIN_ACCESS_NOTE } from '@/src/components/auth-access-note'
 
 // Icons
 import { Shield, Eye, EyeOff, AlertTriangle } from 'lucide-react'
@@ -324,9 +325,7 @@ function LoginPage() {
                             <h2 className="text-2xl font-semibold text-card-foreground mb-2">
                                 Sign In
                             </h2>
-                            <p className="text-muted-foreground text-sm">
-                                Access your admin dashboard
-                            </p>
+                            <AuthSubtitle subtitle="Access your admin dashboard" note={LOGIN_ACCESS_NOTE} />
                         </div>
 
                         {/* Error message */}
