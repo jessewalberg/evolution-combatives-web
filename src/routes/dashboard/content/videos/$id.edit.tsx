@@ -355,18 +355,18 @@ function VideoEditPage() {
             <div className="max-w-6xl mx-auto space-y-6">
                 {/* Header */}
                 <div className="flex flex-wrap items-center justify-between gap-y-3">
-                    <div className="flex items-center space-x-4">
+                    <div className="flex flex-wrap items-center gap-4 min-w-0">
                         <Button variant="ghost" onClick={handleBackClick}>
                             <ArrowLeftIcon className="h-4 w-4 mr-2" />
                             Back to Videos
                         </Button>
-                        <div>
-                            <h1 className="text-3xl font-bold text-foreground dark:text-neutral-0">Edit Video</h1>
+                        <div className="min-w-0">
+                            <h1 className="text-3xl font-bold break-words text-foreground dark:text-neutral-0">Edit Video</h1>
                             <p className="text-slate-600 dark:text-neutral-400">Modify video details and settings</p>
                         </div>
                     </div>
 
-                    <div className="flex items-center space-x-3">
+                    <div className="flex flex-wrap items-center gap-3">
                         {video.processing_status && (
                             <Badge variant={
                                 video.processing_status === 'ready' ? 'success' :
