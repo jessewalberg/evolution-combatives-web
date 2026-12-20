@@ -182,6 +182,8 @@ async function checkShell(page, theme, mode) {
                 container.getBoundingClientRect()
                 await Promise.allSettled(container.getAnimations().map(animation => animation.finished))
             })
+            // Footer screenshots scroll the header offscreen. Start each width at the page top.
+            await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
             const m = await page.evaluate(measure, { controlNames })
             const { found } = problems(m, route, width)
             const label = `${theme} ${mode.name} ${width}px ${route}`
