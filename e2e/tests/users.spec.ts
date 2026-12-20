@@ -1,8 +1,15 @@
+import type { Page } from '@playwright/test'
 import { checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { uniqueEmail, uniqueSuffix, uniqueTitle } from '../helpers/unique'
 import { createServiceRoleClient } from '../helpers/supabase-admin'
 import { deleteAuthUser } from '../helpers/api'
+
+async function openUsers(page: Page) {
+  await page.goto('/users')
+  await expect(page.getByText(/user management/i)).toBeVisible({ timeout: 20_000 })
+  return page.getByPlaceholder('Search users...', { exact: true })
+}
 
 test.describe('Users - list, filter, detail, edit', () => {
   let fixtureUserId: string | undefined
@@ -45,10 +52,7 @@ test.describe('Users - list, filter, detail, edit', () => {
   test('lists users, filters by search, opens detail, edits profile fields', async ({
     page,
   }) => {
-    await page.goto('/users')
-    await expect(page.getByText(/user management/i)).toBeVisible({ timeout: 20_000 })
-
-    const search = page.getByPlaceholder('Search users...', { exact: true })
+    const search = await openUsers(page)
     await search.fill(fixtureEmail!)
     await expect(page.getByText(fixtureName!).first()).toBeVisible({ timeout: 20_000 })
 
@@ -86,10 +90,7 @@ test.describe('Users - list, filter, detail, edit', () => {
   test('unmatched search keeps the directory total and restores rows on reset', async ({
     page,
   }) => {
-    await page.goto('/users')
-    await expect(page.getByText(/user management/i)).toBeVisible({ timeout: 20_000 })
-
-    const search = page.getByPlaceholder('Search users...', { exact: true })
+    const search = await openUsers(page)
     await search.fill(fixtureEmail!)
     await expect(page.getByText(fixtureName!).first()).toBeVisible({ timeout: 20_000 })
 
