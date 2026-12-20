@@ -336,8 +336,6 @@ function UsersPage() {
                 )
             ])
 
-
-            // Create subscription lookup map
             const subscriptionMap = new Map<string, SubscriptionData[]>()
             subscriptions.forEach(sub => {
                 if (!subscriptionMap.has(sub.user_id)) {
@@ -377,12 +375,10 @@ function UsersPage() {
                     userStatus = 'inactive'
                 }
 
-                // Parse full name
                 const nameParts = (profile.full_name || '').split(' ')
                 const firstName = nameParts[0] || ''
                 const lastName = nameParts.slice(1).join(' ') || ''
 
-                // Calculate engagement level
                 let engagementLevel: User['engagementLevel'] = 'low'
                 if (progress.length > 0) {
                     if (completionRate > 70) engagementLevel = 'high'
@@ -709,9 +705,9 @@ function UsersPage() {
     return (
         <div className="space-y-8">
             {/* Page Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between max-md:flex-col max-md:items-start max-md:gap-3">
                 <div>
-                    <h1 className="text-3xl font-bold text-white">
+                    <h1 className="max-md:wrap-anywhere text-3xl font-bold text-white">
                         User Management
                     </h1>
                     <p className="text-neutral-400 mt-2">
