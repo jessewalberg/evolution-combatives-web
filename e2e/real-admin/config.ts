@@ -5,8 +5,11 @@ if (process.platform !== 'linux' || !['main', 'candidate'].includes(side ?? ''))
   throw new Error('Use the isolated Linux runner')
 }
 
+const shell = process.env.SHELL_REFLOW === '1'
+
 export default defineConfig({
-  testMatch: 'users.proof.ts',
+  testDir: shell ? '../../scripts' : '.',
+  testMatch: shell ? 'verify-admin-shell-narrow.mjs' : 'users.proof.ts',
   workers: 1,
   retries: 0,
   timeout: 60_000,
@@ -23,7 +26,7 @@ export default defineConfig({
       url: 'http://127.0.0.1:3000/login',
     },
   ],
-  projects: [320, 390, 1440].map(width => ({
+  projects: shell ? [{ name: 'shell', use: devices['Desktop Chrome'] }] : [320, 390, 1440].map(width => ({
     name: String(width),
     use: {
       ...devices['Desktop Chrome'],
