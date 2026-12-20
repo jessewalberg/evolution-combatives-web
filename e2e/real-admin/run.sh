@@ -51,5 +51,5 @@ UPDATE public.profiles SET created_at='2024-02-01', last_active='2024-02-02'
 WHERE email='member@example.invalid';
 SQL
 docker run --rm --network "$net" -v "$PWD:/app" -w /app -v "$out:/proof" \
-  -e COMMIT_SHA -e LOCAL_PASSWORD -e SIDE="$1" -e WRANGLER_SEND_METRICS=false \
+  -e COMMIT_SHA -e LOCAL_PASSWORD -e SIDE="$1" -e SHELL_REFLOW -e WRANGLER_SEND_METRICS=false \
   "$image" node node_modules/playwright/cli.js test -c e2e/real-admin/config.ts

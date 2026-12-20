@@ -810,13 +810,13 @@ const Footer: React.FC<FooterProps> = ({ systemStatus }) => {
 
     return (
         <footer className="bg-card border-t border-border px-6 py-3">
-            <div className="flex items-center justify-between text-sm max-[360px]:flex-col max-[360px]:items-start max-[360px]:gap-2">
+            <div className="flex items-center justify-between text-sm max-[376px]:flex-col max-[376px]:items-start max-[376px]:gap-2">
                 <div className="text-muted-foreground">
                     © <CopyrightYear /> Evolution Combatives. Professional tactical training platform.
                 </div>
 
                 {systemStatus && (
-                    <div className="flex items-center gap-4 max-[360px]:flex-wrap max-[360px]:gap-x-4 max-[360px]:gap-y-1">
+                    <div className="flex items-center gap-4 max-[376px]:flex-wrap max-[376px]:gap-x-4 max-[376px]:gap-y-1">
                         <div className="flex items-center gap-1">
                             <ServerIcon className="h-4 w-4 text-muted-foreground" />
                             <span className={getStatusColor(systemStatus.database)}>
