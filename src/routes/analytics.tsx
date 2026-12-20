@@ -77,6 +77,18 @@ async function fetchAllSubscriptions(supabase: ReturnType<typeof createClientCom
 }
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
 
+const tooltipTextStyle = { color: '#F9FAFB' }
+const tooltipStyles = {
+    contentStyle: {
+        backgroundColor: '#1F2937',
+        border: '1px solid #374151',
+        borderRadius: '8px',
+        ...tooltipTextStyle,
+    },
+    itemStyle: tooltipTextStyle,
+    labelStyle: tooltipTextStyle,
+}
+
 function AnalyticsPage() {
     const { resolvedTheme } = useTheme()
     const axisStroke = resolvedTheme === 'dark' ? '#9CA3AF' : '#475569'
@@ -487,12 +499,7 @@ function AnalyticsPage() {
                                 />
                                 <YAxis stroke={axisStroke} fontSize={12} />
                                 <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
+                                    {...tooltipStyles}
                                     formatter={((value: number, name: string) => [
                                         name === 'revenue' ? `$${value.toFixed(2)}` : value,
                                         name === 'revenue' ? 'Est. Monthly Plan Value' : 'Subscriptions'
@@ -532,12 +539,7 @@ function AnalyticsPage() {
                                 />
                                 <YAxis stroke={axisStroke} fontSize={12} />
                                 <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
+                                    {...tooltipStyles}
                                     labelFormatter={((label: string) => new Date(label).toLocaleDateString()) as never}
                                 />
                                 <Legend />
@@ -580,14 +582,7 @@ function AnalyticsPage() {
                                     fontSize={12}
                                     width={120}
                                 />
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
-                                />
+                                <Tooltip {...tooltipStyles} />
                                 <Bar dataKey="views" fill={chartColors.info} />
                             </BarChart>
                         </ResponsiveContainer>
@@ -619,14 +614,7 @@ function AnalyticsPage() {
                                         <Cell key={`cell-${index}`} fill={Object.values(chartColors)[index % Object.values(chartColors).length]} />
                                     ))}
                                 </Pie>
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
-                                />
+                                <Tooltip {...tooltipStyles} />
                             </PieChart>
                         </ResponsiveContainer>
                         ) : (
