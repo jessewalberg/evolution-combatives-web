@@ -489,6 +489,14 @@ function UsersPage() {
         return filtered
     }, [usersData, filters])
 
+    // True when this page's own search or filters narrow the directory
+    const pageFiltersActive = filters.search.trim() !== ''
+        || filters.status.length > 0
+        || filters.tier.length > 0
+        || filters.adminRole.length > 0
+        || filters.activityStatus.length > 0
+        || Boolean(filters.dateRange.start || filters.dateRange.end)
+
     // Bulk actions configuration
     const bulkActions: BulkAction[] = [
         {
@@ -920,6 +928,9 @@ function UsersPage() {
                 <UserTable
                     key={filterResetKey}
                     users={filteredUsers}
+                    totalUsers={usersData.length}
+                    pageFiltersActive={pageFiltersActive}
+                    onResetPageFilters={clearFilters}
                     loading={usersQuery.isLoading}
                     onViewProfile={handleViewProfile}
                     onEditSubscription={canManageUsers ? handleEditSubscription : undefined}

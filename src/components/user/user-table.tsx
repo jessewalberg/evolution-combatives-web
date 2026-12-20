@@ -154,6 +154,22 @@ interface UserTableProps {
     pageSize?: number
 
     /**
+     * Size of the full directory before the parent page applies its search or
+     * filters. Defaults to `users.length`. Zero means no users are registered.
+     */
+    totalUsers?: number
+
+    /**
+     * True when the parent page has its own search or filters applied to `users`
+     */
+    pageFiltersActive?: boolean
+
+    /**
+     * Clears the parent page's search and filters
+     */
+    onResetPageFilters?: () => void
+
+    /**
      * User action callbacks
      */
     onViewProfile?: (user: User) => void
@@ -215,6 +231,9 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         users,
         loading = false,
         pageSize = 20,
+        totalUsers,
+        pageFiltersActive = false,
+        onResetPageFilters,
         onViewProfile,
         onEditSubscription,
         onSendMessage,
@@ -335,6 +354,14 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
             setSearchQuery('')
             setCurrentPage(1)
         }, [])
+
+        /**
+         * Clear the table's own search and filters, then the parent page's
+         */
+        const resetAllFilters = useCallback(() => {
+            clearFilters()
+            onResetPageFilters?.()
+        }, [clearFilters, onResetPageFilters])
 
         /**
          * Handle user selection
@@ -460,7 +487,8 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         const totalPages = Math.ceil(filteredAndSortedUsers.length / pageSize)
         const hasActiveFilters = Object.values(filters).some(f =>
             Array.isArray(f) ? f.length > 0 : (f.start || f.end)
-        ) || searchDebounce
+        ) || searchDebounce || pageFiltersActive
+        const directoryCount = totalUsers ?? users.length
 
         /**
          * Render sort icon
@@ -549,7 +577,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
             )
         }
 
-        if (users.length === 0 && !hasActiveFilters) {
+        if (directoryCount === 0) {
             return (
                 <Card className={cn('p-12 text-center', className)}>
                     <UserIcon className="h-12 w-12 text-neutral-500 mx-auto mb-4" />
@@ -738,7 +766,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={clearFilters}
+                                    onClick={resetAllFilters}
                                     className="text-neutral-400 hover:text-neutral-0"
                                 >
                                     <XMarkIcon className="h-4 w-4 mr-2" />
@@ -943,12 +971,12 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                     {filteredAndSortedUsers.length === 0 && hasActiveFilters && (
                         <div className="p-8 text-center">
                             <MagnifyingGlassIcon className="h-12 w-12 text-neutral-500 mx-auto mb-4" />
-                            <h3 className="text-lg font-semibold text-neutral-0 mb-2">No users found</h3>
+                            <h3 className="text-lg font-semibold text-neutral-0 mb-2">No matching users</h3>
                             <p className="text-neutral-400 mb-4">
                                 No users match your current search and filter criteria.
                             </p>
-                            <Button variant="outline" onClick={clearFilters}>
-                                Clear all filters
+                            <Button variant="outline" onClick={resetAllFilters}>
+                                Clear search and filters
                             </Button>
                         </div>
                     )}
