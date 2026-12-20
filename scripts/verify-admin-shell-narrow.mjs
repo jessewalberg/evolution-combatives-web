@@ -117,6 +117,19 @@ async function capture(page, name) {
     await page.locator('footer').screenshot({ path: out + '/' + name + '-footer.png', animations: 'disabled' })
 }
 
+async function checkMobileLayout(page, theme, route) {
+    const row = page.locator('footer > div')
+    await expect(row).toHaveCSS('flex-direction', 'row')
+    await expect(row.locator(':scope > div').nth(1)).toHaveCSS('flex-wrap', 'nowrap')
+    if (route === '/users') {
+        const heading = page.getByRole('heading', { name: 'User Management' }).locator('xpath=../..')
+        await expect(heading).toHaveCSS('flex-direction', 'row')
+        await expect(heading.getByRole('button', { name: 'Invite User' })).toBeVisible()
+        await heading.screenshot({ path: out + '/' + theme + '-390-users.png', animations: 'disabled' })
+        await page.locator('footer').screenshot({ path: out + '/' + theme + '-390-footer.png', animations: 'disabled' })
+    }
+}
+
 async function checkShell(page, theme, mode) {
     const rows = []
     for (const route of routes) {
@@ -142,6 +155,7 @@ async function checkShell(page, theme, mode) {
             expect.soft(await page.evaluate(() => document.documentElement.classList.contains('dark')), label).toBe(theme === 'dark')
             if (mode.defaultFont) expect.soft(await page.evaluate(() => matchMedia('(min-width: 24rem)').matches), label).toBe(width >= 24 * mode.defaultFont)
             expect.soft(found, label).toEqual([])
+            if (width === 390 && mode.css === 16) await checkMobileLayout(page, theme, route)
             rows.push({ label, m, found })
             if (['/users', '/dashboard'].includes(route) && [360, 367, 368, 375].includes(width) && theme === 'light' && mode.css) {
                 await capture(page, route.slice(1) + '-' + mode.name + '-' + width)

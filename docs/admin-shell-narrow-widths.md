@@ -4,9 +4,11 @@ PROD-3501 and PROD-3800 cover the shared header and footer on Dashboard,
 its content routes and Users. Below md the controls can move to a second
 row. The menu keeps its 2.75rem target (44 CSS pixels at a 16px root).
 The Dashboard link and the current section must fit inside the breadcrumb.
-Through 400 CSS pixels the footer stacks the copyright and system status.
-The status items can wrap independently if their labels need more space. On phones the Users page places the invite
-action below the heading so it cannot widen the document.
+Below 376 CSS pixels the footer stacks and status items can wrap.
+At 376px and above the original status row stays beside the copyright.
+The Users heading and invite button stack when the available content
+width falls below 21em. This accounts for larger text and page padding
+while preserving the original row at 390px with a 16px root.
 
 ## Verify with a disposable admin
 
@@ -36,3 +38,6 @@ and 1280. It fails on document overflow, shell or footer spill, overlapping
 controls, clipped breadcrumbs or undersized phone targets. The measurements
 and cropped header and footer images go under the selected proof directory.
 Only the menu and breadcrumb portion of the header is captured.
+At 390px with a 16px root, both themes must retain the horizontal footer,
+unwrapped status group and side-by-side Users heading and invite action.
+Compare the footer and Users heading crops from those runs against main.
