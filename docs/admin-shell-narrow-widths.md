@@ -35,8 +35,16 @@ The script measures light and dark at a 16px root, a CSS override of 20px
 and a browser default of 20px. The last mode also scales rem media queries.
 It checks every integer width from 360 through 375 plus 320, 359, 390, 400, 401
 and 1280. It fails on document overflow, shell or footer spill, overlapping
-controls, clipped breadcrumbs or undersized phone targets. The measurements
-and cropped header and footer images go under the selected proof directory.
+controls, clipped breadcrumbs or undersized phone targets.
+
+For PROD-3953, all 96 authenticated `/users` cases from 360 through 375px
+require the visible current section to read exactly `Users`. Its text Range
+must have positive width and height and fit inside the label, breadcrumb
+and viewport. The label must also have no internal overflow, so truncation
+fails even when the Dashboard link and breadcrumb container still fit.
+
+The measurements and cropped header and footer images go under the selected
+proof directory.
 Only the menu and breadcrumb portion of the header is captured.
 At 390px with a 16px root, both themes must retain the horizontal footer,
 unwrapped status group and side-by-side Users heading and invite action.

@@ -50,10 +50,26 @@ function measure({ controlNames }) {
     }
     const footerBoxes = [...footer.querySelectorAll('*')].filter(e => e.children.length === 0).map(e => ({ text: e.textContent.trim().slice(0, 24), ...box(e) }))
     const footerMax = Math.max(...footerBoxes.map(b => b.right))
-    const nav = document.querySelector('nav[aria-label="Current section"]')
+    const nav = header.querySelector('nav[aria-label="Current section"]')
     const crumbLink = nav?.querySelector('a')
     const crumbLinkBox = crumbLink ? box(crumbLink) : null
     if (crumbLinkBox) crumbLinkBox.shownRight = Math.min(crumbLinkBox.right, nav.getBoundingClientRect().right)
+    // The link and nav can both fit while the final flex item ellipsizes its own text.
+    const section = nav?.querySelector(':scope > span:last-child')
+    let currentSection = null
+    if (section) {
+        const range = document.createRange()
+        range.selectNodeContents(section)
+        const textBox = box(range)
+        const clipped = section.scrollWidth > section.clientWidth || section.scrollHeight > section.clientHeight
+        currentSection = {
+            users: section.innerText.trim() === 'Users',
+            visible: section.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+            textBox,
+            bounds: box(section),
+            clipped,
+        }
+    }
     // Page content: only elements in <main> that reach past the viewport after clipping (a clipped wide child is not content overflow).
     const content = [...document.querySelectorAll('main *')].map(e => ({ e, right: visibleRight(e) }))
     // The shell: the header and every other box in the page outside <main>'s content and outside the footer (measured on its own).
@@ -62,6 +78,8 @@ function measure({ controlNames }) {
         .map(e => ({ e, right: visibleRight(e, true) }))
     return {
         innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        currentSection,
         rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
         scrollWidth: document.documentElement.scrollWidth,
         bodyScrollWidth: document.body.scrollWidth,
@@ -81,7 +99,7 @@ function measure({ controlNames }) {
     }
 }
 
-function problems(m) {
+function problems(m, route, width) {
     const found = []
     if (m.missing) return { found: ['header or footer not mounted'] }
     if (m.shellReach > m.innerWidth + 0.5) found.push(`shell (header or other box outside <main>) extends to ${m.shellReach.toFixed(1)} > ${m.innerWidth}: ${m.shellWidest.join(', ')}`)
@@ -96,6 +114,7 @@ function problems(m) {
         }
     }
     checkNavigation(m, live, found)
+    if (route === '/users' && width >= 360 && width <= 375) checkUsersSection(m, found)
     if (m.footerReach > m.innerWidth + 0.5) found.push(`footer content reaches ${m.footerReach.toFixed(1)} > ${m.innerWidth}`)
     return { found }
 }
@@ -107,6 +126,21 @@ function checkNavigation(m, live, found) {
     const link = m.crumbLink
     if (!link || !m.breadcrumb || m.breadcrumb.clipped || link.shownRight < link.right - 0.5) found.push('missing or clipped breadcrumb')
     if (link && (link.width < 24 || link.height < 24)) found.push('breadcrumb link under 24px')
+}
+
+function checkUsersSection(m, found) {
+    const section = m.currentSection
+    if (!section?.users || !section.visible || !m.breadcrumb) {
+        found.push('missing, incorrect or hidden Users current section')
+        return
+    }
+    const text = section.textBox
+    if (text.width <= 0 || text.height <= 0) found.push('empty Users text range')
+    const fits = bounds => text.left >= bounds.left - 0.5 && text.right <= bounds.right + 0.5
+        && text.top >= bounds.top - 0.5 && text.bottom <= bounds.bottom + 0.5
+    if (section.clipped || !fits(section.bounds)) found.push('Users text clipped by its own section')
+    if (!fits(m.breadcrumb)) found.push('Users text outside breadcrumb')
+    if (!fits({ left: 0, top: 0, right: m.innerWidth, bottom: m.innerHeight })) found.push('Users text outside viewport')
 }
 
 const controlNames = headerControls.map(c => (c instanceof RegExp ? [c.source, c.flags] : ['^' + c + '$', '']))
@@ -148,8 +182,10 @@ async function checkShell(page, theme, mode) {
                 container.getBoundingClientRect()
                 await Promise.allSettled(container.getAnimations().map(animation => animation.finished))
             })
+            // Footer screenshots scroll the header offscreen. Start each width at the page top.
+            await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
             const m = await page.evaluate(measure, { controlNames })
-            const { found } = problems(m)
+            const { found } = problems(m, route, width)
             const label = `${theme} ${mode.name} ${width}px ${route}`
             expect.soft(m.rootFont, label).toBe(mode.css ?? mode.defaultFont)
             expect.soft(await page.evaluate(() => document.documentElement.classList.contains('dark')), label).toBe(theme === 'dark')
