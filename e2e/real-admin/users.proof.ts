@@ -43,6 +43,17 @@ test('real admin Users directory, empty search, and reset', async ({ page }, inf
   writeFileSync(`/proof/${side}/${info.project.name}-messages.json`, JSON.stringify(messages, null, 2))
   const reset = page.getByRole('button', { name: 'Clear search and filters' })
   if (side === 'candidate' && info.project.name === '320') {
+    // Center the reset vertically only; scrollIntoView would mask horizontal clipping.
+    await reset.evaluate(element => {
+      const rect = element.getBoundingClientRect()
+      window.scrollBy(0, rect.top + rect.height / 2 - window.innerHeight / 2)
+    })
+    await expect.poll(() => reset.evaluate(element => {
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        if (node.scrollLeft !== 0) return false
+      }
+      return true
+    })).toBe(true)
     await expect(reset).toBeInViewport({ ratio: 1 })
     const label = reset.getByText('Clear search and filters', { exact: true })
     await expect(label).toBeInViewport({ ratio: 1 })

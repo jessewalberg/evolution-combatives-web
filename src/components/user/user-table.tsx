@@ -945,11 +945,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                             <p className="text-neutral-400 mb-4">
                                 No users match your current search and filter criteria.
                             </p>
-                            <Button
-                                variant="outline"
-                                className="h-auto min-h-11 max-w-full py-2 [&>span]:whitespace-normal"
-                                onClick={clearFilters}
-                            >
+                            <Button variant="outline" className="h-auto min-h-11 max-w-full py-2 [&>span]:whitespace-normal" onClick={clearFilters}>
                                 Clear search and filters
                             </Button>
                         </div>
