@@ -82,4 +82,26 @@ test.describe('Users - list, filter, detail, edit', () => {
       .single()
     expect(profile?.full_name).toBe(updatedName)
   })
+
+  test('unmatched search keeps the directory total and restores rows on reset', async ({
+    page,
+  }) => {
+    await page.goto('/users')
+    await expect(page.getByText(/user management/i)).toBeVisible({ timeout: 20_000 })
+
+    const search = page.getByPlaceholder('Search users...', { exact: true })
+    await search.fill(fixtureEmail!)
+    await expect(page.getByText(fixtureName!).first()).toBeVisible({ timeout: 20_000 })
+
+    await search.fill(`unmatched-${uniqueSuffix()}`)
+    await expect(page.getByRole('heading', { name: 'No matching users' })).toBeVisible()
+    await expect(page.getByText(/once they register/)).toHaveCount(0)
+    await expect(page.getByText(/filtered from [1-9]\d* total/)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Clear search and filters' }).click()
+    await expect(search).toHaveValue('')
+    await expect(page.getByText(/filtered from/)).toHaveCount(0)
+    await search.fill(fixtureEmail!)
+    await expect(page.getByText(fixtureName!).first()).toBeVisible()
+  })
 })
