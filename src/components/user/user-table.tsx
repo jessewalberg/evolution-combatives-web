@@ -134,6 +134,27 @@ interface FilterConfig {
     }
 }
 
+const EMPTY_FILTERS: FilterConfig = {
+    status: [],
+    tier: [],
+    adminRole: [],
+    activityStatus: [],
+    dateRange: { start: '', end: '' },
+}
+
+function formatDate(dateString: string): string {
+    return new Date(dateString).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+function formatRelativeTime(dateString: string): string {
+    const diffInHours = Math.floor((Date.now() - new Date(dateString).getTime()) / (1000 * 60 * 60))
+    if (diffInHours < 1) return 'Just now'
+    if (diffInHours < 24) return `${diffInHours}h ago`
+    if (diffInHours < 48) return 'Yesterday'
+    if (diffInHours < 168) return `${Math.floor(diffInHours / 24)}d ago`
+    return formatDate(dateString)
+}
+
 /**
  * User table props
  */
@@ -158,11 +179,6 @@ interface UserTableProps {
      * filters. Defaults to `users.length`. Zero means no users are registered.
      */
     totalUsers?: number
-
-    /**
-     * True when the parent page has its own search or filters applied to `users`
-     */
-    pageFiltersActive?: boolean
 
     /**
      * Clears the parent page's search and filters
@@ -232,7 +248,6 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         loading = false,
         pageSize = 20,
         totalUsers,
-        pageFiltersActive = false,
         onResetPageFilters,
         onViewProfile,
         onEditSubscription,
@@ -244,13 +259,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         // State management
         const [searchQuery, setSearchQuery] = useState('')
         const [sortConfig, setSortConfig] = useState<SortConfig>({ key: 'joinDate', direction: 'desc' })
-        const [filters, setFilters] = useState<FilterConfig>({
-            status: [],
-            tier: [],
-            adminRole: [],
-            activityStatus: [],
-            dateRange: { start: '', end: '' },
-        })
+        const [filters, setFilters] = useState<FilterConfig>(EMPTY_FILTERS)
         const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set())
         const [currentPage, setCurrentPage] = useState(1)
         const [showFilters, setShowFilters] = useState(false)
@@ -269,32 +278,6 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
             return () => clearTimeout(timer)
         }, [searchQuery])
-
-        /**
-         * Format date
-         */
-        const formatDate = useCallback((dateString: string): string => {
-            return new Date(dateString).toLocaleDateString('en-US', {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-            })
-        }, [])
-
-        /**
-         * Format relative time
-         */
-        const formatRelativeTime = useCallback((dateString: string): string => {
-            const date = new Date(dateString)
-            const now = new Date()
-            const diffInHours = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60))
-
-            if (diffInHours < 1) return 'Just now'
-            if (diffInHours < 24) return `${diffInHours}h ago`
-            if (diffInHours < 48) return 'Yesterday'
-            if (diffInHours < 168) return `${Math.floor(diffInHours / 24)}d ago`
-            return formatDate(dateString)
-        }, [formatDate])
 
         /**
          * Handle sorting
@@ -341,27 +324,14 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         }, [])
 
         /**
-         * Clear all filters
-         */
-        const clearFilters = useCallback(() => {
-            setFilters({
-                status: [],
-                tier: [],
-                adminRole: [],
-                activityStatus: [],
-                dateRange: { start: '', end: '' },
-            })
-            setSearchQuery('')
-            setCurrentPage(1)
-        }, [])
-
-        /**
          * Clear the table's own search and filters, then the parent page's
          */
-        const resetAllFilters = useCallback(() => {
-            clearFilters()
+        const clearFilters = useCallback(() => {
+            setFilters(EMPTY_FILTERS)
+            setSearchQuery('')
+            setCurrentPage(1)
             onResetPageFilters?.()
-        }, [clearFilters, onResetPageFilters])
+        }, [onResetPageFilters])
 
         /**
          * Handle user selection
@@ -484,11 +454,11 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
         /**
          * Pagination info
          */
+        const directoryCount = totalUsers ?? users.length
         const totalPages = Math.ceil(filteredAndSortedUsers.length / pageSize)
         const hasActiveFilters = Object.values(filters).some(f =>
             Array.isArray(f) ? f.length > 0 : (f.start || f.end)
-        ) || searchDebounce || pageFiltersActive
-        const directoryCount = totalUsers ?? users.length
+        ) || searchDebounce || directoryCount > users.length
 
         /**
          * Render sort icon
@@ -766,7 +736,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={resetAllFilters}
+                                    onClick={clearFilters}
                                     className="text-neutral-400 hover:text-neutral-0"
                                 >
                                     <XMarkIcon className="h-4 w-4 mr-2" />
@@ -781,7 +751,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                 <div className="flex items-center justify-between text-sm text-neutral-400">
                     <span>
                         Showing {paginatedUsers.length} of {filteredAndSortedUsers.length} users
-                        {hasActiveFilters && ` (filtered from ${users.length} total)`}
+                        {hasActiveFilters && ` (filtered from ${directoryCount} total)`}
                     </span>
                     {selectedUsers.size > 0 && (
                         <span>{selectedUsers.size} users selected</span>
@@ -975,7 +945,7 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
                             <p className="text-neutral-400 mb-4">
                                 No users match your current search and filter criteria.
                             </p>
-                            <Button variant="outline" onClick={resetAllFilters}>
+                            <Button variant="outline" onClick={clearFilters}>
                                 Clear search and filters
                             </Button>
                         </div>

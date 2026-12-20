@@ -43,9 +43,12 @@ test('real admin Users directory, empty search, and reset', async ({ page }, inf
   if (side === 'candidate') {
     await expect(page.getByRole('heading', { name: 'No matching users' })).toBeVisible()
     await expect(page.getByText(/once they register/)).toHaveCount(0)
+    await expect(page.getByText('filtered from 2 total')).toBeVisible()
     await page.getByRole('button', { name: 'Clear search and filters' }).click()
     await expect(search).toHaveValue('')
     await expect(member).toBeVisible()
+    await expect(page.getByText(/Showing 2 of 2 users/)).toBeVisible()
+    await expect(page.getByText(/filtered from/)).toHaveCount(0)
     await shot('reset')
   }
 })

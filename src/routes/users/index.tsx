@@ -208,6 +208,62 @@ interface ProfileListRow {
     last_active: string | null
 }
 
+function matchesUserFilters(user: User, filters: UserFilters): boolean {
+    const search = filters.search.trim().toLowerCase()
+    if (search) {
+        const fullName = `${user.firstName} ${user.lastName}`.trim().toLowerCase()
+        const haystacks = [user.email, fullName, user.firstName, user.lastName, user.department, user.location]
+        if (!haystacks.some(h => h?.toLowerCase().includes(search))) return false
+    }
+    const { status, tier, adminRole, activityStatus, dateRange } = filters
+    if (status.length > 0 && !status.includes(user.status)) return false
+    if (tier.length > 0 && !tier.map(t => LEGACY_TIER_FILTER_MAP[t] || t).includes(user.subscriptionTier || 'none')) return false
+    if (adminRole.length > 0 && !adminRole.includes(user.adminRole || 'none')) return false
+    if (activityStatus.length > 0 && !activityStatus.includes(user.activityStatus)) return false
+    const joinDate = new Date(user.joinDate)
+    if (dateRange.start && joinDate < new Date(dateRange.start)) return false
+    if (dateRange.end && joinDate > new Date(dateRange.end)) return false
+    return true
+}
+
+function buildDirectoryUser(profile: ProfileListRow, userSubscriptions: SubscriptionData[]): User {
+    // Active subscription, else the most recent one
+    const subscription = userSubscriptions.find(s => s.status === 'active') || userSubscriptions[0] || null
+    const status: User['status'] = subscription?.status === 'active' ? 'active'
+        : subscription?.status === 'canceled' || subscription?.status === 'suspended' ? 'suspended'
+        : 'inactive'
+    const [firstName = '', ...rest] = (profile.full_name || '').split(' ')
+    // No progress data yet (user_progress relationship is unclear), so progress metrics are zero
+    return {
+        id: profile.id,
+        email: profile.email,
+        firstName,
+        lastName: rest.join(' '),
+        avatarUrl: undefined, // avatar_url not in current schema
+        subscriptionTier: effectiveTier(profile.manual_tier, userSubscriptions),
+        adminRole: profile.admin_role,
+        status,
+        activityStatus: 'recent', // last_active_at may not exist, default for now
+        joinDate: profile.created_at,
+        lastActive: profile.last_active || profile.created_at,
+        totalVideosWatched: 0,
+        completionRate: 0,
+        subscriptionExpiresAt: subscription?.current_period_end,
+        location: undefined, // Column may not exist
+        department: undefined, // Column may not exist
+        phoneNumber: undefined, // Column may not exist
+        isEmailVerified: true, // Default to true for now
+        totalProgress: 0,
+        badgeNumber: undefined, // Would be populated from profile.badge_number if field exists
+        engagementLevel: 'low',
+        loginHistory: [], // Would be populated from activity logs
+        subscriptionHistory: [], // Would be populated from subscription events
+        totalWatchTime: 0, // Would be calculated from actual watch time data
+        streakDays: 0, // Would be calculated from activity data
+        lastLogin: profile.last_active || profile.created_at
+    } as User
+}
+
 function UsersPage() {
     const navigate = useNavigate()
     const { user, profile: rawProfile, hasPermission, isLoading: authLoading } = useAuth()
@@ -346,79 +402,7 @@ function UsersPage() {
                 subscriptionMap.get(sub.user_id)?.push(sub)
             })
 
-            return profiles.map(profile => {
-                const userSubscriptions = subscriptionMap.get(profile.id) || []
-
-                // Get the active subscription or the most recent one
-                const subscription = userSubscriptions.find((s: SubscriptionData) => s.status === 'active') || userSubscriptions[0] || null
-
-                const subscriptionTier = effectiveTier(profile.manual_tier, userSubscriptions)
-
-                // No progress data for now since user_progress table relationship is unclear
-                const progress: ProgressData[] = []
-
-                const totalProgress = progress.length > 0 ?
-                    progress.reduce((sum, p) => sum + (p.progress_percentage || 0), 0) / progress.length : 0
-
-                const completedCount = progress.filter(p => p.completed).length
-                const completionRate = progress.length > 0 ?
-                    (completedCount / progress.length) * 100 : 0
-
-                // Determine activity status (placeholder since last_active_at may not exist)
-                const activityStatus: User['activityStatus'] = 'recent' // Default to recent for now
-
-                // Determine user status based on subscription and account state
-                let userStatus: User['status'] = 'inactive'
-                if (subscription?.status === 'active') {
-                    userStatus = 'active'
-                } else if (subscription?.status === 'canceled' || subscription?.status === 'suspended') {
-                    userStatus = 'suspended'
-                } else {
-                    userStatus = 'inactive'
-                }
-
-                // Parse full name
-                const nameParts = (profile.full_name || '').split(' ')
-                const firstName = nameParts[0] || ''
-                const lastName = nameParts.slice(1).join(' ') || ''
-
-                // Calculate engagement level
-                let engagementLevel: User['engagementLevel'] = 'low'
-                if (progress.length > 0) {
-                    if (completionRate > 70) engagementLevel = 'high'
-                    else if (completionRate > 30) engagementLevel = 'medium'
-                    else engagementLevel = 'low'
-                }
-
-                return {
-                    id: profile.id,
-                    email: profile.email,
-                    firstName,
-                    lastName,
-                    avatarUrl: undefined, // avatar_url not in current schema
-                    subscriptionTier,
-                    adminRole: profile.admin_role,
-                    status: userStatus,
-                    activityStatus,
-                    joinDate: profile.created_at,
-                    lastActive: profile.last_active || profile.created_at,
-                    totalVideosWatched: progress.length,
-                    completionRate,
-                    subscriptionExpiresAt: subscription?.current_period_end,
-                    location: undefined, // Column may not exist
-                    department: undefined, // Column may not exist
-                    phoneNumber: undefined, // Column may not exist
-                    isEmailVerified: true, // Default to true for now
-                    totalProgress,
-                    badgeNumber: undefined, // Would be populated from profile.badge_number if field exists
-                    engagementLevel,
-                    loginHistory: [], // Would be populated from activity logs
-                    subscriptionHistory: [], // Would be populated from subscription events
-                    totalWatchTime: 0, // Would be calculated from actual watch time data
-                    streakDays: 0, // Would be calculated from activity data
-                    lastLogin: profile.last_active || profile.created_at
-                } as User
-            })
+            return profiles.map(profile => buildDirectoryUser(profile, subscriptionMap.get(profile.id) || []))
         },
         enabled: !!user && !!profile?.admin_role && canViewUsers
     })
@@ -431,71 +415,8 @@ function UsersPage() {
 
     // Filter users based on current filters
     const filteredUsers = useMemo(() => {
-        const filtered = usersData.filter((user: User) => {
-            // Search filter
-            const trimmedSearch = filters.search.trim()
-            if (trimmedSearch) {
-                const searchLower = trimmedSearch.toLowerCase()
-                const fullName = `${user.firstName} ${user.lastName}`.trim().toLowerCase()
-                const matchesSearch =
-                    user.email.toLowerCase().includes(searchLower) ||
-                    fullName.includes(searchLower) ||
-                    user.firstName.toLowerCase().includes(searchLower) ||
-                    user.lastName.toLowerCase().includes(searchLower) ||
-                    (user.department && user.department.toLowerCase().includes(searchLower)) ||
-                    (user.location && user.location.toLowerCase().includes(searchLower))
-
-                if (!matchesSearch) return false
-            }
-
-            // Status filter
-            if (filters.status.length > 0 && !filters.status.includes(user.status)) {
-                return false
-            }
-
-            // Tier filter
-            if (filters.tier.length > 0) {
-                const userTier = user.subscriptionTier || 'none'
-                const normalizedTiers = filters.tier.map(t => LEGACY_TIER_FILTER_MAP[t] || t)
-                if (!normalizedTiers.includes(userTier)) return false
-            }
-
-            // Admin role filter
-            if (filters.adminRole.length > 0) {
-                const userRole = user.adminRole || 'none'
-                if (!filters.adminRole.includes(userRole)) return false
-            }
-
-            // Activity status filter
-            if (filters.activityStatus.length > 0 && !filters.activityStatus.includes(user.activityStatus)) {
-                return false
-            }
-
-            // Date range filter
-            if (filters.dateRange.start || filters.dateRange.end) {
-                const joinDate = new Date(user.joinDate)
-                if (filters.dateRange.start && joinDate < new Date(filters.dateRange.start)) {
-                    return false
-                }
-                if (filters.dateRange.end && joinDate > new Date(filters.dateRange.end)) {
-                    return false
-                }
-            }
-
-            return true
-        })
-
-
-        return filtered
+        return usersData.filter(user => matchesUserFilters(user, filters))
     }, [usersData, filters])
-
-    // True when this page's own search or filters narrow the directory
-    const pageFiltersActive = filters.search.trim() !== ''
-        || filters.status.length > 0
-        || filters.tier.length > 0
-        || filters.adminRole.length > 0
-        || filters.activityStatus.length > 0
-        || Boolean(filters.dateRange.start || filters.dateRange.end)
 
     // Bulk actions configuration
     const bulkActions: BulkAction[] = [
@@ -929,7 +850,6 @@ function UsersPage() {
                     key={filterResetKey}
                     users={filteredUsers}
                     totalUsers={usersData.length}
-                    pageFiltersActive={pageFiltersActive}
                     onResetPageFilters={clearFilters}
                     loading={usersQuery.isLoading}
                     onViewProfile={handleViewProfile}
