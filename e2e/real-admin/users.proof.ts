@@ -21,7 +21,8 @@ test('real admin Users directory, empty search, and reset', async ({ page }, inf
   const response = await profiles
   expect(response.ok()).toBeTruthy()
   expect(await response.json()).toHaveLength(2)
-  const member = page.getByText('Sample Member', { exact: true }).first()
+  const member = page.getByRole('heading', { name: 'Sample Member', exact: true })
+  const admin = page.getByRole('heading', { name: 'Local Admin', exact: true })
   await expect(member).toBeVisible()
   const shot = (state: string) => page.screenshot({
     path: `/proof/${side}/${info.project.name}-${state}.png`,
@@ -31,6 +32,7 @@ test('real admin Users directory, empty search, and reset', async ({ page }, inf
   const search = page.getByPlaceholder('Search users...', { exact: true })
   await search.fill('unmatched')
   await expect(member).toHaveCount(0)
+  await expect(admin).toHaveCount(0)
   // Record the exact copy shown for the unmatched search on this side, before any assertion can fail.
   const messages = {
     side,
@@ -39,14 +41,30 @@ test('real admin Users directory, empty search, and reset', async ({ page }, inf
     paragraphs: await page.locator('p').allInnerTexts(),
   }
   writeFileSync(`/proof/${side}/${info.project.name}-messages.json`, JSON.stringify(messages, null, 2))
+  const reset = page.getByRole('button', { name: 'Clear search and filters' })
+  if (side === 'candidate' && info.project.name === '320') {
+    await expect(reset).toBeInViewport({ ratio: 1 })
+    const label = reset.getByText('Clear search and filters', { exact: true })
+    await expect(label).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => label.evaluate(element => ({
+      fitsHorizontally: element.scrollWidth <= element.clientWidth,
+      fitsVertically: element.scrollHeight <= element.clientHeight,
+    }))).toEqual({ fitsHorizontally: true, fitsVertically: true })
+    await page.screenshot({
+      path: '/proof/candidate/320-empty-search-viewport.png',
+      animations: 'disabled',
+      caret: 'hide',
+    })
+  }
   await shot('empty-search')
   if (side === 'candidate') {
     await expect(page.getByRole('heading', { name: 'No matching users' })).toBeVisible()
     await expect(page.getByText(/once they register/)).toHaveCount(0)
     await expect(page.getByText('filtered from 2 total')).toBeVisible()
-    await page.getByRole('button', { name: 'Clear search and filters' }).click()
+    await reset.click()
     await expect(search).toHaveValue('')
     await expect(member).toBeVisible()
+    await expect(admin).toBeVisible()
     await expect(page.getByText(/Showing 2 of 2 users/)).toBeVisible()
     await expect(page.getByText(/filtered from/)).toHaveCount(0)
     await shot('reset')
