@@ -418,7 +418,7 @@ function VideoEditPage() {
                     <div className="lg:col-span-2 space-y-6">
                         <Card>
                             <CardHeader>
-                                <CardTitle className="flex items-center">
+                                <CardTitle level="h2" className="text-lg leading-none flex items-center">
                                     <PencilIcon className="h-5 w-5 mr-2" />
                                     Video Details
                                 </CardTitle>
@@ -592,7 +592,7 @@ function VideoEditPage() {
                         {video.processing_status === 'ready' && videoPreviewUrl && (
                             <Card>
                                 <CardHeader>
-                                    <CardTitle className="flex items-center">
+                                    <CardTitle level="h2" className="text-lg leading-none flex items-center">
                                         <PlayIcon className="h-5 w-5 mr-2" />
                                         Video Preview
                                     </CardTitle>
@@ -615,7 +615,7 @@ function VideoEditPage() {
                         {/* Thumbnail Management */}
                         <Card>
                             <CardHeader>
-                                <CardTitle className="flex items-center">
+                                <CardTitle level="h2" className="text-lg leading-none flex items-center">
                                     <PhotoIcon className="h-5 w-5 mr-2" />
                                     Thumbnail
                                 </CardTitle>
@@ -646,7 +646,7 @@ function VideoEditPage() {
                         {/* Video Info */}
                         <Card>
                             <CardHeader>
-                                <CardTitle>Video Information</CardTitle>
+                                <CardTitle level="h2" className="text-lg leading-none">Video Information</CardTitle>
                             </CardHeader>
                             <CardContent className="space-y-3">
                                 <div className="flex justify-between">

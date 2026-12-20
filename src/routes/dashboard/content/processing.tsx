@@ -639,7 +639,7 @@ function ProcessingPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
                     <CardHeader>
-                        <CardTitle>System Performance</CardTitle>
+                        <CardTitle level="h2" className="text-lg leading-none">System Performance</CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className="space-y-4">
@@ -668,7 +668,7 @@ function ProcessingPage() {
 
                 <Card>
                     <CardHeader>
-                        <CardTitle>Queue Status</CardTitle>
+                        <CardTitle level="h2" className="text-lg leading-none">Queue Status</CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className="space-y-3">
@@ -692,7 +692,7 @@ function ProcessingPage() {
             {/* Processing Jobs Table */}
             <Card>
                 <CardHeader>
-                    <CardTitle className="flex items-center justify-between">
+                    <CardTitle level="h2" className="text-lg leading-none flex items-center justify-between">
                         Processing Jobs
                         {processingJobs.length > 0 && (
                             <Badge variant="secondary">{processingJobs.length} jobs</Badge>
