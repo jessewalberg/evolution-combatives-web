@@ -203,7 +203,7 @@ adds a build-time dependency this change does not need.
 
 ## Proof
 
-No unit tests (Jesse, 2026-10-09). `bun scripts/check-sentry.mjs` (`bun run check:sentry`, with `TMPDIR` on a disk
+`bun scripts/check-sentry.mjs` (`bun run check:sentry`, with `TMPDIR` on a disk
 path) copies the working tree (`SENTRY_CHECK_ROOT=<dir>` copies another checkout, to measure a base), builds it with
 Supabase at `supabase.invalid`, runs the built Worker in local workerd on a free port outside 47000–47999 with a
 loopback DSN, answers the Worker's calls to that DSN's host with a stand-in Sentry ingest on `127.0.0.1` that records
