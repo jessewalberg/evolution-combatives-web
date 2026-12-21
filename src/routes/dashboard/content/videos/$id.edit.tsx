@@ -356,11 +356,11 @@ function VideoEditPage() {
                 {/* Header */}
                 <div className="flex flex-wrap items-center justify-between gap-y-3">
                     <div className="flex flex-wrap items-center gap-4 min-w-0">
-                        <Button variant="ghost" onClick={handleBackClick}>
+                        <Button variant="ghost" className="h-auto min-h-10 max-w-full [&>span]:whitespace-normal" onClick={handleBackClick}>
                             <ArrowLeftIcon className="h-4 w-4 mr-2" />
                             Back to Videos
                         </Button>
-                        <div className="min-w-0">
+                        <div className="min-w-0 grow basis-[min-content]">
                             <h1 className="text-3xl font-bold break-words text-foreground dark:text-neutral-0">Edit Video</h1>
                             <p className="text-slate-600 dark:text-neutral-400">Modify video details and settings</p>
                         </div>

@@ -424,7 +424,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                         <ArrowLeftIcon className="h-4 w-4" />
                         Back to Q&A
                     </Button>
-                    <div className="min-w-0">
+                    <div className="min-w-0 grow basis-[min-content]">
                         <h1 className="text-3xl font-bold break-words text-white">Question Details</h1>
                         <p className="text-neutral-400 mt-1">
                             Review and respond to user question
