@@ -414,7 +414,7 @@ function QuestionEditor({ questionId }: { questionId: string }) {
         <main id="main-content" className="space-y-6">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-y-3">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4 min-w-0">
                     <Button
                         variant="ghost"
                         size="sm"
@@ -424,14 +424,14 @@ function QuestionEditor({ questionId }: { questionId: string }) {
                         <ArrowLeftIcon className="h-4 w-4" />
                         Back to Q&A
                     </Button>
-                    <div>
-                        <h1 className="text-3xl font-bold text-white">Question Details</h1>
+                    <div className="min-w-0 grow basis-[min-content]">
+                        <h1 className="text-3xl font-bold break-words text-white">Question Details</h1>
                         <p className="text-neutral-400 mt-1">
                             Review and respond to user question
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     <Badge variant={getPriorityColor(question.priority)}>
                         {question.priority} priority
                     </Badge>
