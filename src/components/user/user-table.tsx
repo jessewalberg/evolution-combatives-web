@@ -939,13 +939,13 @@ const UserTable = React.forwardRef<HTMLDivElement, UserTableProps>(
 
                     {/* Empty State for Filtered Results */}
                     {filteredAndSortedUsers.length === 0 && hasActiveFilters && (
-                        <div className="p-8 text-center">
+                        <div className="px-3 py-4 text-center sm:p-8">
                             <MagnifyingGlassIcon className="h-12 w-12 text-neutral-500 mx-auto mb-4" />
                             <h3 className="text-lg font-semibold text-neutral-0 mb-2">No matching users</h3>
                             <p className="text-neutral-400 mb-4">
                                 No users match your current search and filter criteria.
                             </p>
-                            <Button variant="outline" onClick={clearFilters}>
+                            <Button variant="outline" className="h-auto min-h-11 max-w-full py-2 [&>span]:whitespace-normal" onClick={clearFilters}>
                                 Clear search and filters
                             </Button>
                         </div>
