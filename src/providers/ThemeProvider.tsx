@@ -112,7 +112,7 @@ export function useTheme() {
 }
 
 // Safe theme toggle component that handles context gracefully
-export function ThemeToggle() {
+export function ThemeToggle({ className = '' }: { className?: string }) {
     const [mounted, setMounted] = useState(false)
     const context = useContext(ThemeContext)
 
@@ -156,7 +156,7 @@ export function ThemeToggle() {
         <button
             onClick={toggleTheme}
             className={`
-                relative inline-flex h-10 w-10 items-center justify-center rounded-md
+                relative inline-flex h-10 w-10 items-center justify-center rounded-md ${className}
                 border border-border bg-background text-foreground 
                 hover:bg-accent hover:text-accent-foreground
                 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2

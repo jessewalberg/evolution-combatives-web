@@ -1,3 +1,6 @@
+import type { APIRequestContext } from '@playwright/test'
+import { fetchCsrfHeaders } from '../helpers/csrf'
+import { checkAdminHeader, checkAdminTargets, checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { appAccessHeaders } from '../helpers/access'
 import { randomUUID } from 'crypto'
@@ -44,6 +47,12 @@ test.describe('Content - disciplines CRUD', () => {
 
     await page.goto('/dashboard/content/disciplines')
     await expect(page.getByText(name).first()).toBeVisible({ timeout: 20_000 })
+    const row = page.locator('tr', { hasText: name })
+    await checkAdminHeader(page)
+    await checkAdminTargets(page, [
+      row.getByRole('button', { name: 'Edit discipline' }),
+      row.getByRole('button', { name: 'Delete discipline' }),
+    ])
   })
 })
 
@@ -76,6 +85,7 @@ test.describe('Content - categories merge / reorder', () => {
   })
 
   test('create categories, reorder, merge source into target, verify via GET', async ({
+    page,
     request,
   }) => {
     const api = await contentApi(request)
@@ -97,6 +107,15 @@ test.describe('Content - categories merge / reorder', () => {
       discipline_id: discipline.id,
     })
     created.categoryIds.push(target.id, source.id)
+
+    await page.goto('/dashboard/content/categories')
+    await page.getByLabel('Filter by discipline').selectOption(discipline.id)
+    const row = page.locator('tr', { hasText: target.name })
+    await checkAdminTargets(page, [
+      row.getByRole('button', { name: 'Reorder ' + target.name }),
+      row.getByRole('button', { name: 'Edit category' }),
+      row.getByRole('button', { name: 'Delete category' }),
+    ])
 
     const reorder = await api.reorderCategories([
       { id: source.id, sort_order: 1 },
@@ -123,6 +142,65 @@ test.describe('Content - categories merge / reorder', () => {
     expect(cats.some((c) => c.id === source.id)).toBeFalsy()
   })
 })
+
+async function createProcessingVideo(
+  api: Awaited<ReturnType<typeof contentApi>>,
+  created: { disciplineId: string; categoryId: string; videoIds: string[] }
+) {
+  const discipline = await api.createDiscipline({
+    name: uniqueTitle('VidDisc'),
+    slug: uniqueSlug('vid-disc'),
+  })
+  created.disciplineId = discipline.id
+
+  const category = await api.createCategory({
+    name: uniqueTitle('VidCat'),
+    slug: uniqueSlug('vid-cat'),
+    discipline_id: discipline.id,
+  })
+  created.categoryId = category.id
+
+  const videoId = randomUUID()
+  const title = uniqueTitle('Video')
+  const video = await api.createVideo({
+    id: videoId,
+    title,
+    slug: uniqueSlug('video'),
+    categoryId: category.id,
+    status: 'processing',
+    isPublished: false,
+    description: 'E2E video fixture',
+  })
+  created.videoIds.push(video.id)
+  return { video, title }
+}
+
+async function checkVideoTierUpdates(request: APIRequestContext, videoId: string, title: string) {
+  const path = '/api/admin/content'
+  const headers = { ...appAccessHeaders(path), ...await fetchCsrfHeaders(request) }
+  const update = (updates: Record<string, unknown>) =>
+    request.post(path, { headers, data: { action: 'updateVideo', videoId, updates }, maxRedirects: 0 })
+
+  for (const tier of ['tier1', 'none', 'tier2', 'tier3']) {
+    const response = await update({ tier_required: tier })
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toMatchObject({ success: true, data: { id: videoId, title, tier_required: tier } })
+  }
+
+  for (const tier of ['tier4', 'basic', ' tier1', '', null, false, 1, ['tier1'], {}]) {
+    const response = await update({ tier_required: tier, title: 'Rejected edit' })
+    expect(response.status()).toBe(400)
+    expect(await response.json()).toMatchObject({ success: false, error: 'Invalid subscription tier' })
+  }
+
+  const description = 'Updated without changing access'
+  const response = await update({ description })
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toMatchObject({
+    success: true,
+    data: { id: videoId, title, description, tier_required: 'tier3' },
+  })
+}
 
 test.describe('Content - videos processing / publish / bulk / CSV', () => {
   const created = {
@@ -160,37 +238,18 @@ test.describe('Content - videos processing / publish / bulk / CSV', () => {
     created.disciplineId = ''
   })
 
+  test('admin updateVideo validates tiers and preserves omitted fields', async ({ request }) => {
+    const { video, title } = await createProcessingVideo(await contentApi(request), created)
+    await checkVideoTierUpdates(request, video.id, title)
+  })
+
   test('create processing video, publish, Archive bulk action, CSV export, bulk delete', async ({
     page,
     request,
   }) => {
     const api = await contentApi(request)
 
-    const discipline = await api.createDiscipline({
-      name: uniqueTitle('VidDisc'),
-      slug: uniqueSlug('vid-disc'),
-    })
-    created.disciplineId = discipline.id
-
-    const category = await api.createCategory({
-      name: uniqueTitle('VidCat'),
-      slug: uniqueSlug('vid-cat'),
-      discipline_id: discipline.id,
-    })
-    created.categoryId = category.id
-
-    const videoId = randomUUID()
-    const title = uniqueTitle('Video')
-    const video = await api.createVideo({
-      id: videoId,
-      title,
-      slug: uniqueSlug('video'),
-      categoryId: category.id,
-      status: 'processing',
-      isPublished: false,
-      description: 'E2E video fixture',
-    })
-    created.videoIds.push(video.id)
+    const { video, title } = await createProcessingVideo(api, created)
     expect(video.processing_status).toBe('processing')
 
     const publish = await api.bulkUpdateVideoStatus([video.id], {
@@ -206,8 +265,8 @@ test.describe('Content - videos processing / publish / bulk / CSV', () => {
     await page.goto('/dashboard/content/videos')
     await page.getByPlaceholder(/search videos/i).fill(title)
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 })
-
     const videoRow = page.locator('tr', { hasText: title })
+    await checkTableSelection(page, videoRow)
     await videoRow.locator('input[type="checkbox"]').check()
     await page.getByRole('button', { name: /^archive$/i }).click()
 

@@ -56,74 +56,9 @@ import {
     ExclamationTriangleIcon,
     ServerIcon
 } from '@heroicons/react/24/outline'
-
-// TypeScript interfaces
-interface AnalyticsData {
-    // Executive Summary
-    totalRevenue: number
-    revenueGrowth: number
-    totalUsers: number
-    userGrowth: number
-    activeUsers: number
-    engagementRate: number
-    totalVideos: number
-    avgWatchTime: number
-    activeSubscriptions: number
-    watchedSessions: number
-    completedSessions: number
-
-    // Time series data
-    revenueOverTime: Array<{
-        date: string
-        revenue: number
-        subscriptions: number
-    }>
-
-    userGrowthOverTime: Array<{
-        date: string
-        newUsers: number
-        totalUsers: number
-        churn: number
-    }>
-
-    videoEngagement: Array<{
-        title: string
-        views: number
-        avgWatchTime: number
-        completionRate: number
-    }>
-
-    geographicData: Array<{
-        region: string
-        users: number
-        revenue: number
-    }>
-
-    subscriptionBreakdown: Array<{
-        tier: string
-        count: number
-        revenue: number
-        color: string
-    }>
-
-    // Real-time metrics
-    currentActiveUsers: number
-    liveStreamingSessions: number
-    recentSubscriptionChanges: Array<{
-        type: 'upgrade' | 'downgrade' | 'new' | 'cancelled'
-        count: number
-        timestamp: string
-    }>
-
-    systemHealth: {
-        cpuUsage: number
-        memoryUsage: number
-        diskUsage: number
-        responseTime: number
-        uptime: number
-        errors: number
-    } | null
-}
+import type { AnalyticsData, TimeRange } from '@/src/components/analytics/types'
+import { timeRanges } from '@/src/components/analytics/time-ranges'
+import { buildExportPayload, triggerFileDownload } from '@/src/components/analytics/analytics-export'
 
 const formatTierPrice = (cents: number) => `$${(cents / 100).toFixed(2)}/mo`
 const TIER_BREAKDOWN_DEFS = [
@@ -141,39 +76,18 @@ async function fetchAllSubscriptions(supabase: ReturnType<typeof createClientCom
     }
 }
 const percentGrowth = (curr: number, prev: number) => prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : 0
-const csvCell = (val: string | number) => {
-    const raw = String(val), safe = (/^[=+@\t\r]/.test(raw) || (raw.startsWith('-') && Number.isNaN(Number(raw)))) ? `'${raw}` : raw
-    return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
-}
-const buildAnalyticsCsv = (d: AnalyticsData, r: TimeRange, ts: string) => [
-    ['Section', 'Metric', 'Value', 'Notes'],
-    ['Metadata', 'Time Range', r.label, `${r.value} | ${ts} | Estimated monthly plan value (not Stripe receipts)`],
-    ['Summary', 'Est. Monthly Plan Value (USD)', d.totalRevenue.toFixed(2), `${d.revenueGrowth}% vs prior | ${d.activeSubscriptions} active subs`],
-    ['Summary', 'Users (Total / 7d / 24h)', `${d.totalUsers} / ${d.activeUsers} / ${d.currentActiveUsers}`, `${d.userGrowth}% vs prior | Completion ${d.engagementRate}% (${d.completedSessions}/${d.watchedSessions})`],
-    [], ['Subscription Tier', 'Active Subscribers', 'Est. Monthly Value (USD)'], ...d.subscriptionBreakdown.map((t) => [t.tier, t.count, t.revenue.toFixed(2)]),
-    [], ['Date', 'Est. Monthly Value (USD)', 'Active Subscriptions', 'New Users', 'Total Users', 'Cancellations'], ...d.revenueOverTime.map((p, i) => [p.date, p.revenue.toFixed(2), p.subscriptions, d.userGrowthOverTime[i]?.newUsers ?? 0, d.userGrowthOverTime[i]?.totalUsers ?? 0, d.userGrowthOverTime[i]?.churn ?? 0]),
-    [], ['Video Title', 'Views', 'Avg Watch Time (s)', 'Completion Rate (%)'], ...d.videoEngagement.map((v) => [v.title, v.views, v.avgWatchTime, v.completionRate]),
-].map((row) => row.map(csvCell).join(',')).join('\n') + '\n'
-function triggerFileDownload(filename: string, content: string, mimeType: string): void {
-    if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL.createObjectURL !== 'function') throw new Error('Browser download APIs unavailable')
-    const url = URL.createObjectURL(new Blob([content], { type: mimeType })), a = document.createElement('a')
-    a.href = url; a.download = filename; a.style.display = 'none'; document.body.appendChild(a)
-    try { a.click() } finally { a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
-}
 
-interface TimeRange {
-    label: string
-    value: string
-    days: number
+const tooltipTextStyle = { color: '#F9FAFB' }
+const tooltipStyles = {
+    contentStyle: {
+        backgroundColor: '#1F2937',
+        border: '1px solid #374151',
+        borderRadius: '8px',
+        ...tooltipTextStyle,
+    },
+    itemStyle: tooltipTextStyle,
+    labelStyle: tooltipTextStyle,
 }
-
-const timeRanges: TimeRange[] = [
-    { label: 'Last 7 days', value: '7d', days: 7 },
-    { label: 'Last 30 days', value: '30d', days: 30 },
-    { label: 'Last 90 days', value: '90d', days: 90 },
-    { label: 'Last 6 months', value: '6m', days: 180 },
-    { label: 'Last year', value: '1y', days: 365 }
-]
 
 function AnalyticsPage() {
     const { resolvedTheme } = useTheme()
@@ -322,12 +236,8 @@ function AnalyticsPage() {
 
         setIsExporting(true)
         try {
-            const generatedAt = new Date().toISOString()
-            const filename = `analytics-report-${timeRange.value}-${generatedAt.slice(0, 10)}.${format}`
-            const content = format === 'csv'
-                ? buildAnalyticsCsv(analyticsQuery.data, timeRange, generatedAt)
-                : JSON.stringify({ generatedAt, timeRange, revenueBasis: 'estimated_monthly_plan_value', ...analyticsQuery.data }, null, 2)
-            triggerFileDownload(filename, content, format === 'csv' ? 'text/csv;charset=utf-8;' : 'application/json;charset=utf-8;')
+            const { filename, content, mimeType } = buildExportPayload(analyticsQuery.data, timeRange, format, new Date().toISOString())
+            triggerFileDownload(filename, content, mimeType)
             toast.success(`Analytics report downloaded as ${format.toUpperCase()}`)
         } catch {
             toast.error('Export failed. Please try again.')
@@ -589,12 +499,7 @@ function AnalyticsPage() {
                                 />
                                 <YAxis stroke={axisStroke} fontSize={12} />
                                 <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
+                                    {...tooltipStyles}
                                     formatter={((value: number, name: string) => [
                                         name === 'revenue' ? `$${value.toFixed(2)}` : value,
                                         name === 'revenue' ? 'Est. Monthly Plan Value' : 'Subscriptions'
@@ -634,12 +539,7 @@ function AnalyticsPage() {
                                 />
                                 <YAxis stroke={axisStroke} fontSize={12} />
                                 <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
+                                    {...tooltipStyles}
                                     labelFormatter={((label: string) => new Date(label).toLocaleDateString()) as never}
                                 />
                                 <Legend />
@@ -682,14 +582,7 @@ function AnalyticsPage() {
                                     fontSize={12}
                                     width={120}
                                 />
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
-                                />
+                                <Tooltip {...tooltipStyles} />
                                 <Bar dataKey="views" fill={chartColors.info} />
                             </BarChart>
                         </ResponsiveContainer>
@@ -721,14 +614,7 @@ function AnalyticsPage() {
                                         <Cell key={`cell-${index}`} fill={Object.values(chartColors)[index % Object.values(chartColors).length]} />
                                     ))}
                                 </Pie>
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: '#1F2937',
-                                        border: '1px solid #374151',
-                                        borderRadius: '8px',
-                                        color: '#F9FAFB'
-                                    }}
-                                />
+                                <Tooltip {...tooltipStyles} />
                             </PieChart>
                         </ResponsiveContainer>
                         ) : (

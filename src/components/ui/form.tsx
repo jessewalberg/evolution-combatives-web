@@ -22,29 +22,6 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '../../lib/utils'
 
 /**
- * Form container variants using class-variance-authority
- * Matches Evolution Combatives tactical design system
- */
-const formVariants = cva('space-y-6', {
-    variants: {
-        layout: {
-            vertical: 'space-y-6',
-            horizontal: 'space-y-4',
-            inline: 'flex flex-wrap gap-4',
-        },
-        size: {
-            sm: 'space-y-4',
-            default: 'space-y-6',
-            lg: 'space-y-8',
-        }
-    },
-    defaultVariants: {
-        layout: 'vertical',
-        size: 'default',
-    },
-})
-
-/**
  * Form item variants for different layouts
  */
 const formItemVariants = cva('space-y-2', {
@@ -107,39 +84,7 @@ const formControlVariants = cva('relative', {
     },
 })
 
-/**
- * Main Form provider component
- * This component wraps react-hook-form's FormProvider
- */
-export interface FormProps
-    extends React.FormHTMLAttributes<HTMLFormElement>,
-    VariantProps<typeof formVariants> {
-    children: React.ReactNode
-    loading?: boolean
-}
-
-const Form = React.forwardRef<HTMLFormElement, FormProps>(
-    ({ className, layout, size, loading, children, ...props }, ref) => {
-        return (
-            <FormProvider {...(props as Parameters<typeof FormProvider>[0])}>
-                <form
-                    ref={ref}
-                    className={cn(
-                        formVariants({ layout, size }),
-                        loading && 'pointer-events-none opacity-75',
-                        className
-                    )}
-                    {...props}
-                    aria-busy={loading || undefined}
-                >
-                    {children}
-                </form>
-            </FormProvider>
-        )
-    }
-)
-
-Form.displayName = 'Form'
+const Form = FormProvider
 
 /**
  * Form field context and types

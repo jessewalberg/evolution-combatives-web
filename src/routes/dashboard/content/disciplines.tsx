@@ -510,7 +510,7 @@ function DisciplinesPage() {
                                                         variant="outline"
                                                         size="sm"
                                                         onClick={() => handleEdit(discipline)}
-                                                        className="h-8 w-8 p-0 border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                                                        className="h-8 w-8 max-md:min-h-11 max-md:min-w-11 p-0 border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                                                     >
                                                         <PencilIcon className="h-4 w-4 text-gray-600 dark:text-gray-400" />
                                                         <span className="sr-only">Edit discipline</span>
@@ -519,7 +519,7 @@ function DisciplinesPage() {
                                                         variant="outline"
                                                         size="sm"
                                                         onClick={() => handleDelete(discipline)}
-                                                        className="h-8 w-8 p-0 border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-400 dark:border-red-600 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300"
+                                                        className="h-8 w-8 max-md:min-h-11 max-md:min-w-11 p-0 border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-400 dark:border-red-600 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300"
                                                     >
                                                         <TrashIcon className="h-4 w-4 text-red-600 dark:text-red-400" />
                                                         <span className="sr-only">Delete discipline</span>

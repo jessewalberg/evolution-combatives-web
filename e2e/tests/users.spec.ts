@@ -1,7 +1,15 @@
+import type { Page } from '@playwright/test'
+import { checkTableSelection } from '../helpers/admin-targets'
 import { test, expect } from '../test'
 import { uniqueEmail, uniqueSuffix, uniqueTitle } from '../helpers/unique'
 import { createServiceRoleClient } from '../helpers/supabase-admin'
 import { deleteAuthUser } from '../helpers/api'
+
+async function openUsers(page: Page) {
+  await page.goto('/users')
+  await expect(page.getByText(/user management/i)).toBeVisible({ timeout: 20_000 })
+  return page.getByPlaceholder('Search users...', { exact: true })
+}
 
 test.describe('Users - list, filter, detail, edit', () => {
   let fixtureUserId: string | undefined
@@ -44,15 +52,13 @@ test.describe('Users - list, filter, detail, edit', () => {
   test('lists users, filters by search, opens detail, edits profile fields', async ({
     page,
   }) => {
-    await page.goto('/users')
-    await expect(page.getByText(/user management/i)).toBeVisible({ timeout: 20_000 })
-
-    const search = page.getByPlaceholder('Search users...', { exact: true })
+    const search = await openUsers(page)
     await search.fill(fixtureEmail!)
     await expect(page.getByText(fixtureName!).first()).toBeVisible({ timeout: 20_000 })
 
     // Open detail via the row's View profile action (icon button with title)
     const row = page.locator('tr', { hasText: fixtureEmail! })
+    await checkTableSelection(page, row)
     const viewProfile = row.getByRole('button', { name: /view profile/i })
     await expect(viewProfile).toBeVisible()
     await viewProfile.click()
@@ -79,5 +85,24 @@ test.describe('Users - list, filter, detail, edit', () => {
       .eq('id', fixtureUserId!)
       .single()
     expect(profile?.full_name).toBe(updatedName)
+  })
+
+  test('unmatched search keeps the directory total and restores rows on reset', async ({
+    page,
+  }) => {
+    const search = await openUsers(page)
+    await search.fill(fixtureEmail!)
+    await expect(page.getByText(fixtureName!).first()).toBeVisible({ timeout: 20_000 })
+
+    await search.fill(`unmatched-${uniqueSuffix()}`)
+    await expect(page.getByRole('heading', { name: 'No matching users' })).toBeVisible()
+    await expect(page.getByText(/once they register/)).toHaveCount(0)
+    await expect(page.getByText(/filtered from [1-9]\d* total/)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Clear search and filters' }).click()
+    await expect(search).toHaveValue('')
+    await expect(page.getByText(/filtered from/)).toHaveCount(0)
+    await search.fill(fixtureEmail!)
+    await expect(page.getByText(fixtureName!).first()).toBeVisible()
   })
 })

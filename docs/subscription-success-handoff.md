@@ -9,6 +9,9 @@ Forward only `tier1`, `tier2` or `tier3` and a trimmed, nonempty string session 
 Set each value separately with [URLSearchParams](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams) to preserve embedded delimiters.
 With neither value, open `evolutioncombatives://subscription/success` without a query.
 The browser cannot verify payment or grant access.
+Show the activation message and the tier only when both a valid tier and a session ID are present (a Checkout return).
+Otherwise, including a bare visit or a Billing Portal return that has no session ID, show "Subscription billing" and "Check your subscription status in the Evolution Combatives app.", with the same handoff and no tier (PROD-3592).
+Never list offline viewing on this page (PROD-3592); nothing in this repo supports the claim, so it stays off until Jesse confirms it.
 
 Keep the initial page and five-second delay. A manual tap replaces the pending automatic attempt.
 After two seconds in the foreground, offer a retry or direct launch (PROD-3243).

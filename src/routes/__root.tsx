@@ -45,7 +45,10 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
                 content: 'Admin dashboard for the Evolution Combatives tactical training platform.',
             },
         ],
-        links: [{ rel: 'stylesheet', href: appCss }],
+        links: [
+            { rel: 'stylesheet', href: appCss },
+            { rel: 'icon', href: '/favicon.ico' },
+        ],
     }),
     errorComponent: DefaultCatchBoundary,
     notFoundComponent: () => <NotFound />,

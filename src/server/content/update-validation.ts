@@ -16,7 +16,7 @@ export async function parseJsonObject(request: Request): Promise<Record<string, 
     }
 }
 
-function isValidTier(value: unknown): value is NonNullable<DisciplineUpdate['subscription_tier_required']> {
+export function isValidTier(value: unknown): value is NonNullable<DisciplineUpdate['subscription_tier_required']> {
     return typeof value === 'string' && VALID_TIERS.has(value as DisciplineUpdate['subscription_tier_required'])
 }
 
