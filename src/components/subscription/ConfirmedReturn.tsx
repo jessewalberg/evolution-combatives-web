@@ -38,7 +38,7 @@ export function ConfirmedReturn({ tier }: { tier: ConfirmedTier }) {
             {/* Subscription Details */}
             <div className="bg-muted text-foreground rounded-lg p-4 mb-6">
                 <Badge className="mb-2" variant="secondary">
-                    {displayInfo.name} Tier
+                    {displayInfo.name}
                 </Badge>
                 <p className="text-sm">
                     {displayInfo.description}
