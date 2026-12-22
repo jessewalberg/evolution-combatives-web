@@ -89,8 +89,8 @@ and `src/routes/api/webhooks/stripe.ts` as the reference.
 
 ## Verification
 
-Do not add, move, or keep unit tests. [J 2026-10-09] Delete a legacy
-`app/**/*.test.ts` or `.test.tsx` with the route instead of porting it.
+Delete a legacy mocked `app/**/*.test.ts` or `.test.tsx` with the route instead of
+porting it. New specs use real seams, never mocks (Jesse, 2026-12-15).
 
 Prove a port with the build, typecheck, lint, and end-to-end coverage:
 

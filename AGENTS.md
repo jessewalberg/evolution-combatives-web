@@ -3,7 +3,7 @@
 ## What this product is
 - **Product:** Evolution Combatives admin dashboard — tactical training video management, user administration, analytics, and Q&A moderation for a React Native mobile app. TanStack Start on Cloudflare Workers with Supabase auth/DB, Cloudflare Stream video, and Stripe subscriptions.
 - **Live URL:** https://evolutioncombatives.com   **Previews:** Workers Preview URLs on evolution-combatives-admin-preview.jesse-6b1.workers.dev
-- **Stage:** Client (paying)   **Current goal:** Cut over from Vercel to Cloudflare Workers
+- **Stage:** Client (paying)   **Current goal:** Fast, up to date, and its content organized and filled out (Jesse, 2026-11-28)
 - **Owner:** Jesse. Jesse is the only person who merges. Merging to `main` is the production deploy.
 
 ## Required skills (MANDATORY: load before writing or reviewing code)
@@ -18,8 +18,8 @@ Skills are installed at pinned versions (see `.cursor/skills/*-VERSION` files). 
 Cloudflare APIs change, so retrieve current docs (Cloudflare docs MCP or developers.cloudflare.com) instead of relying on memory.
 
 ## Hard rules (never break these)
-1. **Never merge, approve, or deploy.** Open a PR and stop. Never run `wrangler deploy`, `cf deploy`, `wrangler secret put`, or `wrangler versions deploy`. Workers Builds deploys on Jesse's merge.
-2. **Never push to `main`.** Work only on your own branch (`cursor/<short-topic>-<suffix>` or `agent/<short-topic>`). Workers Builds turns your pushed branch into a Preview automatically.
+1. **Never merge, approve, or deploy.** Open a PR and stop. Never run `wrangler deploy`, `cf deploy`, `wrangler secret put`, or `wrangler versions deploy`. `.github/workflows/deploy.yml` deploys production when Jesse's merge reaches `main`.
+2. **Never push to `main`.** Work only on the branch and worktree the T3 gate gave you; `python3 -m life_t3.gate publish` pushes it, never you. `.github/workflows/preview.yml` builds a Preview for every pull request.
 3. **No Cloudflare credentials.** You have none and must not ask for any. If a resource needs creating or changing (KV, R2, Queue, DNS), put the exact `cf ... --dry-run` or `wrangler ...` command in the PR under "Commands for Jesse".
 4. **Never touch production data.** Previews bind only to the staging Supabase project (`hknjeztslvbenmlaqfqa`) and Stripe test mode. Never point a Preview, test, or script at the production database (`bxpxpkiubjbcmgsnfpvp`), live Stripe keys, or production Stream videos.
 5. **Never touch secrets.** Never read, print, log, commit, or request a secret or `.env` value. List any new secret by name in the PR.
@@ -47,7 +47,8 @@ Cloudflare APIs change, so retrieve current docs (Cloudflare docs MCP or develop
 bun install --frozen-lockfile
 bun run dev                 # local dev
 bun run typecheck && bun run lint && bun run build   # all must pass
-bun run test:e2e            # Playwright. No unit tests [J 2026-10-09].
+bun run verify:gates        # guard scripts, their specs and lint; must pass
+bun run test:e2e            # Playwright, chromium and webkit
 ```
 
 ## Workers rules (from workers-best-practices; flag violations in review)
@@ -68,8 +69,8 @@ bun run test:e2e            # Playwright. No unit tests [J 2026-10-09].
 ## Pull request rules
 - One purpose per PR, **≤ 400 changed lines** (excluding lockfiles and generated files).
 - The description must include: **What / Why / How I verified it / Preview URL / Security notes / Commands for Jesse / Found, not fixed**.
-- Required checks green: `typecheck`, `lint`, `build`, Playwright E2E, and the Workers Builds Preview build.
-- No unit tests [J 2026-10-09]. Do not add them back. New dependencies need a one-line justification.
+- Required checks green: `typecheck`, `lint`, `build`, `verify:gates`, Playwright E2E, the Preview deploy and `final-boss-check`.
+- Tests run against real seams (local `workerd`, a disposable database), never module or repository mocks. This replaced the 2026-10-09 no-unit-tests rule (Jesse, 2026-12-15). New dependencies need a one-line justification.
 
 ## Measurement (same events in every product)
 `page_viewed` · `cta_clicked` (prop `cta`) · `signup` · `checkout_started` · `payment_succeeded` (server-side, from the Stripe webhook).
