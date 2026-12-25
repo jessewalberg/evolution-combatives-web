@@ -1,0 +1,112 @@
+{
+    "terms": {
+        "title": "Terms of Service",
+        "subtitle": "Evolution Combatives Professional Training Platform",
+        "sections": [
+            {
+                "title": "1. Acceptance of Terms",
+                "blocks": [
+                    {
+                        "p": "By accessing Evolution Combatives, you agree to these Terms of Service. This Service is designed for law enforcement, military personnel, federal agents, and martial arts practitioners."
+                    }
+                ]
+            },
+            {
+                "title": "2. User Eligibility",
+                "blocks": [
+                    {
+                        "p": "You must be at least 18 years old. By using this Service, you represent that you are a sworn law enforcement officer, military personnel, federal agent, licensed martial arts instructor, or authorized by your organization to access this training."
+                    }
+                ]
+            },
+            {
+                "title": "3. Subscription & Billing",
+                "blocks": [
+                    {
+                        "p": "We offer multiple subscription tiers. Subscriptions automatically renew unless cancelled. You may cancel at any time through your account settings."
+                    }
+                ]
+            },
+            {
+                "title": "4. Acceptable Use",
+                "blocks": [
+                    {
+                        "p": "You agree to use this Service only for legitimate training purposes. You may not share credentials, redistribute content, use techniques unlawfully, or attempt to compromise the platform."
+                    }
+                ]
+            },
+            {
+                "title": "5. Content Disclaimer",
+                "blocks": [
+                    {
+                        "p": "All training content is for educational purposes only. Evolution Combatives does not guarantee specific outcomes. Users assume all risks associated with training activities."
+                    }
+                ]
+            },
+            {
+                "title": "6. Limitation of Liability",
+                "blocks": [
+                    {
+                        "p": "Evolution Combatives shall not be liable for any direct, indirect, incidental, or consequential damages arising from your use of the Service."
+                    }
+                ]
+            }
+        ],
+        "updated": "Last updated: January 2024"
+    },
+    "privacy": {
+        "title": "Privacy Policy",
+        "subtitle": "Evolution Combatives Professional Training Platform",
+        "sections": [
+            {
+                "title": "1. Information We Collect",
+                "blocks": [
+                    {
+                        "p": "We collect personal information (name, email, department), training data (progress, completed courses), usage data (app interactions, device info), and payment information (processed securely via Stripe)."
+                    }
+                ]
+            },
+            {
+                "title": "2. How We Use Your Information",
+                "blocks": [
+                    {
+                        "p": "Your information is used to provide access to training content, track progress, personalize recommendations, communicate updates, and improve our platform."
+                    }
+                ]
+            },
+            {
+                "title": "3. Data Security",
+                "blocks": [
+                    {
+                        "p": "We implement enterprise-grade security: end-to-end encryption, multi-factor authentication, regular security audits, and compliance with federal data protection standards."
+                    }
+                ]
+            },
+            {
+                "title": "4. Information Sharing",
+                "blocks": [
+                    {
+                        "p": "We do not sell or share your personal information except with your consent, when required by law, or with service providers under strict confidentiality."
+                    }
+                ]
+            },
+            {
+                "title": "5. Your Rights",
+                "blocks": [
+                    {
+                        "p": "You have the right to access, correct, delete, or export your data. Contact us at privacy@evolutioncombatives.com to exercise these rights."
+                    }
+                ]
+            },
+            {
+                "title": "6. Contact",
+                "blocks": [
+                    {
+                        "p": "For privacy questions, contact: privacy@evolutioncombatives.com"
+                    }
+                ]
+            }
+        ],
+        "updated": "Last updated: January 2024"
+    }
+}

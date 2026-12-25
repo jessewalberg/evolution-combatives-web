@@ -7,7 +7,7 @@
  */
 
 import { useState } from 'react'
-import { FooterAnalyticsControl } from '@/src/components/FooterControl'
+import { AuthFooter } from '@/src/components/auth-footer'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
 import { useForm } from 'react-hook-form'
@@ -15,7 +15,6 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { forgotPasswordSchema, type ForgotPasswordFormData } from '@/src/lib/form-schemas/forgot-password'
 import { fetchWithCSRF } from '@/src/lib/csrf-client'
 import { Input } from '@/src/components/ui/input'
-import { CopyrightYear } from '@/src/components/ui/copyright-year'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 
@@ -238,12 +237,7 @@ function ForgotPasswordPage() {
                 </div>
 
                 {/* Footer */}
-                <div className="text-center mt-8">
-                    <p className="text-xs text-muted-foreground/60">
-                        © <CopyrightYear /> Evolution Combatives. All rights reserved.
-                    </p>
-                    <FooterAnalyticsControl />
-                </div>
+                <AuthFooter />
             </div>
         </main>
     )

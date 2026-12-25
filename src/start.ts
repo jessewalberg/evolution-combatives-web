@@ -27,6 +27,8 @@ const ROUTE_CONFIG = {
         '/sign-up',
         '/forgot-password',
         '/reset-password',
+        '/terms',
+        '/privacy',
         '/auth/confirm',
         '/subscription-success',
         '/subscription-cancel',

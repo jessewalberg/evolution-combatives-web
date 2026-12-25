@@ -20,6 +20,8 @@ export const ROUTES = {
     SIGNUP: '/sign-up',
     FORGOT_PASSWORD: '/forgot-password',
     RESET_PASSWORD: '/reset-password',
+    TERMS: '/terms',
+    PRIVACY: '/privacy',
     SUBSCRIPTION_SUCCESS: '/subscription-success',
     SUBSCRIPTION_CANCEL: '/subscription-cancel',
 
@@ -132,6 +134,8 @@ export const RouteHelpers = {
             ROUTES.SIGNUP,
             ROUTES.FORGOT_PASSWORD,
             ROUTES.RESET_PASSWORD,
+            ROUTES.TERMS,
+            ROUTES.PRIVACY,
             ROUTES.AUTH.CONFIRM,
             ROUTES.SUBSCRIPTION_SUCCESS,
             ROUTES.SUBSCRIPTION_CANCEL,

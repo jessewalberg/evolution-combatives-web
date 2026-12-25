@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect } from 'react'
-import { FooterAnalyticsControl } from '@/src/components/FooterControl'
+import { AuthFooter } from '@/src/components/auth-footer'
 import { trackSignUp } from '@/src/lib/analytics'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import Link from '@/src/components/compat/link'
@@ -17,7 +17,6 @@ import { signUpSchema, type SignUpFormData } from '@/src/lib/form-schemas/sign-u
 import { toast } from 'sonner'
 import { createClientComponentClient } from '@/src/lib/supabase-browser'
 import { Input } from '@/src/components/ui/input'
-import { CopyrightYear } from '@/src/components/ui/copyright-year'
 import { Button } from '@/src/components/ui/button'
 import { ThemeToggle } from '@/src/providers/ThemeProvider'
 import { getSafeRedirectUrl } from '@/src/lib/utils'
@@ -330,12 +329,7 @@ function SignUpPage() {
                 </div>
 
                 {/* Footer */}
-                <div className="text-center mt-8">
-                    <p className="text-xs text-muted-foreground/60">
-                        © <CopyrightYear /> Evolution Combatives. All rights reserved.
-                    </p>
-                    <FooterAnalyticsControl />
-                </div>
+                <AuthFooter />
             </div>
         </main>
     )
