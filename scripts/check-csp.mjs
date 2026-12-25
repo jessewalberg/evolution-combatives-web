@@ -380,7 +380,7 @@ async function checkUserPageLayout(page, browserName) {
     ])
 
     const profileRows = await page.evaluate(() => {
-        const heading = [...document.querySelectorAll('h3')].find(h => h.textContent?.trim() === 'Profile Information')
+        const heading = [...document.querySelectorAll('h2')].find(h => h.textContent?.trim() === 'Profile Information')
         if (!heading) return { error: 'Profile Information heading not found' }
         const card = heading.parentElement?.parentElement
         if (!card) return { error: 'Profile Information card not found' }
